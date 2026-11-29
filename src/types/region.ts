@@ -17,6 +17,15 @@ export type BaseBuildingCategory = 'core' | 'economy' | 'military' | 'defense';
 
 export type BaseBuildingStatus = 'building' | 'active' | 'upgrading' | 'destroyed';
 
+export interface ForgeOrder3D {
+  weaponType: 'sword' | 'bow' | 'spear';
+  quantity: number;
+  totalDays: number;
+  daysRemaining: number;
+  oreCost: number;
+  goldCost: number;
+}
+
 export interface BaseBuilding {
   id: string;
   type: BaseBuildingType;
@@ -31,6 +40,10 @@ export interface BaseBuilding {
   buildDaysRemaining?: number;
   rotation?: 0 | 1 | 2 | 3;
   supervisorGeneralId?: string | null;
+  activeForgeOrder?: ForgeOrder3D | null;
+  farmProgressDays?: number;
+  farmPaused?: boolean;
+  lastHarvestYield?: number;
 }
 
 export interface RegionLayout {

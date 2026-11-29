@@ -1,4 +1,5 @@
 import { CAMP_CAPACITY_BY_LEVEL } from '../../types';
+import { getBasePopulationCap } from '../../data/regionBuildings';
 import { isHarvestDay, rollSeasonClimate, rollFarmMicroEvent } from '../../utils/harvestSeasons';
 import type { StateCreator } from 'zustand';
 import { START_DAY, START_MONTH, START_YEAR } from '../../data/mapData';
@@ -772,19 +773,22 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
     });
 
     // 3. DÂN TỊ NẠN & HÀO KIỆT TÌM ĐẾN QUY PHỤ (CƠ CHẾ TƯƠNG TÁC THAY VÌ TỰ ĐỘNG)
-    // Lưu dân tụ hội trước cổng trại Lam Sơn vào ngày 5, 12, 19, 26 hàng tháng
+    // Lưu dân tụ hội trước cổng Nam Lam Sơn vào ngày 5, 12, 19, 26 hàng tháng
     const isRefugeeDay = (newDay === 5 || newDay === 12 || newDay === 19 || newDay === 26);
     const lamSonBase = updatedCities.find(c => c.id === 'lam_son' && c.faction === 'lam_son');
-    
+    const lamSonLayout = lamSonBase ? state.regionLayouts?.[lamSonBase.id] : undefined;
+    const hasSupervisedHouse = Boolean(
+      lamSonLayout?.buildings.some(b => b.type === 'house' && b.status === 'active' && Boolean(b.supervisorGeneralId))
+    );
+
     if (isRefugeeDay && lamSonBase && lamSonBase.population) {
       // Giữ tối đa 5 đoàn lưu dân chờ cùng lúc trước cổng trại để tránh dồn ứ vô hạn
       if (nextPendingRefugees.filter(w => !w.departed && (w.daysRemaining ?? 0) > 0).length < 10) {
         const unfitCount = Math.floor(Math.random() * 5) + 2; // 2 - 6 lão, ấu
-        const idleCount = Math.floor(Math.random() * 8) + 12; // 12 - 19 tráng phu
-        const totalCount = idleCount + unfitCount; // Tổng số người (14 - 25)
-        const goldContribution = Math.floor(Math.random() * 11) + 5; // 5 - 15 Vàng mang theo ủng hộ nghĩa quân
-
-
+        const baseIdle = Math.floor(Math.random() * 8) + 12; // 12 - 19 tráng phu
+        const idleCount = hasSupervisedHouse ? Math.round(baseIdle * 1.25) : baseIdle;
+        const totalCount = idleCount + unfitCount;
+        const goldContribution = Math.floor(Math.random() * 11) + 5;
         const foodCost = totalCount * 1;
 
         const origins = [
@@ -814,6 +818,48 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
         };
 
         nextPendingRefugees = [newWave, ...nextPendingRefugees];
+        notify.info(`👨‍👩‍👧‍👦 Có đoàn ${totalCount} lưu dân từ ${picked.name} đang chờ trước cổng Nam Lam Sơn!`);
+        newNotices.push({
+          id: `refugee_notice_${Date.now()}`,
+          type: 'general' as const,
+          title: 'Lưu Dân Quy Tụ Trước Cổng Trại',
+          dateStr: `Ngày ${newDay}/${newMonth}/${newYear}`,
+          description: `Đoàn ${totalCount} người từ ${picked.name} (${idleCount} tráng phu, ${unfitCount} lão ấu) đang chờ tiếp nhận trước cổng Nam Lam Sơn.`,
+          read: false,
+          timestamp: Date.now(),
+        });
+      }
+    }
+
+    // 3b. Tăng trưởng dân số tự nhiên mỗi 5 ngày dựa theo Nhà Dân 3D (khi đủ lương & sĩ khí ổn)
+    if (newDay % 5 === 0 && lamSonBase && lamSonBase.population && state.resources.food > 500 && state.resources.morale >= 60) {
+      const popCap = getBasePopulationCap(lamSonLayout);
+      const currentPop =
+        (lamSonBase.population.combatTroops || 0) +
+        (lamSonBase.population.idleLaborers || 0) +
+        (lamSonBase.population.farmLaborers || 0) +
+        (lamSonBase.population.forgeLaborers || 0) +
+        (lamSonBase.population.swappedCombatants || 0) +
+        (lamSonBase.population.unfitPopulation || 0) +
+        (lamSonBase.training?.traineesCount || 0);
+      const activeHouseLevels = (lamSonLayout?.buildings ?? [])
+        .filter(b => b.type === 'house' && b.status === 'active')
+        .reduce((sum, b) => sum + b.level, 0);
+      const rawGrowth = activeHouseLevels * 2 * (hasSupervisedHouse ? 1.25 : 1);
+      const growth = Math.min(Math.max(0, popCap - currentPop), Math.round(rawGrowth));
+      if (growth > 0) {
+        citiesChanged = true;
+        updatedCities = updatedCities.map(c =>
+          c.id === lamSonBase.id && c.population
+            ? {
+                ...c,
+                population: {
+                  ...c.population,
+                  idleLaborers: c.population.idleLaborers + growth,
+                },
+              }
+            : c
+        );
       }
     }
 

@@ -8,7 +8,18 @@ import type {
   RegionLayout,
   SiegeBattleState,
 } from '../../types/region';
-import { BASE_BUILDING_CATALOG, FORAGED_ITEM_CATALOG, checkMainHallUpgradeRequirements, getBuildingMaxHp, getUpgradeCost } from '../../data/regionBuildings';
+import {
+  BASE_BUILDING_CATALOG,
+  FORAGED_ITEM_CATALOG,
+  checkMainHallUpgradeRequirements,
+  getBaseStorageCaps,
+  getBuildingMaxHp,
+  getFarmBaseYield,
+  getFarmCycleDays,
+  getForgeOrderSpec,
+  getUpgradeCost,
+} from '../../data/regionBuildings';
+import { deductWeaponsFromPool } from './militarySlice';
 import { canPlaceOnRegionGrid, generateEnemyCityLayout, generateLamSonStarterLayout } from '../../utils/regionLayoutGenerator';
 import { isThanhHoaBuildable } from '../../utils/thanhHoa3DTerrain';
 import { coordToCell, getGridTerrain } from '../../data/terrainGrid';
@@ -182,6 +193,8 @@ export interface RegionSlice {
     forgeId: string,
     weaponType: 'sword' | 'bow' | 'spear'
   ) => { success: boolean; message: string };
+  cancelForgeOrder3D: (cityId: string, forgeId: string) => { success: boolean; message: string };
+  toggleFarm3DActive: (cityId: string, farmId: string) => { success: boolean; message: string };
   startWatchtowerNormalHunt: (
     cityId: string,
     watchtowerId: string,
@@ -650,6 +663,9 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       return { success: false, message: 'Cần Trại Luyện Binh Cấp 3 trở lên để huấn luyện quân Tinh Nhuệ!' };
     }
 
+    const hasSupervisedBarracks = layout.buildings.some(
+      (b) => b.type === 'barracks' && b.status === 'active' && Boolean(b.supervisorGeneralId)
+    );
     const batchLimit = maxBarracksLvl >= 4 ? 30 : 15;
     const req = Math.min(batchLimit, Math.max(1, Math.floor(count)));
     const availRegular = Math.max(0, Math.floor(state.resources.troops - (state.resources.eliteTroops ?? 0)));
@@ -657,26 +673,42 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       return { success: false, message: `Không đủ Binh sĩ thường để thăng cấp (hiện có ${availRegular})!` };
     }
 
-    const goldCost = req * 15;
+    const goldPerSoldier = hasSupervisedBarracks ? 12 : 15;
+    const goldCost = req * goldPerSoldier;
     const weaponCost = req;
-    if (state.resources.gold < goldCost || state.resources.weapons < weaponCost) {
+    const totalPoolWeapons = state.resources.swords + state.resources.bows + state.resources.spears;
+    if (state.resources.gold < goldCost || totalPoolWeapons < weaponCost) {
       return {
         success: false,
         message: `Cần ${goldCost} vàng và ${weaponCost} khí giới để trang bị cho ${req} Tinh Nhuệ!`,
       };
     }
 
-    set((s) => ({
-      resources: {
-        ...s.resources,
-        gold: s.resources.gold - goldCost,
-        eliteTroops: (s.resources.eliteTroops ?? 0) + req,
-      },
-    }));
+    const deducted = deductWeaponsFromPool(
+      { swords: state.resources.swords, bows: state.resources.bows, spears: state.resources.spears },
+      weaponCost
+    );
+
+    set((s) => {
+      const nextSwords = s.resources.swords - deducted.swords;
+      const nextBows = s.resources.bows - deducted.bows;
+      const nextSpears = s.resources.spears - deducted.spears;
+      return {
+        resources: {
+          ...s.resources,
+          gold: s.resources.gold - goldCost,
+          swords: nextSwords,
+          bows: nextBows,
+          spears: nextSpears,
+          weapons: nextSwords + nextBows + nextSpears,
+          eliteTroops: (s.resources.eliteTroops ?? 0) + req,
+        },
+      };
+    });
 
     return {
       success: true,
-      message: `Đã tinh tuyển thành công ${req} quân Tinh Nhuệ!`,
+      message: `Đã tinh tuyển thành công ${req} quân Tinh Nhuệ (-${goldCost}V, -${weaponCost} khí giới)!`,
     };
   },
 
@@ -684,16 +716,28 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const state = get();
     const nextLayouts: Record<string, RegionLayout> = {};
     let changed = false;
+    let deltaSwords = 0;
+    let deltaBows = 0;
+    let deltaSpears = 0;
+    let deltaFood = 0;
+    let deltaSuspicion = 0;
+    const completionMessages: Array<{ kind: 'success' | 'warning'; text: string }> = [];
 
     for (const [cityId, layout] of Object.entries(state.regionLayouts)) {
+      const isLamSonCity = state.cities.some((c) => c.id === cityId && c.faction === 'lam_son');
       let layoutChanged = false;
       const updatedBuildings = layout.buildings.map((b) => {
+        // 1. Xây mới / nâng cấp công trình
         if ((b.status === 'building' || b.status === 'upgrading') && typeof b.buildDaysRemaining === 'number') {
           layoutChanged = true;
           const nextDays = Math.max(0, b.buildDaysRemaining - 1);
           if (nextDays === 0) {
             const nextLevel = b.status === 'upgrading' ? b.level + 1 : b.level;
             const nextMaxHp = getBuildingMaxHp(b.type, nextLevel);
+            completionMessages.push({
+              kind: 'success',
+              text: `${BASE_BUILDING_CATALOG[b.type].name} (Cấp ${nextLevel}) đã hoàn thành!`,
+            });
             return {
               ...b,
               level: nextLevel,
@@ -708,6 +752,62 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
             buildDaysRemaining: nextDays,
           };
         }
+
+        // 2. Lò rèn 3D đang đúc theo thời gian
+        if (isLamSonCity && b.type === 'forge' && b.status === 'active' && b.activeForgeOrder) {
+          layoutChanged = true;
+          const order = b.activeForgeOrder;
+          const spec = getForgeOrderSpec(b.level, Boolean(b.supervisorGeneralId));
+          deltaSuspicion += spec.dailySuspicion;
+          const nextDays = Math.max(0, order.daysRemaining - 1);
+          if (nextDays <= 0) {
+            if (order.weaponType === 'sword') deltaSwords += order.quantity;
+            else if (order.weaponType === 'bow') deltaBows += order.quantity;
+            else deltaSpears += order.quantity;
+            const label = order.weaponType === 'sword' ? 'Kiếm' : order.weaponType === 'bow' ? 'Cung' : 'Giáo';
+            completionMessages.push({
+              kind: 'success',
+              text: `Lò Rèn Lv.${b.level} đã đúc xong +${order.quantity} ${label}!`,
+            });
+            return { ...b, activeForgeOrder: null };
+          }
+          return {
+            ...b,
+            activeForgeOrder: { ...order, daysRemaining: nextDays },
+          };
+        }
+
+        // 3. Đồn điền 3D tích lũy ngày canh tác & thu hoạch theo chu kỳ 15 ngày
+        if (isLamSonCity && b.type === 'farm' && b.status === 'active' && !b.farmPaused) {
+          layoutChanged = true;
+          const cycle = getFarmCycleDays();
+          const nextProgress = (b.farmProgressDays ?? 0) + 1;
+          if (nextProgress >= cycle) {
+            const baseYield = getFarmBaseYield(b.level);
+            const supGen = b.supervisorGeneralId
+              ? state.generals.find((g) => g.id === b.supervisorGeneralId)
+              : undefined;
+            const supMult = supGen
+              ? 1 + (supGen.stats.intellect ?? 60) / 300
+              : 1;
+            const yieldAmt = Math.round(baseYield * supMult);
+            deltaFood += yieldAmt;
+            completionMessages.push({
+              kind: 'success',
+              text: `Đồn Điền Lv.${b.level} thu hoạch +${yieldAmt.toLocaleString()} Lương!`,
+            });
+            return {
+              ...b,
+              farmProgressDays: 0,
+              lastHarvestYield: yieldAmt,
+            };
+          }
+          return {
+            ...b,
+            farmProgressDays: nextProgress,
+          };
+        }
+
         return b;
       });
 
@@ -719,8 +819,38 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       }
     }
 
-    if (changed) {
-      set({ regionLayouts: nextLayouts });
+    const baseCity =
+      state.cities.find((c) => c.id === 'lam_son' && c.faction === 'lam_son') ||
+      state.cities.find((c) => c.faction === 'lam_son' && c.hasBase);
+    const activeLayout = baseCity ? nextLayouts[baseCity.id] ?? state.regionLayouts[baseCity.id] : undefined;
+    const { foodCap } = getBaseStorageCaps(activeLayout);
+
+    if (changed || deltaSwords > 0 || deltaBows > 0 || deltaSpears > 0 || deltaFood > 0 || deltaSuspicion > 0) {
+      set((s) => {
+        const nextSwords = s.resources.swords + deltaSwords;
+        const nextBows = s.resources.bows + deltaBows;
+        const nextSpears = s.resources.spears + deltaSpears;
+        const rawFood = s.resources.food + deltaFood;
+        const nextFood = deltaFood > 0 ? Math.min(Math.max(s.resources.food, foodCap), rawFood) : s.resources.food;
+        return {
+          ...(changed ? { regionLayouts: nextLayouts } : {}),
+          resources: {
+            ...s.resources,
+            swords: nextSwords,
+            bows: nextBows,
+            spears: nextSpears,
+            weapons: nextSwords + nextBows + nextSpears,
+            food: nextFood,
+          },
+          suspicion: Math.min(100, Number((s.suspicion + deltaSuspicion).toFixed(2))),
+        };
+      });
+
+      if (deltaSwords > 0 || deltaBows > 0 || deltaSpears > 0) sounds.playClick();
+      for (const msg of completionMessages) {
+        if (msg.kind === 'warning') notify.warning(msg.text);
+        else notify.success(msg.text);
+      }
     }
   },
 
@@ -1069,40 +1199,110 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const layout = state.getOrCreateRegionLayout(cityId);
     const forge = layout.buildings.find((b) => b.id === forgeId && b.type === 'forge' && b.status === 'active');
     if (!forge) return { success: false, message: 'Lò rèn chưa sẵn sàng!' };
+    if (forge.activeForgeOrder) {
+      return {
+        success: false,
+        message: `Lò rèn đang đúc mẻ khác (còn ${forge.activeForgeOrder.daysRemaining} ngày)!`,
+      };
+    }
     if ((weaponType === 'bow' || weaponType === 'spear') && forge.level < 2) {
       return { success: false, message: 'Cần Lò Rèn Cấp 2 trở lên để đúc Cung và Giáo!' };
     }
-    const batch = [10, 18, 28, 42][Math.min(3, Math.max(0, forge.level - 1))];
-    const costMult = forge.level >= 4 ? 0.75 : forge.level >= 2 ? 0.9 : 1;
-    const oreCost = Math.max(1, Math.round(batch * costMult));
-    const goldCost = Math.max(1, Math.round(batch * 1.5 * costMult));
+    const spec = getForgeOrderSpec(forge.level, Boolean(forge.supervisorGeneralId));
 
-    if ((state.resources.ironOre ?? 0) < oreCost || state.resources.gold < goldCost) {
+    if ((state.resources.ironOre ?? 0) < spec.oreCost || state.resources.gold < spec.goldCost) {
       return {
         success: false,
-        message: `Không đủ nguyên liệu! Cần ${oreCost} Quặng thô và ${goldCost} Vàng.`,
+        message: `Không đủ nguyên liệu! Cần ${spec.oreCost} Quặng thô và ${spec.goldCost} Vàng.`,
       };
     }
 
-    const suspMult = forge.level >= 3 ? 0.8 : 1;
-    const suspGain = Number((1.2 * suspMult).toFixed(2));
-    const key = weaponType === 'sword' ? 'swords' : weaponType === 'bow' ? 'bows' : 'spears';
     const label = weaponType === 'sword' ? 'Kiếm' : weaponType === 'bow' ? 'Cung' : 'Giáo';
+    const order = {
+      weaponType,
+      quantity: spec.batch,
+      totalDays: spec.totalDays,
+      daysRemaining: spec.totalDays,
+      oreCost: spec.oreCost,
+      goldCost: spec.goldCost,
+    };
 
     set((s) => ({
       resources: {
         ...s.resources,
-        ironOre: Math.max(0, (s.resources.ironOre ?? 0) - oreCost),
-        gold: s.resources.gold - goldCost,
-        [key]: s.resources[key] + batch,
-        weapons: s.resources.weapons + batch,
+        ironOre: Math.max(0, (s.resources.ironOre ?? 0) - spec.oreCost),
+        gold: s.resources.gold - spec.goldCost,
       },
-      suspicion: Math.min(100, s.suspicion + suspGain),
+      regionLayouts: {
+        ...s.regionLayouts,
+        [cityId]: {
+          ...layout,
+          buildings: layout.buildings.map((b) =>
+            b.id === forgeId ? { ...b, activeForgeOrder: order } : b
+          ),
+        },
+      },
     }));
+    sounds.playClick();
 
     return {
       success: true,
-      message: `Lò Rèn Lv.${forge.level} đã đúc +${batch} ${label} (-${oreCost} Quặng, -${goldCost}V, +${suspGain}% nghi ngờ).`,
+      message: `Lò Rèn Lv.${forge.level} khởi công đúc +${spec.batch} ${label} (-${spec.oreCost} Quặng, -${spec.goldCost}V · hoàn tất sau ${spec.totalDays} ngày).`,
+    };
+  },
+
+  cancelForgeOrder3D: (cityId, forgeId) => {
+    const state = get();
+    const layout = state.getOrCreateRegionLayout(cityId);
+    const forge = layout.buildings.find((b) => b.id === forgeId && b.type === 'forge');
+    if (!forge || !forge.activeForgeOrder) {
+      return { success: false, message: 'Lò rèn không có lệnh đúc nào đang chạy!' };
+    }
+    const { oreCost, goldCost } = forge.activeForgeOrder;
+    set((s) => ({
+      resources: {
+        ...s.resources,
+        ironOre: (s.resources.ironOre ?? 0) + oreCost,
+        gold: s.resources.gold + goldCost,
+      },
+      regionLayouts: {
+        ...s.regionLayouts,
+        [cityId]: {
+          ...layout,
+          buildings: layout.buildings.map((b) =>
+            b.id === forgeId ? { ...b, activeForgeOrder: null } : b
+          ),
+        },
+      },
+    }));
+    return {
+      success: true,
+      message: `Đã hủy lệnh rèn và hoàn trả +${oreCost} Quặng thô, +${goldCost} Vàng.`,
+    };
+  },
+
+  toggleFarm3DActive: (cityId, farmId) => {
+    const state = get();
+    const layout = state.getOrCreateRegionLayout(cityId);
+    const farm = layout.buildings.find((b) => b.id === farmId && b.type === 'farm');
+    if (!farm) return { success: false, message: 'Không tìm thấy Đồn Điền!' };
+    const nextPaused = !farm.farmPaused;
+    set((s) => ({
+      regionLayouts: {
+        ...s.regionLayouts,
+        [cityId]: {
+          ...layout,
+          buildings: layout.buildings.map((b) =>
+            b.id === farmId ? { ...b, farmPaused: nextPaused } : b
+          ),
+        },
+      },
+    }));
+    return {
+      success: true,
+      message: nextPaused
+        ? 'Đã tạm dừng canh tác Đồn Điền này.'
+        : 'Đồn Điền đã tiếp tục canh tác!',
     };
   },
 
@@ -1286,7 +1486,10 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         message: `${targetName} đã được do thám trước đó!`,
       };
     }
-    const safeDays = Math.max(1, Math.round(days));
+    const hasSup = Object.values(state.regionLayouts).some((lay) =>
+      lay.buildings.some((b) => b.id === watchtowerId && Boolean(b.supervisorGeneralId))
+    );
+    const safeDays = Math.max(1, Math.round(days) - (hasSup ? 1 : 0));
     set((s) => ({
       activeWatchtowerScouts: {
         ...s.activeWatchtowerScouts,
@@ -1318,7 +1521,8 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     if (state.activeNormalHunt?.[watchtowerId]) {
       return { success: false, message: 'Chòi canh đang có 1 đội đi săn Cấp 1–3 chưa trở về!' };
     }
-    const days = tier === 1 ? 3 : tier === 2 ? 4 : 5;
+    const baseDays = tier === 1 ? 3 : tier === 2 ? 4 : 5;
+    const days = Math.max(1, baseDays - (wt.supervisorGeneralId ? 1 : 0));
     set((s) => ({
       activeNormalHunt: {
         ...s.activeNormalHunt,
@@ -1360,6 +1564,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         ? layout.buildings.map((b) => (b.id === watchtowerId ? { ...b, supervisorGeneralId: null } : b))
         : layout.buildings;
 
+    const rareDays = wt.supervisorGeneralId && wt.supervisorGeneralId !== leaderGeneralId ? 5 : 6;
     set((s) => ({
       watchtowerLastRareHuntDay: {
         ...s.watchtowerLastRareHuntDay,
@@ -1370,8 +1575,8 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         [watchtowerId]: {
           leaderGeneralId,
           leaderName: gen.name,
-          totalDays: 6,
-          daysRemaining: 6,
+          totalDays: rareDays,
+          daysRemaining: rareDays,
         },
       },
       regionLayouts: {
@@ -1382,7 +1587,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
     return {
       success: true,
-      message: `${gen.name} đã dẫn đội xuất phát săn Bảo Vật Hiếm (Cấp 4 · 6 ngày)!`,
+      message: `${gen.name} đã dẫn đội xuất phát săn Bảo Vật Hiếm (Cấp 4 · ${rareDays} ngày)!`,
     };
   },
 
@@ -1527,13 +1732,19 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const label =
       kind === 'food' ? 'Lương thực' : kind === 'swords' ? 'Kiếm' : kind === 'spears' ? 'Giáo' : 'Cung';
 
-    set((s) => ({
-      resources: {
+    set((s) => {
+      const nextRes = {
         ...s.resources,
         [kind]: s.resources[kind] - amount,
         gold: s.resources.gold + goldGain,
-      },
-    }));
+      };
+      return {
+        resources: {
+          ...nextRes,
+          weapons: nextRes.swords + nextRes.bows + nextRes.spears,
+        },
+      };
+    });
 
     return {
       success: true,
@@ -1623,11 +1834,17 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         };
       }
       return {
-        resources: {
-          ...s.resources,
-          [payload.kind]: Math.max(0, (s.resources[payload.kind] ?? 0) - amount),
-          gold: s.resources.gold + askPrice,
-        },
+        resources: (() => {
+          const nextRes = {
+            ...s.resources,
+            [payload.kind]: Math.max(0, (s.resources[payload.kind] ?? 0) - amount),
+            gold: s.resources.gold + askPrice,
+          };
+          return {
+            ...nextRes,
+            weapons: nextRes.swords + nextRes.bows + nextRes.spears,
+          };
+        })(),
       };
     });
 
@@ -1761,11 +1978,17 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       const amt = payload.amount ?? 0;
       return {
         lastAuctionMonthKey: monthKey,
-        resources: {
-          ...s.resources,
-          [payload.kind]: Math.max(0, (s.resources[payload.kind] ?? 0) - amt),
-          gold: s.resources.gold + finalBid,
-        },
+        resources: (() => {
+          const nextRes = {
+            ...s.resources,
+            [payload.kind]: Math.max(0, (s.resources[payload.kind] ?? 0) - amt),
+            gold: s.resources.gold + finalBid,
+          };
+          return {
+            ...nextRes,
+            weapons: nextRes.swords + nextRes.bows + nextRes.spears,
+          };
+        })(),
       };
     });
 

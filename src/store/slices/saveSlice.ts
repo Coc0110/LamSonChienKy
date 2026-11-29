@@ -8,6 +8,7 @@ import { useUIStore } from '../uiStore';
 import { START_DAY, START_MONTH, START_YEAR, INITIAL_CITIES, INITIAL_CONNECTIONS, INITIAL_STRUCTURES } from '../../data/mapData';
 import { INITIAL_GENERALS } from '../../data/generalsData';
 import { FORMATION_ROWS, FORMATION_COLS } from './armySlice';
+import { createInitialRefugeeWave } from './militarySlice';
 
 export const SAVE_GAME_STORAGE_KEY = 'lam_son_save_game_state_v1';
 export const CHECKPOINTS_STORAGE_KEY = 'lam_son_checkpoints_v1';
@@ -355,7 +356,7 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       regionLayouts: freshLayouts,
       recruitmentNotice: null,
       militaryNotices: [],
-      pendingRefugees: [],
+      pendingRefugees: [createInitialRefugeeWave()],
       activeRefugeeModal: null,
       suspicion: 15,
       bribeCount: 0,

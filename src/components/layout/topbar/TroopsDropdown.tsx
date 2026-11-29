@@ -10,9 +10,16 @@ export const TroopsDropdown: React.FC = React.memo(() => {
   const formations = useGameStore(state => state.formations);
   const horses = useGameStore(state => state.resources.horses);
   const elephants = useGameStore(state => state.resources.elephants);
+  const pendingRefugees = useGameStore(state => state.pendingRefugees || []);
+  const openRefugeeModal = useGameStore(state => state.openRefugeeModal);
+  const activeRefugeeCount = useMemo(
+    () => pendingRefugees.filter(w => !w.departed && (w.daysRemaining ?? 0) > 0).length,
+    [pendingRefugees]
+  );
 
   const activeDropdown = useUIStore(state => state.activeDropdown);
   const toggleDropdown = useUIStore(state => state.toggleDropdown);
+  const setActiveDropdown = useUIStore(state => state.setActiveDropdown);
 
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const [panelPos, setPanelPos] = useState<{ top: number; left: number }>({ top: 38, left: 180 });
@@ -195,6 +202,14 @@ export const TroopsDropdown: React.FC = React.memo(() => {
             Quân: {populationStats.totalAllPeople.toLocaleString()}
           </span>
         )}
+        {activeRefugeeCount > 0 && (
+          <span
+            className="relative z-10 ml-0.5 px-1 py-0.2 rounded-full bg-[#8c2d19] text-[#fef08a] text-[9px] font-black animate-pulse"
+            title={`Có ${activeRefugeeCount} đoàn lưu dân chờ trước cổng`}
+          >
+            +{activeRefugeeCount}
+          </span>
+        )}
       </button>
 
       {/* TỜ GIẤY THÔNG TIN QUÂN SỰ KHUẤT DƯỚI LỚP GIẤY THANH TRÊN */}
@@ -255,6 +270,22 @@ export const TroopsDropdown: React.FC = React.memo(() => {
                 </span>
               </div>
             </div>
+
+            {activeRefugeeCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveDropdown(null);
+                  openRefugeeModal();
+                }}
+                className="mb-2 w-full rounded border border-[#8c2d19]/50 bg-[#8c2d19]/15 px-2.5 py-1.5 text-[11px] font-black text-[#8c2d19] hover:bg-[#8c2d19]/25 cursor-pointer flex items-center justify-between"
+              >
+                <span>👨‍👩‍👧‍👦 Lưu dân trước cổng</span>
+                <span className="rounded-full bg-[#8c2d19] px-1.5 py-0.5 text-[9px] text-[#fff3db]">
+                  {activeRefugeeCount} đoàn
+                </span>
+              </button>
+            )}
 
             {/* Tiêu đề mục binh chủng */}
             <div className="text-[10.5px] font-serif font-bold uppercase tracking-wider text-[#734e2e] mb-1">

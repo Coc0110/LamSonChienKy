@@ -6,7 +6,6 @@ import {
   Eye,
   FileText,
   Gavel,
-  Hammer,
   Lock,
   Move,
   ScrollText,
@@ -33,7 +32,11 @@ import {
   BASE_BUILDING_CATALOG,
   FORAGED_ITEM_CATALOG,
   checkMainHallUpgradeRequirements,
+  getBaseStorageCaps,
   getBuildableHalfRadius,
+  getFarmBaseYield,
+  getFarmCycleDays,
+  getForgeOrderSpec,
   getUpgradeCost,
 } from '../../data/regionBuildings';
 
@@ -83,6 +86,18 @@ interface RegionBuildHUDProps {
   onBuyDistrictGood: (good: 'wood' | 'ironOre' | 'food', amount: number) => void;
   onRaiseUprisingFlag: () => void;
   onCraftForgeWeapon: (forgeId: string, weaponType: 'sword' | 'bow' | 'spear') => void;
+  onCancelForgeOrder: (forgeId: string) => void;
+  onToggleFarmActive: (farmId: string) => void;
+  pendingRefugeesCount: number;
+  populationSummary: {
+    current: number;
+    cap: number;
+    combat: number;
+    laborers: number;
+    unfit: number;
+  };
+  onOpenRefugeeModal: () => void;
+  onDispatchRefugeeRecruit: () => void;
   onOpenGeneralsModal: () => void;
   canAuctionThisMonth: boolean;
   onForageWatchtower: (
@@ -178,6 +193,12 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   onBuyDistrictGood,
   onRaiseUprisingFlag,
   onCraftForgeWeapon,
+  onCancelForgeOrder,
+  onToggleFarmActive,
+  pendingRefugeesCount,
+  populationSummary,
+  onOpenRefugeeModal,
+  onDispatchRefugeeRecruit,
   onOpenGeneralsModal,
   canAuctionThisMonth,
   onForageWatchtower: _onForageWatchtower,
@@ -218,7 +239,52 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   return (
     <div className="pointer-events-none fixed inset-0 z-40 flex flex-col justify-between pt-[84px] pb-4 pl-[104px] pr-4 font-serif">
       {/* Top Bar */}
-      <div className="flex items-start justify-end gap-3">
+      <div className="flex items-start justify-between gap-3">
+        {!isScout ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="pointer-events-auto relative px-3.5 py-1.5 text-xs font-bold text-[#261304] filter drop-shadow-[0_6px_14px_rgba(0,0,0,0.55)] flex items-center gap-3">
+              <img
+                src="/parchment_torn_horizontal.png"
+                alt="Nguyên liệu"
+                className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+                draggable={false}
+              />
+              <span className="relative z-10" title="Gỗ rừng dùng xây dựng & nâng cấp công trình">
+                🪵 Gỗ: <strong>{Math.floor(wood).toLocaleString()}</strong>
+              </span>
+              <span className="relative z-10 text-[#8c6b44]/60">|</span>
+              <span className="relative z-10" title="Quặng thô dùng rèn vũ khí tại Lò Rèn">
+                ⛏️ Quặng: <strong>{Math.floor(resourcesSummary.ironOre).toLocaleString()}</strong>
+              </span>
+              <span className="relative z-10 text-[#8c6b44]/60">|</span>
+              <span className="relative z-10" title="Tổng nhân khẩu / Sức chứa từ Nhà Chính & Nhà Dân">
+                👥 Dân: <strong>{populationSummary.current}/{populationSummary.cap}</strong>
+              </span>
+            </div>
+
+            {pendingRefugeesCount > 0 && (
+              <button
+                type="button"
+                onClick={onOpenRefugeeModal}
+                className="pointer-events-auto relative group px-3.5 py-1.5 text-xs font-black transition-transform hover:scale-105 active:scale-95 cursor-pointer flex items-center gap-1.5 animate-pulse"
+                title="Đoàn lưu dân đang chờ trước cổng Nam Lam Sơn — Nhấn để tiếp nhận!"
+              >
+                <img
+                  src="/ink_stroke_red.png"
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]"
+                />
+                <Users className="h-3.5 w-3.5 relative z-10 text-[#fef08a]" />
+                <span className="relative z-10 text-[#fcf4e4]">
+                  Lưu Dân Trước Cổng ({pendingRefugeesCount})
+                </span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div />
+        )}
+        <div className="flex items-start justify-end gap-3">
         {isMovingBuilding && selectedBuilding && (
           <div className="pointer-events-auto relative px-6 py-2.5 text-xs font-bold text-[#261304] filter drop-shadow-[0_10px_20px_rgba(0,0,0,0.65)] flex items-center gap-2">
             <img
@@ -269,6 +335,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
             Thu nhỏ ra bản đồ
           </span>
         </button>
+        </div>
       </div>
 
       {/* Chợ Huyện tại thành trì lân cận (chỉ Mua vào nguyên liệu) */}
@@ -964,24 +1031,27 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                             <div className="flex items-center justify-between font-bold text-[#261304]">
                               <span>Quân số: {regularTroopsCount} Binh sĩ · {eliteTroopsCount} Tinh nhuệ</span>
                             </div>
-                            {selectedBuilding.level >= 3 ? (
-                              <div className="mt-2 flex items-center gap-2">
-                                <button
-                                  disabled={regularTroopsCount < 5}
-                                  onClick={() => onPromoteElite(5)}
-                                  className="flex-1 rounded bg-amber-800 px-2.5 py-1.5 text-[11px] font-bold text-amber-50 hover:bg-amber-900 disabled:opacity-40 cursor-pointer"
-                                >
-                                  Tinh tuyển +5 Tinh Nhuệ (75V · 5 khí giới)
-                                </button>
-                                <button
-                                  disabled={regularTroopsCount < 10}
-                                  onClick={() => onPromoteElite(10)}
-                                  className="flex-1 rounded bg-[#8c2d19] px-2.5 py-1.5 text-[11px] font-bold text-[#fff3db] hover:bg-[#6e1e0d] disabled:opacity-40 cursor-pointer"
-                                >
-                                  +10 Tinh Nhuệ (150V · 10 khí giới)
-                                </button>
-                              </div>
-                            ) : (
+                            {selectedBuilding.level >= 3 ? (() => {
+                              const goldEach = selectedBuilding.supervisorGeneralId ? 12 : 15;
+                              return (
+                                <div className="mt-2 flex items-center gap-2">
+                                  <button
+                                    disabled={regularTroopsCount < 5}
+                                    onClick={() => onPromoteElite(5)}
+                                    className="flex-1 rounded bg-amber-800 px-2.5 py-1.5 text-[11px] font-bold text-amber-50 hover:bg-amber-900 disabled:opacity-40 cursor-pointer"
+                                  >
+                                    Tinh tuyển +5 Tinh Nhuệ ({5 * goldEach}V · 5 khí giới)
+                                  </button>
+                                  <button
+                                    disabled={regularTroopsCount < 10}
+                                    onClick={() => onPromoteElite(10)}
+                                    className="flex-1 rounded bg-[#8c2d19] px-2.5 py-1.5 text-[11px] font-bold text-[#fff3db] hover:bg-[#6e1e0d] disabled:opacity-40 cursor-pointer"
+                                  >
+                                    +10 Tinh Nhuệ ({10 * goldEach}V · 10 khí giới)
+                                  </button>
+                                </div>
+                              );
+                            })() : (
                               <p className="mt-1 text-[11px] text-[#6e4927]">
                                 Nâng Trại Luyện Binh lên Cấp 3 để mở khóa tinh tuyển quân Tinh Nhuệ.
                               </p>
@@ -990,11 +1060,9 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                         </div>
                       )}
                       {selectedBuilding.type === 'forge' && (() => {
-                        const batch = [10, 18, 28, 42][Math.min(3, Math.max(0, lv - 1))];
-                        const costMult = lv >= 4 ? 0.75 : lv >= 2 ? 0.9 : 1;
-                        const oreCost = Math.max(1, Math.round(batch * costMult));
-                        const goldCost = Math.max(1, Math.round(batch * 1.5 * costMult));
+                        const spec = getForgeOrderSpec(lv, Boolean(selectedBuilding.supervisorGeneralId));
                         const supervisor = generals.find((g) => g.id === selectedBuilding.supervisorGeneralId);
+                        const activeOrder = selectedBuilding.activeForgeOrder;
                         return (
                           <div className="grid grid-cols-1 md:grid-cols-[175px_1fr] gap-2.5">
                             {/* Cột trái: Tướng Giám Sát + Minh họa Lò Rèn */}
@@ -1010,52 +1078,97 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                 alt="Lò Rèn"
                                 className="w-16 h-16 object-contain my-2 drop-shadow"
                               />
-                              <button
-                                onClick={() => onOpenBuildingAction('forges')}
-                                className="w-full rounded-lg border border-[#8c5828]/40 bg-[#8c5828]/15 py-1.5 text-[11px] font-black text-[#6e380e] hover:bg-[#8c5828]/25 cursor-pointer flex items-center justify-center gap-1"
-                              >
-                                <Hammer className="h-3.5 w-3.5" />
-                                Xưởng Rèn Chi Tiết
-                              </button>
+                              <span className="rounded bg-amber-700/15 px-2 py-0.5 text-[10px] font-black text-amber-900">
+                                Thời gian đúc: {spec.totalDays} ngày{supervisor ? ' (-1 ngày)' : ''}
+                              </span>
                             </div>
-                            {/* Cột phải: Các hàng Sản xuất Thi hành */}
-                            <div className="space-y-1.5">
-                              {[
-                                { type: 'sword' as const, icon: '⚔️', name: `Đúc +${batch} Kiếm`, minLv: 1 },
-                                { type: 'bow' as const, icon: '🏹', name: `Đúc +${batch} Cung`, minLv: 2 },
-                                { type: 'spear' as const, icon: '🔱', name: `Đúc +${batch} Giáo`, minLv: 2 },
-                              ].map((row) => {
-                                const locked = lv < row.minLv;
-                                return (
-                                  <div
-                                    key={row.type}
-                                    className="flex items-center justify-between gap-2 rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/75 px-3 py-2"
-                                  >
-                                    <div className="flex items-center gap-2.5 min-w-0">
-                                      <span className="text-xl leading-none">{row.icon}</span>
-                                      <div className="min-w-0">
-                                        <div className="text-xs font-black text-[#261304] truncate">{row.name}</div>
-                                        <div className="text-[10px] font-semibold text-[#5c3e23]">
-                                          {oreCost} Quặng · {goldCost} Vàng
+                            {/* Cột phải: Trạng thái đơn hàng hoặc các hàng Sản xuất */}
+                            {activeOrder ? (
+                              <div className="rounded-xl border border-amber-700/40 bg-[#f7eed8]/85 p-3 flex flex-col justify-between gap-2.5">
+                                <div>
+                                  <div className="text-xs font-black text-[#8c2d19]">
+                                    Đang đúc +{activeOrder.quantity}{' '}
+                                    {activeOrder.weaponType === 'sword'
+                                      ? 'Kiếm'
+                                      : activeOrder.weaponType === 'bow'
+                                      ? 'Cung'
+                                      : 'Giáo'}
+                                  </div>
+                                  <div className="mt-1 text-[11px] font-semibold text-[#5c3e23]">
+                                    Tiến độ: Còn <strong>{activeOrder.daysRemaining}</strong> / {activeOrder.totalDays} ngày
+                                  </div>
+                                  <div className="mt-2 h-2.5 w-full rounded-full bg-stone-300 overflow-hidden border border-[#8c6b44]/35">
+                                    <div
+                                      className="h-full bg-gradient-to-r from-amber-600 to-orange-500 transition-all"
+                                      style={{
+                                        width: `${Math.min(
+                                          100,
+                                          Math.round(
+                                            ((activeOrder.totalDays - activeOrder.daysRemaining) /
+                                              Math.max(1, activeOrder.totalDays)) *
+                                              100
+                                          )
+                                        )}%`,
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => onCancelForgeOrder(selectedBuilding.id)}
+                                  className="w-full rounded-lg border border-[#8c2d19]/50 bg-[#8c2d19]/10 py-1.5 text-xs font-bold text-[#8c2d19] hover:bg-[#8c2d19]/20 cursor-pointer"
+                                >
+                                  Hủy Lệnh (Hoàn {activeOrder.oreCost} Quặng · {activeOrder.goldCost} Vàng)
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {[
+                                  { type: 'sword' as const, icon: '⚔️', name: `Đúc +${spec.batch} Kiếm`, minLv: 1 },
+                                  { type: 'bow' as const, icon: '🏹', name: `Đúc +${spec.batch} Cung`, minLv: 2 },
+                                  { type: 'spear' as const, icon: '🔱', name: `Đúc +${spec.batch} Giáo`, minLv: 2 },
+                                ].map((row) => {
+                                  const locked = lv < row.minLv;
+                                  return (
+                                    <div
+                                      key={row.type}
+                                      className="flex items-center justify-between gap-2 rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/75 px-3 py-2"
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <span className="text-xl leading-none">{row.icon}</span>
+                                        <div className="min-w-0">
+                                          <div className="text-xs font-black text-[#261304] truncate">{row.name}</div>
+                                          <div className="text-[10px] font-semibold text-[#5c3e23]">
+                                            {spec.oreCost} Quặng · {spec.goldCost} Vàng · {spec.totalDays} ngày
+                                          </div>
                                         </div>
                                       </div>
+                                      <button
+                                        disabled={locked}
+                                        onClick={() => onCraftForgeWeapon(selectedBuilding.id, row.type)}
+                                        className="shrink-0 rounded-lg bg-[#d97706] px-3 py-1.5 text-xs font-black text-white hover:bg-[#b45309] disabled:opacity-40 cursor-pointer shadow"
+                                      >
+                                        {locked ? `Lv.${row.minLv}` : 'Khởi Công'}
+                                      </button>
                                     </div>
-                                    <button
-                                      disabled={locked}
-                                      onClick={() => onCraftForgeWeapon(selectedBuilding.id, row.type)}
-                                      className="shrink-0 rounded-lg bg-[#d97706] px-3 py-1.5 text-xs font-black text-white hover:bg-[#b45309] disabled:opacity-40 cursor-pointer shadow"
-                                    >
-                                      {locked ? `Lv.${row.minLv}` : 'Thi hành'}
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                            </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         );
                       })()}
                       {selectedBuilding.type === 'farm' && (() => {
                         const supervisor = generals.find((g) => g.id === selectedBuilding.supervisorGeneralId);
+                        const cycleDays = getFarmCycleDays();
+                        const progressDays = selectedBuilding.farmProgressDays ?? 0;
+                        const baseYield = getFarmBaseYield(lv);
+                        const supMult = supervisor
+                          ? 1 + (supervisor.stats.intellect ?? 60) / 300
+                          : 1;
+                        const estYield = Math.round(baseYield * supMult);
+                        const pct = Math.min(100, Math.round((progressDays / cycleDays) * 100));
+                        const isPausedFarm = Boolean(selectedBuilding.farmPaused);
                         return (
                           <div className="grid grid-cols-1 md:grid-cols-[175px_1fr] gap-2.5">
                             <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 p-2.5 flex flex-col justify-between items-center text-center">
@@ -1075,29 +1188,112 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                               </span>
                             </div>
                             <div className="space-y-2 flex flex-col justify-between">
-                              <div className="rounded-xl border border-emerald-700/35 bg-[#f7eed8]/75 p-3 text-xs space-y-1.5">
+                              <div className="rounded-xl border border-emerald-700/35 bg-[#f7eed8]/75 p-3 text-xs space-y-2">
                                 <div className="font-black text-emerald-950 flex items-center justify-between">
-                                  <span>Sản lượng vụ mùa (15 ngày)</span>
-                                  <span className="text-[#8c2d19]">{BASE_BUILDING_CATALOG.farm.effectLabel(lv)}</span>
+                                  <span>Sản lượng dự kiến / {cycleDays} ngày</span>
+                                  <span className="text-[#8c2d19]">
+                                    +{estYield.toLocaleString()} Lương
+                                    {supervisor ? ` (+${Math.round((supMult - 1) * 100)}%)` : ''}
+                                  </span>
                                 </div>
-                                <p className="text-[11px] text-[#5c3e23]">
-                                  Binh sĩ &amp; Tinh nhuệ tự động luân phiên canh tác theo kế sách &ldquo;Ngụ binh ư nông&rdquo;.
-                                </p>
+                                <div>
+                                  <div className="flex items-center justify-between text-[11px] font-bold text-[#5c3e23] mb-1">
+                                    <span>{isPausedFarm ? 'Đang tạm nghỉ' : 'Tiến độ mùa vụ'}</span>
+                                    <span>{progressDays}/{cycleDays} ngày</span>
+                                  </div>
+                                  <div className="h-2.5 w-full rounded-full bg-stone-300 overflow-hidden border border-emerald-800/30">
+                                    <div
+                                      className="h-full bg-gradient-to-r from-emerald-600 to-lime-500 transition-all"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                </div>
+                                {typeof selectedBuilding.lastHarvestYield === 'number' && (
+                                  <div className="text-[11px] font-semibold text-emerald-900">
+                                    Vụ gần nhất thu: +{selectedBuilding.lastHarvestYield.toLocaleString()} Lương
+                                  </div>
+                                )}
                               </div>
                               <button
-                                onClick={() => onOpenBuildingAction('farms')}
-                                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#d97706] px-3 py-2 text-xs font-black text-white hover:bg-[#b45309] cursor-pointer shadow"
+                                type="button"
+                                onClick={() => onToggleFarmActive(selectedBuilding.id)}
+                                className={`flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-black text-white cursor-pointer shadow ${
+                                  isPausedFarm
+                                    ? 'bg-emerald-700 hover:bg-emerald-800'
+                                    : 'bg-[#8c5828] hover:bg-[#6e421a]'
+                                }`}
                               >
                                 <Wheat className="h-4 w-4" />
-                                Thi hành · Quản Lý Ruộng Nương
+                                {isPausedFarm ? 'Tiếp Tục Canh Tác' : 'Tạm Dừng Canh Tác'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                      {selectedBuilding.type === 'house' && (() => {
+                        const supervisor = generals.find((g) => g.id === selectedBuilding.supervisorGeneralId);
+                        const houseCapTable = [40, 85, 140];
+                        const thisHouseCap = houseCapTable[Math.min(2, Math.max(0, lv - 1))];
+                        const effectiveCap = supervisor ? Math.round(thisHouseCap * 1.2) : thisHouseCap;
+                        const activeHouseLevels = layout.buildings
+                          .filter((b) => b.type === 'house' && b.status === 'active')
+                          .reduce((sum, b) => sum + b.level, 0);
+                        return (
+                          <div className="rounded-xl border border-[#8c6b44]/40 bg-[#f7eed8]/80 p-3 space-y-2.5 text-xs">
+                            <div className="flex items-center justify-between font-black text-[#261304]">
+                              <span>Tổng Dân Số Căn Cứ</span>
+                              <span className="text-[#8c2d19]">
+                                {populationSummary.current.toLocaleString()} / {populationSummary.cap.toLocaleString()} người
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+                              <div className="rounded bg-black/[0.05] p-1.5">
+                                <div className="text-[#5c3e23]">Nghĩa binh</div>
+                                <div className="font-black text-[#8c2d19]">{populationSummary.combat}</div>
+                              </div>
+                              <div className="rounded bg-black/[0.05] p-1.5">
+                                <div className="text-[#5c3e23]">Tráng đinh</div>
+                                <div className="font-black text-emerald-900">{populationSummary.laborers}</div>
+                              </div>
+                              <div className="rounded bg-black/[0.05] p-1.5">
+                                <div className="text-[#5c3e23]">Lão ấu</div>
+                                <div className="font-black text-[#5c3e23]">{populationSummary.unfit}</div>
+                              </div>
+                            </div>
+                            <div className="text-[11px] text-[#3a220f] space-y-0.5">
+                              <div>
+                                • Nhà Dân này đóng góp: <strong>+{effectiveCap} chỗ</strong>
+                                {supervisor ? ' (+20% nhờ Tướng Giám Sát)' : ''}
+                              </div>
+                              <div>
+                                • Tăng trưởng tự nhiên: <strong>+{activeHouseLevels * 2} tráng đinh / 5 ngày</strong> (khi Lương &gt; 500 &amp; Sĩ khí &ge; 60%)
+                              </div>
+                            </div>
+                            <div className="flex gap-2">
+                              {pendingRefugeesCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={onOpenRefugeeModal}
+                                  className="flex-1 rounded-lg bg-[#8c2d19] px-3 py-2 text-xs font-bold text-[#fff3db] hover:bg-[#6e1e0d] cursor-pointer shadow"
+                                >
+                                  Đón Lưu Dân ({pendingRefugeesCount})
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={onDispatchRefugeeRecruit}
+                                className="flex-1 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer shadow"
+                              >
+                                Chiêu Tập Lưu Dân (-20 Lương)
                               </button>
                             </div>
                           </div>
                         );
                       })()}
                       {(selectedBuilding.type === 'food_storage' || selectedBuilding.type === 'armory') && (() => {
-                        const capFood = 2000 + lv * 2000;
-                        const capMat = 400 + lv * 400;
+                        const caps = getBaseStorageCaps(layout);
+                        const capFood = caps.foodCap;
+                        const capMat = caps.materialCap;
                         const drawers =
                           selectedBuilding.type === 'food_storage'
                             ? [
@@ -1793,9 +1989,8 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                         );
                       })()}
 
-                      {/* Cắt cử Tướng Giám Sát công trình (không áp dụng cho Nhà Dân & tường/bẫy/đường) */}
-                      {selectedBuilding.type !== 'house' &&
-                        selectedBuilding.type !== 'wall' &&
+                      {/* Cắt cử Tướng Giám Sát công trình (không áp dụng cho tường/bẫy/đường) */}
+                      {selectedBuilding.type !== 'wall' &&
                         selectedBuilding.type !== 'gate' &&
                         selectedBuilding.type !== 'spike_trap' &&
                         selectedBuilding.type !== 'road' && (

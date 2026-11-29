@@ -2,6 +2,7 @@ import React from 'react';
 import { X } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import { CAMP_CAPACITY_BY_LEVEL } from '../../types';
+import { getBasePopulationCap } from '../../data/regionBuildings';
 import { UI_TEXT } from '../../data/uiText';
 
 export const RefugeeIntakeModal: React.FC = () => {
@@ -13,6 +14,7 @@ export const RefugeeIntakeModal: React.FC = () => {
   const resources = useGameStore((state) => state.resources);
   const structures = useGameStore((state) => state.structures);
   const formations = useGameStore((state) => state.formations);
+  const regionLayouts = useGameStore((state) => state.regionLayouts);
 
   if (!isRefugeeModalOpen) return null;
 
@@ -41,7 +43,8 @@ export const RefugeeIntakeModal: React.FC = () => {
       formationTroops +
       campBuilderCount;
 
-    const cap = CAMP_CAPACITY_BY_LEVEL[city.level || 1] || 500;
+    const layout = regionLayouts?.[city.id];
+    const cap = layout ? getBasePopulationCap(layout) : CAMP_CAPACITY_BY_LEVEL[city.level || 1] || 500;
     return {
       currentPop: total,
       maxCapacity: cap,
@@ -51,7 +54,7 @@ export const RefugeeIntakeModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-x-3 bottom-3 md:inset-auto md:absolute md:top-[82px] md:left-[98px] z-[2450] md:w-[460px] max-h-[82vh] flex flex-col pointer-events-auto transition-all duration-300 select-none filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+      className="fixed inset-x-3 bottom-3 md:inset-auto md:absolute md:top-[82px] md:left-[98px] z-[2700] md:w-[460px] max-h-[82vh] flex flex-col pointer-events-auto transition-all duration-300 select-none filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
     >
       {/* Nền giấy Dó sứt mẻ */}
       <img

@@ -3,7 +3,26 @@ import { INITIAL_GENERALS } from '../../data/generalsData';
 import { notify } from '../dialogStore';
 import type { Resources, ScoutMission, PendingRefugeeWave } from '../../types';
 import { CAMP_CAPACITY_BY_LEVEL } from '../../types';
+import { getBasePopulationCap } from '../../data/regionBuildings';
 import { findShortestScoutPath } from '../../utils/scoutPathfinding';
+
+export function createInitialRefugeeWave(): PendingRefugeeWave {
+  return {
+    id: 'refugee_wave_initial_1416',
+    cityId: 'lam_son',
+    cityName: 'Lam Sơn',
+    dateStr: 'Ngày 1/2/1416',
+    totalCount: 18,
+    idleCount: 14,
+    unfitCount: 4,
+    foodCost: 18,
+    goldContribution: 12,
+    originName: 'Lương Giang',
+    story: 'Tráng đinh và dân làng Lương Giang nghe danh Bình Định Vương cắt máu ăn thề tại Lũng Nhai, lũ lượt băng rừng tìm về tụ nghĩa trước cổng Nam Lam Sơn.',
+    timestamp: 14160201,
+    daysRemaining: 30,
+  };
+}
 import { formatRemainingDays } from '../../utils/formatters';
 import {
   TRAINABLE_BRANCH_KEYS,
@@ -130,7 +149,7 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
   suspicion: 15,          // Mức nghi ngờ ban đầu của quan quân giặc Minh (15%)
   bribeCount: 0,         // Số lần đã đút lót (tính lạm phát giá)
   scoutMissions: [],
-  pendingRefugees: [],
+  pendingRefugees: [createInitialRefugeeWave()],
   activeRefugeeModal: null,
   isRefugeeModalOpen: false,
   hasUprising: false,
@@ -725,7 +744,10 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
     const currentCityPop = (pop.combatTroops || 0) + (pop.idleLaborers || 0) + (pop.farmLaborers || 0) + 
                            (pop.forgeLaborers || 0) + (pop.swappedCombatants || 0) + (pop.unfitPopulation || 0) + 
                            (city.training?.traineesCount || 0);
-    const baseCap = CAMP_CAPACITY_BY_LEVEL[city.level || 1] || 500;
+    const layout = state.regionLayouts[city.id];
+    const baseCap = layout
+      ? getBasePopulationCap(layout)
+      : CAMP_CAPACITY_BY_LEVEL[city.level || 1] || 500;
     const remainingCap = Math.max(0, baseCap - currentCityPop);
 
     if (policy === 'full') {

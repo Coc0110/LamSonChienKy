@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { notify } from '../../store/dialogStore';
-import { BASE_BUILDING_CATALOG } from '../../data/regionBuildings';
+import { BASE_BUILDING_CATALOG, getBasePopulationCap } from '../../data/regionBuildings';
 import districtPolygonsJson from '../../data/districtPolygons.json';
 import type { BaseBuilding, BaseBuildingType } from '../../types/region';
 import { canPlaceOnRegionGrid } from '../../utils/regionLayoutGenerator';
@@ -35,6 +35,11 @@ export const Region3DOverlay: React.FC = () => {
   const buyFromDistrictMarket = useGameStore((s) => s.buyFromDistrictMarket);
   const triggerPreUprisingVictory = useGameStore((s) => s.triggerPreUprisingVictory);
   const craftWeaponAtForge3D = useGameStore((s) => s.craftWeaponAtForge3D);
+  const cancelForgeOrder3D = useGameStore((s) => s.cancelForgeOrder3D);
+  const toggleFarm3DActive = useGameStore((s) => s.toggleFarm3DActive);
+  const pendingRefugees = useGameStore((s) => s.pendingRefugees);
+  const openRefugeeModal = useGameStore((s) => s.openRefugeeModal);
+  const dispatchRefugeeRecruit = useGameStore((s) => s.dispatchRefugeeRecruit);
   const day = useGameStore((s) => s.day);
   const formations = useGameStore((s) => s.formations);
   const defenseFormationIdsMap = useGameStore((s) => s.defenseFormationIds);
@@ -331,6 +336,45 @@ export const Region3DOverlay: React.FC = () => {
           const res = craftWeaponAtForge3D(activeRegion3D.cityId, forgeId, weaponType);
           if (res.success) notify.success(res.message);
           else notify.warning(res.message);
+        }}
+        onCancelForgeOrder={(forgeId) => {
+          const res = cancelForgeOrder3D(activeRegion3D.cityId, forgeId);
+          if (res.success) notify.info(res.message);
+          else notify.warning(res.message);
+        }}
+        onToggleFarmActive={(farmId) => {
+          const res = toggleFarm3DActive(activeRegion3D.cityId, farmId);
+          if (res.success) notify.info(res.message);
+          else notify.warning(res.message);
+        }}
+        pendingRefugeesCount={
+          (pendingRefugees ?? []).filter((w) => !w.departed && (w.daysRemaining ?? 0) > 0).length
+        }
+        populationSummary={(() => {
+          const pop = city?.population;
+          const totalTroopsInForms = formations
+            .filter((f) => f.cityId === (city?.id ?? activeRegion3D.cityId))
+            .reduce((sum, f) => sum + (f.totalTroops || 0), 0);
+          const combat = (pop?.combatTroops ?? 0) + totalTroopsInForms;
+          const laborers =
+            (pop?.idleLaborers ?? 0) +
+            (pop?.farmLaborers ?? 0) +
+            (pop?.forgeLaborers ?? 0) +
+            (pop?.swappedCombatants ?? 0) +
+            (city?.training?.traineesCount ?? 0);
+          const unfit = pop?.unfitPopulation ?? 0;
+          return {
+            current: combat + laborers + unfit,
+            cap: getBasePopulationCap(layout),
+            combat,
+            laborers,
+            unfit,
+          };
+        })()}
+        onOpenRefugeeModal={() => openRefugeeModal()}
+        onDispatchRefugeeRecruit={() => {
+          const res = dispatchRefugeeRecruit(activeRegion3D.cityId);
+          if (!res.success) notify.warning(res.message);
         }}
         onOpenGeneralsModal={() => setActiveModal('generals')}
         canAuctionThisMonth={lastAuctionMonthKey !== `${year}-${month}`}

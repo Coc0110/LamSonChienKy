@@ -1,4 +1,4 @@
-import type { BaseBuildingCategory, BaseBuildingType } from '../types/region';
+import type { BaseBuilding, BaseBuildingCategory, BaseBuildingType, RegionLayout } from '../types/region';
 
 export interface BaseBuildingSpec {
   type: BaseBuildingType;
@@ -402,5 +402,62 @@ export function getUpgradeCost(
     wood: Math.round(spec.woodCost * (1 + factor * 0.75)),
     food: Math.round(spec.foodCost * (1 + factor * 0.5)),
     days: Math.max(1, Math.round(spec.buildDays * (1 + factor * 0.45))),
+  };
+}
+
+export function getFarmCycleDays(): number {
+  return 15;
+}
+
+export function getFarmBaseYield(level: number): number {
+  const yields = [450, 750, 1150, 1650];
+  return yields[Math.min(3, Math.max(0, level - 1))];
+}
+
+export function getForgeOrderSpec(level: number, hasSupervisor: boolean) {
+  const batch = [10, 18, 28, 42][Math.min(3, Math.max(0, level - 1))];
+  const costMult = level >= 4 ? 0.75 : level >= 2 ? 0.9 : 1;
+  const oreCost = Math.max(1, Math.round(batch * costMult));
+  const goldCost = Math.max(1, Math.round(batch * 1.5 * costMult));
+  const totalDays = hasSupervisor ? 3 : 4;
+  const dailySuspicion = Number((hasSupervisor ? 0.3 : 0.4).toFixed(2));
+  return { batch, oreCost, goldCost, totalDays, dailySuspicion };
+}
+
+export function getBasePopulationCap(layout: RegionLayout | undefined): number {
+  if (!layout) return 400;
+  const active = layout.buildings.filter((b: BaseBuilding) => b.status !== 'destroyed' && b.status !== 'building');
+  const mainHall = layout.buildings.find((b: BaseBuilding) => b.type === 'main_hall' && b.status !== 'destroyed');
+  const mainLevel = mainHall?.level ?? 1;
+  const houseCapTable = [40, 85, 140];
+  let housesCap = 0;
+  for (const b of active) {
+    if (b.type === 'house') {
+      const base = houseCapTable[Math.min(2, Math.max(0, b.level - 1))];
+      housesCap += b.supervisorGeneralId ? Math.round(base * 1.2) : base;
+    }
+  }
+  return 200 + mainLevel * 100 + housesCap;
+}
+
+export function getBaseStorageCaps(layout: RegionLayout | undefined): { foodCap: number; materialCap: number } {
+  if (!layout) return { foodCap: 4500, materialCap: 700 };
+  const active = layout.buildings.filter((b: BaseBuilding) => b.status !== 'destroyed' && b.status !== 'building');
+  const foodCapTable = [2000, 4500, 8000];
+  const matCapTable = [300, 700, 1400];
+  let foodBonus = 0;
+  let matBonus = 0;
+  for (const b of active) {
+    if (b.type === 'food_storage') {
+      const base = foodCapTable[Math.min(2, Math.max(0, b.level - 1))];
+      foodBonus += b.supervisorGeneralId ? Math.round(base * 1.2) : base;
+    } else if (b.type === 'armory') {
+      const base = matCapTable[Math.min(2, Math.max(0, b.level - 1))];
+      matBonus += b.supervisorGeneralId ? Math.round(base * 1.2) : base;
+    }
+  }
+  return {
+    foodCap: 2500 + foodBonus,
+    materialCap: 400 + matBonus,
   };
 }

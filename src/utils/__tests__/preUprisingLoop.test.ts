@@ -2,6 +2,7 @@ import './setupTest.cjs';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { PRE_UPRISING_QUESTS } from '../../data/quests';
+import { getBasePopulationCap, getBaseStorageCaps } from '../../data/regionBuildings';
 import { createSiegeBattle, isValidSiegeDeployCell } from '../siegeCombatEngine';
 
 function assert(condition: unknown, message: string): void {
@@ -104,5 +105,108 @@ const afterWin = useGameStore.getState();
 assert(afterWin.gameStatus === 'victory', 'Expected gameStatus victory');
 assert(afterWin.uprisingResult?.rank === 'S', `Expected rank S, got ${afterWin.uprisingResult?.rank}`);
 assert(afterWin.uprisingResult?.citiesCaptured === 1 && afterWin.uprisingResult?.raidsRepelled === 2, 'Expected citiesCaptured & raidsRepelled recorded in uprisingResult');
+
+// 6. Day 1 starter refugee wave + 3D House capacity + natural population growth
+useGameStore.getState().resetGame();
+const day1State = useGameStore.getState();
+assert(day1State.pendingRefugees.length >= 1, 'Day 1 should start with an initial refugee wave outside Lam Son gate');
+const baseLayout = day1State.regionLayouts.lam_son;
+const starterCap = getBasePopulationCap(baseLayout);
+const starterCaps = getBaseStorageCaps(baseLayout);
+assert(starterCap > 300, `Expected starter population cap > 300, got ${starterCap}`);
+assert(starterCaps.foodCap >= 4500 && starterCaps.materialCap >= 700, 'Expected starter storage caps from food_storage & armory');
+
+// Accept initial refugee wave
+const waveId = day1State.pendingRefugees[0].id;
+const idleBeforeRef = day1State.cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers;
+const refRes = day1State.acceptRefugeeWave(waveId, 'full');
+assert(refRes.success, `Expected acceptRefugeeWave to succeed: ${refRes.message}`);
+assert(
+  useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers > idleBeforeRef,
+  'Accepting refugees must increase idleLaborers'
+);
+
+// Natural growth on day % 5 === 0
+useGameStore.setState((s) => ({
+  day: 4,
+  isPaused: false,
+  resources: { ...s.resources, food: 2000, morale: 90 },
+}));
+const idleBeforeGrowth = useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers;
+useGameStore.getState().tick();
+assert(
+  useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers > idleBeforeGrowth,
+  'Natural population growth must increase idleLaborers on day 5'
+);
+
+// 7. Timed 3D Forge order (4 days normal, 3 days supervised, cancel refund, completion delivery)
+const forgeId = useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.type === 'forge')!.id;
+const swordsBeforeForge = useGameStore.getState().resources.swords;
+const oreBeforeForge = useGameStore.getState().resources.ironOre ?? 0;
+const goldBeforeForge = useGameStore.getState().resources.gold;
+
+const forgeStart = useGameStore.getState().craftWeaponAtForge3D('lam_son', forgeId, 'sword');
+assert(forgeStart.success, `Expected forge order start: ${forgeStart.message}`);
+assert(useGameStore.getState().resources.swords === swordsBeforeForge, 'Forge must NOT deliver weapons instantaneously');
+assert((useGameStore.getState().resources.ironOre ?? 0) < oreBeforeForge && useGameStore.getState().resources.gold < goldBeforeForge, 'Forge must deduct ore & gold upfront');
+
+const forgeBusy = useGameStore.getState().craftWeaponAtForge3D('lam_son', forgeId, 'sword');
+assert(forgeBusy.success === false, 'Forge must reject concurrent order while busy');
+
+const cancelRes = useGameStore.getState().cancelForgeOrder3D('lam_son', forgeId);
+assert(cancelRes.success, 'Cancel forge order must succeed');
+assert((useGameStore.getState().resources.ironOre ?? 0) === oreBeforeForge && useGameStore.getState().resources.gold === goldBeforeForge, 'Cancel forge must refund 100% ore & gold');
+
+// Assign supervisor -> 3-day forging
+const supRes = useGameStore.getState().assignBuildingSupervisor('lam_son', forgeId, 'le_lai');
+assert(supRes.success, `Expected supervisor assignment to succeed: ${supRes.message}`);
+useGameStore.getState().craftWeaponAtForge3D('lam_son', forgeId, 'sword');
+for (let d = 0; d < 3; d++) {
+  useGameStore.getState().tickRegionConstruction();
+}
+assert(useGameStore.getState().resources.swords === swordsBeforeForge + 10, 'Supervised forge must deliver +10 swords after 3 days');
+assert(
+  useGameStore.getState().resources.weapons ===
+    useGameStore.getState().resources.swords + useGameStore.getState().resources.bows + useGameStore.getState().resources.spears,
+  'resources.weapons must equal swords + bows + spears'
+);
+
+// 8. 3D Farm 15-day harvest + pause toggle
+const farmId = useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.type === 'farm')!.id;
+const foodBeforeFarm = useGameStore.getState().resources.food;
+const farmProgBeforePause = useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.id === farmId)!.farmProgressDays ?? 0;
+useGameStore.getState().toggleFarm3DActive('lam_son', farmId);
+useGameStore.getState().tickRegionConstruction();
+assert(
+  (useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.id === farmId)!.farmProgressDays ?? 0) === farmProgBeforePause,
+  'Paused farm must not advance progress'
+);
+useGameStore.getState().toggleFarm3DActive('lam_son', farmId);
+for (let d = 0; d < 15; d++) {
+  useGameStore.getState().tickRegionConstruction();
+}
+assert(useGameStore.getState().resources.food > foodBeforeFarm, '3D Farm must harvest food after 15 active days');
+
+// 9. promoteToEliteTroops weapon deduction + Market weapon sync
+useGameStore.setState((s) => ({
+  regionLayouts: {
+    ...s.regionLayouts,
+    lam_son: {
+      ...s.regionLayouts.lam_son,
+      buildings: s.regionLayouts.lam_son.buildings.map((b) =>
+        b.type === 'barracks' ? { ...b, level: 3 } : b
+      ),
+    },
+  },
+}));
+const weaponsBeforeElite = useGameStore.getState().resources.weapons;
+const eliteRes = useGameStore.getState().promoteToEliteTroops('lam_son', 5);
+assert(eliteRes.success, `Expected elite promotion to succeed: ${eliteRes.message}`);
+assert(useGameStore.getState().resources.weapons === weaponsBeforeElite - 5, 'promoteToEliteTroops must deduct 5 weapons from pool');
+
+const weaponsBeforeSell = useGameStore.getState().resources.weapons;
+const sellRes = useGameStore.getState().sellBaseResourceAtMarket('lam_son', 'swords', 5);
+assert(sellRes.success, `Expected market sword sale to succeed: ${sellRes.message}`);
+assert(useGameStore.getState().resources.weapons === weaponsBeforeSell - 5, 'Market weapon sale must sync resources.weapons');
 
 console.log('PASS: preUprisingLoop tests');

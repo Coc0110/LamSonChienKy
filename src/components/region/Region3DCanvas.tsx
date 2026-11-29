@@ -1690,10 +1690,25 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
             refugeeCrowdGroup.remove(refugeeCrowdGroup.children[0]);
           }
           if (waveCount > 0) {
-            const g0 = animatedGates[0];
-            const rx = g0 ? g0.wx : 0;
-            const rz = g0 ? g0.wz + 3.2 : 10.5;
+            const southGate =
+              animatedGates.length > 0
+                ? animatedGates.reduce((best, g) => (g.wz > best.wz ? g : best), animatedGates[0])
+                : undefined;
+            const rx = southGate ? southGate.wx : 0;
+            const rz = southGate ? southGate.wz + 2.6 : 11.5;
             refugeeCrowdPos = { x: rx, z: rz };
+            const ringGeo = new THREE.RingGeometry(1.3, 1.55, 24);
+            ringGeo.rotateX(-Math.PI / 2);
+            const ringMat = new THREE.MeshBasicMaterial({
+              color: 0xf59e0b,
+              transparent: true,
+              opacity: 0.72,
+              side: THREE.DoubleSide,
+            });
+            const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+            const ringY = getThanhHoaElevationAtWorld(rx, rz + 0.5, basePctX, basePctY) + 0.08;
+            ringMesh.position.set(rx, ringY, rz + 0.5);
+            refugeeCrowdGroup.add(ringMesh);
             const offsets = [
               [-0.8, 0],
               [0.8, 0.2],
