@@ -1,60 +1,7 @@
 import type { CityNode, Connection, PlacedStructure } from '../types';
 
-// Danh sách các công trình khai hoang và lò rèn ban đầu tại căn cứ Lam Sơn
-export const INITIAL_STRUCTURES: PlacedStructure[] = [
-  {
-    id: 'farm_lam_son_1',
-    cityId: 'lam_son',
-    type: 'farm',
-    name: 'Đồn Điền Lam Sơn 1',
-    x: 57.6,
-    y: 47.2,
-    terrain: 'plains',
-    status: 'active',
-    buildDaysTotal: 12,
-    buildDaysRemaining: 0,
-    builderWorkers: 0,
-    assignedWorkers: 25,
-    maxWorkers: 25,
-    cropDays: 45, // Đang được nửa vụ mùa
-    cropCycleDays: 90,
-  },
-  {
-    id: 'farm_lam_son_2',
-    cityId: 'lam_son',
-    type: 'farm',
-    name: 'Đồn Điền Lam Sơn 2',
-    x: 58.0,
-    y: 49.6,
-    terrain: 'plains',
-    status: 'active',
-    buildDaysTotal: 12,
-    buildDaysRemaining: 0,
-    builderWorkers: 0,
-    assignedWorkers: 25,
-    maxWorkers: 25,
-    cropDays: 30,
-    cropCycleDays: 90,
-  },
-  {
-    id: 'forge_lam_son_1',
-    cityId: 'lam_son',
-    type: 'forge',
-    name: 'Lò Rèn Rừng Già Lam Sơn',
-    x: 55.2,
-    y: 48.6,
-    terrain: 'forest',
-    status: 'active',
-    buildDaysTotal: 18,
-    buildDaysRemaining: 0,
-    builderWorkers: 0,
-    assignedWorkers: 0,
-    maxWorkers: 15,
-    cropDays: 0,
-    cropCycleDays: 0,
-    activeOrder: null,
-  },
-];
+// Toàn bộ công trình kinh tế và quân sự được quản lý thống nhất trong Bản Doanh 3D
+export const INITIAL_STRUCTURES: PlacedStructure[] = [];
 
 // Danh sách Căn cứ nghĩa quân & Các kiên thành đồn binh quân Minh
 export const INITIAL_CITIES: CityNode[] = [
@@ -72,15 +19,15 @@ export const INITIAL_CITIES: CityNode[] = [
     population: {
       combatTroops: 64,     // 64 nghĩa binh dự bị tại doanh trại (+ 6 nghĩa binh trong Tiên Phong Doanh = 70 quân)
       trainedRoster: { swordsman: 24, spearman: 20, archer: 20, cavalry: 0, elephant: 0, scout: 0 },
-      idleLaborers: 190,    // Tráng phu rảnh rỗi sẵn sàng thao luyện, do thám hoặc thi công (tổng 350 người ban đầu)
-      farmLaborers: 50,     // 50 nông đinh canh tác 2 khu đồn điền
+      idleLaborers: 240,    // Tráng phu rảnh rỗi sẵn sàng canh tác 3D, rèn đúc hoặc thao luyện (tổng 350 người ban đầu)
+      farmLaborers: 0,      // Tự động phân bổ vào Đồn Điền 3D khi vận hành
       forgeLaborers: 0,     // Lò rèn chờ lệnh rèn mới điều động thợ
       swappedCombatants: 0, // Số nghĩa binh đang thế chỗ làm việc
       unfitPopulation: 40,  // Người già, trẻ nhỏ nương nhờ (giảm bớt theo thực tế lịch sử)
     },
     buildings: {
-      farms: 2,             // 2 khu đồn điền cày cấy
-      forges: 1,            // 1 lò rèn vũ khí bí mật
+      farms: 1,
+      forges: 1,
     },
     training: null,
   },

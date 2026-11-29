@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Edit3, Check, Clock, Swords, Castle, Wrench } from 'lucide-react';
+import { Edit3, Check, Clock, Castle, Wrench } from 'lucide-react';
 import type { ParchmentMode } from '../../types/map';
 import { useUIStore } from '../../store/uiStore';
 import { useGameStore } from '../../store/gameStore';
@@ -26,7 +26,6 @@ export const ParchmentControls: React.FC<ParchmentControlsProps> = ({
   const toggleEditMode = useUIStore(state => state.toggleEditMode);
   const isTimelineWheelOpen = useUIStore(state => state.isTimelineWheelOpen);
   const toggleTimelineWheel = useUIStore(state => state.toggleTimelineWheel);
-  const toggleBattleTester = useUIStore(state => state.toggleBattleTester);
   const setActiveRegion3D = useUIStore(state => state.setActiveRegion3D);
   const cities = useGameStore(state => state.cities);
 
@@ -218,21 +217,6 @@ export const ParchmentControls: React.FC<ParchmentControlsProps> = ({
               )}
               <Clock size={14} className="relative z-10" />
               <span className="relative z-10">Thước Thời Gian</span>
-            </button>
-
-            {/* Nút Test Chiến Trận / Diễn Võ Trường của Dev */}
-            <button
-              onClick={toggleBattleTester}
-              className="relative z-10 group px-3 py-1 rounded transition-transform hover:scale-105 active:scale-95 cursor-pointer flex items-center gap-1.5 font-bold"
-              title="Mở Diễn Võ Trường: Tự do xây dựng & lưu đội hình, tùy chỉnh lực lượng quân Minh, vào test chiến trận ngay lập tức"
-            >
-              <img
-                src="/ink_stroke_red.png"
-                alt=""
-                className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] group-hover:brightness-110"
-              />
-              <Swords size={14} className="relative z-10 text-[#fef08a]" />
-              <span className="relative z-10 text-[#fef08a]">Test Chiến Trận</span>
             </button>
           </>
         )}

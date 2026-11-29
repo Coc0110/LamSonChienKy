@@ -9,9 +9,9 @@ const store = useGameStore.getState();
 const formId = store.formations[0].id;
 const startTroopsPool = store.cities.find(c => c.id === store.formations[0].cityId)!.population!.combatTroops;
 
-// Kho ban đầu chưa có chiến mã; cấp thêm để kiểm thử biên chế có Kỵ binh / Thám mã
+// Kho ban đầu chưa có chiến mã; kiểm thử không trừ trùng vũ khí của lính đã thao luyện
 useGameStore.setState(s => ({
-  resources: { ...s.resources, horses: 10 },
+  resources: { ...s.resources, swords: 1, bows: 1, spears: 1, weapons: 3, horses: 10 },
   cities: s.cities.map(c =>
     c.id === 'lam_son' && c.population
       ? {
@@ -33,7 +33,7 @@ useGameStore.setState(s => ({
   ),
 }));
 
-// 1. Updating roster within available city troops & weapons succeeds and updates 3 layers
+// 1. Updating roster within available city troops succeeds WITHOUT double-deducting armory swords/bows/spears
 const resOk = store.updateFormationRoster(formId, {
   swordsman: 15,
   spearman: 10,
@@ -50,6 +50,7 @@ assert((updatedForm.layers?.frontlineMaxHp ?? 0) > 0, 'Expected frontlineMaxHp >
 const afterCity = useGameStore.getState().cities.find(c => c.id === updatedForm.cityId)!;
 assert(afterCity.population!.combatTroops === startTroopsPool - 34, `City reserve should drop by 34, got ${afterCity.population!.combatTroops}`);
 assert(useGameStore.getState().resources.horses === 6, 'Horses deducted (4)');
+assert(useGameStore.getState().resources.swords === 1 && useGameStore.getState().resources.spears === 1, 'Trained troops must NOT double-deduct swords/spears');
 
 // 2. Requesting 999,999 troops rejects cleanly without negative resources (Review Focus #2)
 const before = useGameStore.getState();
@@ -83,8 +84,9 @@ assert(useGameStore.getState().prepareTerrainTrap(formId, 'rockfall').success ==
 useGameStore.getState().stepArmies(1);
 assert(useGameStore.getState().formations.length === 1, 'Idle step keeps formations');
 
-// 5. Live world-map combat: Lam Son ambush meets Ming sortie without startBattle
+// 5. Field clash routes directly to 3D Ambush instead of obsolete 2D combat
 useGameStore.setState(s => ({
+  activeAmbushBattle: null,
   formations: s.formations.map(f => f.id === formId
     ? { ...f, status: 'ambushing' as const, mapPosition: { x: 55.6, y: 48.1, col: 444, row: 506 }, isStealthed: true }
     : f),
@@ -97,11 +99,10 @@ ming.marchOrder = null;
 ming.status = 'stationed';
 useGameStore.setState(s => ({ formations: [...s.formations, ming] }));
 useGameStore.getState().stepArmies(1);
+await Promise.resolve();
 const afterFight = useGameStore.getState();
-const mingAfter = afterFight.formations.find(f => f.id === ming.id);
-assert(!mingAfter || mingAfter.totalTroops < 60 || (mingAfter.morale ?? 100) < 100, 'Ming force takes casualties or morale loss from the ambush');
-assert(afterFight.formations.every(f => f.roster && f.layers), 'All formations keep 3-layer state');
-assert(afterFight.formations.every(f => !Number.isNaN(f.layers!.frontlineHp)), 'No NaN layers after combat');
+assert(Boolean(afterFight.activeAmbushBattle) && afterFight.activeAmbushBattle!.status === 'fighting', 'Field clash must trigger 3D Ambush battle');
+useGameStore.setState({ activeAmbushBattle: null });
 
 // 6. Raid arrival next to a Ming city opens 3D Siege battle cleanly
 const raidFormId = useGameStore.getState().createFormation('lam_son', 'Đạo Tập Kích Test');

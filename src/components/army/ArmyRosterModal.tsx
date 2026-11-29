@@ -135,12 +135,8 @@ export const ArmyRosterModal: React.FC = React.memo(() => {
       const branchTrainedLeft = trainedRoster[key] - (draft[key] - saved[key]);
       limits.push(branchTrainedLeft);
     }
-    if (key === 'swordsman') limits.push(free.swords);
-    if (key === 'cavalry') limits.push(free.swords, free.horses);
-    if (key === 'spearman') limits.push(free.spears);
-    if (key === 'elephant') limits.push(free.spears, free.elephants);
-    if (key === 'scout') limits.push(free.spears, free.horses);
-    if (key === 'archer') limits.push(free.bows);
+    if (key === 'cavalry' || key === 'scout') limits.push(free.horses);
+    if (key === 'elephant') limits.push(free.elephants);
     if (key === 'supply_cart') limits.push(Math.floor(free.food / FOOD_PER_CART));
     return Math.max(0, Math.min(...limits));
   };

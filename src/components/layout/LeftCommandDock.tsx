@@ -8,7 +8,6 @@ type DockTarget = 'training' | 'build';
 export const LeftCommandDock: React.FC = React.memo(() => {
   const activeModal = useUIStore(state => state.activeModal);
   const setActiveModal = useUIStore(state => state.setActiveModal);
-  const setBuildPaperOpen = useUIStore(state => state.setBuildPaperOpen);
   const activeRegion3D = useUIStore(state => state.activeRegion3D);
   const setActiveRegion3D = useUIStore(state => state.setActiveRegion3D);
   const is3DBuildPaletteOpen = useUIStore(state => state.is3DBuildPaletteOpen);
@@ -23,7 +22,6 @@ export const LeftCommandDock: React.FC = React.memo(() => {
       (target === 'build' && is3DBuildPaletteOpen && activeRegion3D?.mode === 'base_build');
 
     setActiveModal(null);
-    setBuildPaperOpen(false);
     set3DBuildPaletteOpen(false);
     selectCity(null);
 

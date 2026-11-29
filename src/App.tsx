@@ -8,8 +8,6 @@ import { EndgameModal } from './components/common/EndgameModal';
 import { RefugeeIntakeModal } from './components/common/RefugeeIntakeModal';
 import { TimelineWheelScrubber } from './components/layout/topbar/TimelineWheelScrubber';
 import { LeftCommandDock } from './components/layout/LeftCommandDock';
-import { FarmsOverviewModal } from './components/layout/panel/FarmsOverviewModal';
-import { ForgesOverviewModal } from './components/layout/panel/ForgesOverviewModal';
 import { MilitaryBookPanel } from './components/layout/panel/MilitaryBookPanel';
 import { ArmyOverviewPanel } from './components/layout/panel/ArmyOverviewPanel';
 import { MarketModal } from './components/layout/panel/MarketModal';
@@ -228,8 +226,6 @@ function App() {
       <ArmyRosterModal />
       <MarketModal />
       <ScoutOverviewModal />
-      <FarmsOverviewModal />
-      <ForgesOverviewModal />
       {isMilitaryBookOpen && <MilitaryBookPanel />}
       <ParchmentToastContainer />
       <ParchmentConfirmModal />

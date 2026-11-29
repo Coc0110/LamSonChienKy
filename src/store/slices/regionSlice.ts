@@ -14,11 +14,13 @@ import {
   checkMainHallUpgradeRequirements,
   getBaseStorageCaps,
   getBuildingMaxHp,
-  getFarmBaseYield,
-  getFarmCycleDays,
+  getFarmMaxWorkers,
   getForgeOrderSpec,
   getUpgradeCost,
 } from '../../data/regionBuildings';
+import { isHarvestDay, rollSeasonClimate, rollFarmMicroEvent } from '../../utils/harvestSeasons';
+import { EMPTY_ROSTER, buildLayersFromRoster, getCityTrainedRoster, rosterTotal } from '../../utils/armyCompositionUtils';
+import type { ArmyRosterCounts } from '../../types/armyFormation';
 import { deductWeaponsFromPool } from './militarySlice';
 import { canPlaceOnRegionGrid, generateEnemyCityLayout, generateLamSonStarterLayout } from '../../utils/regionLayoutGenerator';
 import { isThanhHoaBuildable } from '../../utils/thanhHoa3DTerrain';
@@ -322,6 +324,12 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
   placeBaseBuilding: (cityId, type, col, row, rotation = 0) => {
     const state = get();
+    if (state.evacuationDaysRemaining > 0) {
+      return {
+        success: false,
+        message: `Căn cứ đang sơ tán lên Chí Linh (còn ${state.evacuationDaysRemaining} ngày), không thể xây dựng!`,
+      };
+    }
     const layout = state.getOrCreateRegionLayout(cityId);
     const spec = BASE_BUILDING_CATALOG[type];
     const effSpanCols = rotation % 2 === 1 ? spec.spanRows : spec.spanCols;
@@ -419,6 +427,12 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
   upgradeBaseBuilding: (cityId, buildingId) => {
     const state = get();
+    if (state.evacuationDaysRemaining > 0) {
+      return {
+        success: false,
+        message: `Căn cứ đang sơ tán lên Chí Linh (còn ${state.evacuationDaysRemaining} ngày), không thể nâng cấp!`,
+      };
+    }
     const layout = state.getOrCreateRegionLayout(cityId);
     const target = layout.buildings.find((b) => b.id === buildingId);
     if (!target) {
@@ -714,20 +728,34 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
   tickRegionConstruction: () => {
     const state = get();
+    // Khi đang sơ tán lên Chí Linh, mọi hoạt động xây dựng / rèn đúc / canh tác tại căn cứ đều tạm ngưng
+    if (state.evacuationDaysRemaining > 0) return;
+
     const nextLayouts: Record<string, RegionLayout> = {};
     let changed = false;
+    let citiesChanged = false;
     let deltaSwords = 0;
     let deltaBows = 0;
     let deltaSpears = 0;
     let deltaFood = 0;
     let deltaSuspicion = 0;
+    const returnedSmithsByCity: Record<string, number> = {};
     const completionMessages: Array<{ kind: 'success' | 'warning'; text: string }> = [];
 
+    const harvestInfo = isHarvestDay(state.day, state.month);
+    const seasonClimate = harvestInfo.isHarvest && harvestInfo.season
+      ? rollSeasonClimate(harvestInfo.season.id)
+      : null;
+
+    let updatedCities = state.cities.map((c) => ({ ...c }));
+
     for (const [cityId, layout] of Object.entries(state.regionLayouts)) {
-      const isLamSonCity = state.cities.some((c) => c.id === cityId && c.faction === 'lam_son');
+      const cityIdx = updatedCities.findIndex((c) => c.id === cityId && c.faction === 'lam_son');
+      const isLamSonCity = cityIdx !== -1;
       let layoutChanged = false;
-      const updatedBuildings = layout.buildings.map((b) => {
-        // 1. Xây mới / nâng cấp công trình
+
+      // Bước A: Xây dựng / Nâng cấp & Lò rèn 3D
+      let updatedBuildings = layout.buildings.map((b) => {
         if ((b.status === 'building' || b.status === 'upgrading') && typeof b.buildDaysRemaining === 'number') {
           layoutChanged = true;
           const nextDays = Math.max(0, b.buildDaysRemaining - 1);
@@ -753,7 +781,6 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
           };
         }
 
-        // 2. Lò rèn 3D đang đúc theo thời gian
         if (isLamSonCity && b.type === 'forge' && b.status === 'active' && b.activeForgeOrder) {
           layoutChanged = true;
           const order = b.activeForgeOrder;
@@ -764,6 +791,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
             if (order.weaponType === 'sword') deltaSwords += order.quantity;
             else if (order.weaponType === 'bow') deltaBows += order.quantity;
             else deltaSpears += order.quantity;
+            returnedSmithsByCity[cityId] = (returnedSmithsByCity[cityId] ?? 0) + (order.assignedSmiths ?? 0);
             const label = order.weaponType === 'sword' ? 'Kiếm' : order.weaponType === 'bow' ? 'Cung' : 'Giáo';
             completionMessages.push({
               kind: 'success',
@@ -777,39 +805,88 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
           };
         }
 
-        // 3. Đồn điền 3D tích lũy ngày canh tác & thu hoạch theo chu kỳ 15 ngày
-        if (isLamSonCity && b.type === 'farm' && b.status === 'active' && !b.farmPaused) {
-          layoutChanged = true;
-          const cycle = getFarmCycleDays();
-          const nextProgress = (b.farmProgressDays ?? 0) + 1;
-          if (nextProgress >= cycle) {
-            const baseYield = getFarmBaseYield(b.level);
-            const supGen = b.supervisorGeneralId
-              ? state.generals.find((g) => g.id === b.supervisorGeneralId)
-              : undefined;
-            const supMult = supGen
-              ? 1 + (supGen.stats.intellect ?? 60) / 300
-              : 1;
-            const yieldAmt = Math.round(baseYield * supMult);
-            deltaFood += yieldAmt;
-            completionMessages.push({
-              kind: 'success',
-              text: `Đồn Điền Lv.${b.level} thu hoạch +${yieldAmt.toLocaleString()} Lương!`,
-            });
-            return {
-              ...b,
-              farmProgressDays: 0,
-              lastHarvestYield: yieldAmt,
-            };
-          }
-          return {
-            ...b,
-            farmProgressDays: nextProgress,
-          };
-        }
-
         return b;
       });
+
+      // Hoàn trả thợ rèn về idleLaborers
+      if (isLamSonCity && (returnedSmithsByCity[cityId] ?? 0) > 0 && updatedCities[cityIdx].population) {
+        const ret = returnedSmithsByCity[cityId];
+        const pop = updatedCities[cityIdx].population!;
+        const actualReturn = Math.min(pop.forgeLaborers, ret);
+        updatedCities[cityIdx] = {
+          ...updatedCities[cityIdx],
+          population: {
+            ...pop,
+            forgeLaborers: Math.max(0, pop.forgeLaborers - actualReturn),
+            idleLaborers: pop.idleLaborers + actualReturn,
+          },
+        };
+        citiesChanged = true;
+      }
+
+      // Bước B: Phân bổ nông đinh thực tế & canh tác theo mùa vụ (15/5 & 15/10) cho Đồn Điền 3D
+      if (isLamSonCity && updatedCities[cityIdx].population) {
+        const pop = { ...updatedCities[cityIdx].population! };
+        let availablePool = pop.idleLaborers + pop.farmLaborers;
+        let totalAssignedFarms = 0;
+
+        updatedBuildings = updatedBuildings.map((b) => {
+          if (b.type !== 'farm') return b;
+          const activeFarm = b.status === 'active' && !b.farmPaused;
+          const cap = activeFarm ? getFarmMaxWorkers(b.level) : 0;
+          const take = Math.min(cap, availablePool);
+          availablePool -= take;
+          totalAssignedFarms += take;
+
+          let nextDays = b.farmProgressDays ?? 0;
+          let nextLastHarvest = b.lastHarvestYield;
+          if (activeFarm && take > 0) {
+            nextDays += 1;
+            if (seasonClimate) {
+              const microEvent = rollFarmMicroEvent();
+              const eff = [0.22, 0.25, 0.28, 0.32][Math.min(3, Math.max(0, b.level - 1))];
+              const supGen = b.supervisorGeneralId
+                ? state.generals.find((g) => g.id === b.supervisorGeneralId)
+                : undefined;
+              const supMult = supGen ? 1 + (supGen.stats.intellect ?? 60) / 300 : 1;
+              const rawCrop = take * nextDays * eff * seasonClimate.mult * microEvent.mult * supMult;
+              const netYield = Math.max(0, Math.round(rawCrop * 0.9)); // 10% thuế Lam Sơn
+              deltaFood += netYield;
+              nextLastHarvest = netYield;
+              nextDays = 0;
+              completionMessages.push({
+                kind: 'success',
+                text: `🌾 ${harvestInfo.season!.name}: Đồn Điền Lv.${b.level} (${take} nông đinh) thu +${netYield.toLocaleString()} Lương (${seasonClimate.label} · ${microEvent.eventName})!`,
+              });
+            }
+          }
+
+          if (
+            (b.assignedWorkers ?? 0) !== take ||
+            (b.farmProgressDays ?? 0) !== nextDays ||
+            b.lastHarvestYield !== nextLastHarvest
+          ) {
+            layoutChanged = true;
+            return {
+              ...b,
+              assignedWorkers: take,
+              farmProgressDays: nextDays,
+              lastHarvestYield: nextLastHarvest,
+            };
+          }
+          return b;
+        });
+
+        if (pop.farmLaborers !== totalAssignedFarms || pop.idleLaborers !== availablePool) {
+          pop.farmLaborers = totalAssignedFarms;
+          pop.idleLaborers = availablePool;
+          updatedCities[cityIdx] = {
+            ...updatedCities[cityIdx],
+            population: pop,
+          };
+          citiesChanged = true;
+        }
+      }
 
       if (layoutChanged) {
         changed = true;
@@ -820,12 +897,12 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     }
 
     const baseCity =
-      state.cities.find((c) => c.id === 'lam_son' && c.faction === 'lam_son') ||
-      state.cities.find((c) => c.faction === 'lam_son' && c.hasBase);
+      updatedCities.find((c) => c.id === 'lam_son' && c.faction === 'lam_son') ||
+      updatedCities.find((c) => c.faction === 'lam_son' && c.hasBase);
     const activeLayout = baseCity ? nextLayouts[baseCity.id] ?? state.regionLayouts[baseCity.id] : undefined;
     const { foodCap } = getBaseStorageCaps(activeLayout);
 
-    if (changed || deltaSwords > 0 || deltaBows > 0 || deltaSpears > 0 || deltaFood > 0 || deltaSuspicion > 0) {
+    if (changed || citiesChanged || deltaSwords > 0 || deltaBows > 0 || deltaSpears > 0 || deltaFood > 0 || deltaSuspicion > 0) {
       set((s) => {
         const nextSwords = s.resources.swords + deltaSwords;
         const nextBows = s.resources.bows + deltaBows;
@@ -834,6 +911,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         const nextFood = deltaFood > 0 ? Math.min(Math.max(s.resources.food, foodCap), rawFood) : s.resources.food;
         return {
           ...(changed ? { regionLayouts: nextLayouts } : {}),
+          ...(citiesChanged ? { cities: updatedCities } : {}),
           resources: {
             ...s.resources,
             swords: nextSwords,
@@ -898,11 +976,26 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const state = get();
     const isVictory = finalState.status === 'victory';
     const capturedCity = isVictory && finalState.mainHallDestroyed;
-    const aliveSiegeSoldiers = finalState.units
-      .filter((u) => u.faction === 'lam_son' && u.hp > 0)
-      .reduce((sum, u) => sum + u.soldiers, 0);
-    const undeployedPool = Object.values(finalState.deployPool).reduce((sum, n) => sum + (n || 0), 0);
-    const survivingTotal = aliveSiegeSoldiers + undeployedPool;
+    const targetForm = state.formations.find((f) => f.id === finalState.formationId);
+    const origTotal = targetForm?.totalTroops ?? 0;
+
+    const nextRoster: ArmyRosterCounts = {
+      ...EMPTY_ROSTER,
+      supply_cart: targetForm?.roster?.supply_cart ?? 0,
+    };
+    for (const u of finalState.units) {
+      if (u.faction === 'lam_son' && u.hp > 0 && u.soldiers > 0) {
+        nextRoster[u.unitType] += u.soldiers;
+      }
+    }
+    nextRoster.swordsman += finalState.deployPool.swordsman || 0;
+    nextRoster.spearman += finalState.deployPool.spearman || 0;
+    nextRoster.archer += finalState.deployPool.archer || 0;
+    nextRoster.cavalry += finalState.deployPool.cavalry || 0;
+    nextRoster.elephant += finalState.deployPool.elephant || 0;
+
+    const survivingTotal = rosterTotal(nextRoster);
+    const casualties = Math.max(0, origTotal - survivingTotal);
 
     const nextCities = state.cities.map((c) => {
       if (c.id !== finalState.targetCityId) return c;
@@ -927,6 +1020,8 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         if (f.id !== finalState.formationId) return f;
         return {
           ...f,
+          roster: nextRoster,
+          layers: buildLayersFromRoster(nextRoster),
           totalTroops: survivingTotal,
           status: isVictory ? ('stationed' as const) : ('retreating' as const),
           engagedTargetCityId: null,
@@ -938,6 +1033,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       },
       resources: {
         ...s.resources,
+        troops: Math.max(0, s.resources.troops - casualties),
         food: s.resources.food + finalState.lootFood,
         weapons: s.resources.weapons + finalState.lootWeapons,
         gold: s.resources.gold + finalState.lootGold,
@@ -977,33 +1073,54 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
   resolveAmbush3D: (finalState) => {
     const state = get();
-    const aliveSoldiers = finalState.units
-      .filter((u) => u.faction === 'lam_son' && u.hp > 0)
-      .reduce((sum, u) => sum + u.soldiers, 0);
+    const targetForm = state.formations.find((f) => f.id === finalState.formationId);
+    const origTotal = targetForm?.totalTroops ?? 0;
+    const isDefeat = finalState.status === 'defeat';
+
+    const nextRoster: ArmyRosterCounts = {
+      ...EMPTY_ROSTER,
+      supply_cart: isDefeat ? 0 : (targetForm?.roster?.supply_cart ?? 0),
+    };
+    if (!isDefeat) {
+      for (const u of finalState.units) {
+        if (u.faction === 'lam_son' && u.hp > 0 && u.soldiers > 0) {
+          nextRoster[u.unitType] += u.soldiers;
+        }
+      }
+    }
+    const survivingTotal = isDefeat ? 0 : rosterTotal(nextRoster);
+    const casualties = Math.max(0, origTotal - survivingTotal);
 
     set((s) => ({
       activeAmbushBattle: null,
+      resources: {
+        ...s.resources,
+        troops: Math.max(0, s.resources.troops - casualties),
+      },
       formations: s.formations.map((f) => {
         if (f.id !== finalState.formationId) return f;
-        if (finalState.status === 'defeat') {
-          return { ...f, totalTroops: 0, status: 'retreating' as const };
-        }
-        return { ...f, totalTroops: Math.max(10, aliveSoldiers) };
+        return {
+          ...f,
+          roster: nextRoster,
+          layers: buildLayersFromRoster(nextRoster),
+          totalTroops: survivingTotal,
+          status: isDefeat ? ('retreating' as const) : f.status,
+        };
       }),
     }));
 
-    if (finalState.status === 'defeat') {
+    if (isDefeat) {
       notify.error(`Đạo quân bị đánh tan trong ổ phục kích tại ${finalState.districtName}!`);
     } else {
       sounds.playGong();
       set((s) => ({
-        suspicionRateMultiplier: Number((s.suspicionRateMultiplier + 0.35).toFixed(2)),
+        suspicionRateMultiplier: Math.min(2.0, Number((s.suspicionRateMultiplier + 0.2).toFixed(2))),
         campaignStats: {
           ...s.campaignStats,
           raidsRepelled: (s.campaignStats?.raidsRepelled ?? 0) + 1,
         },
       }));
-      notify.success(`Đã đánh lui quân Minh tại ${finalState.districtName}! (Tốc độ nghi ngờ về sau tăng nhanh hơn)`);
+      notify.success(`Đã đánh lui quân Minh tại ${finalState.districtName}! (Thương vong: ${casualties} quân)`);
     }
     state.exitAutoPause();
   },
@@ -1137,10 +1254,10 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const { troops, food, weapons, morale } = state.resources;
     const eliteTroops = state.resources.eliteTroops ?? 0;
 
-    if (troops < 120 || food < 1500 || weapons < 100 || morale < 50) {
+    if (troops < 300 || food < 3000 || weapons < 250 || morale < 60) {
       return {
         success: false,
-        message: 'Chưa đủ điều kiện tối thiểu để Phất Cờ Khởi Nghĩa (cần >= 120 quân, 1.500 lương, 100 khí giới, 50% sĩ khí)!',
+        message: 'Chưa đủ điều kiện tối thiểu để Phất Cờ Khởi Nghĩa (cần >= 300 quân, 3.000 lương, 250 khí giới, 60% sĩ khí)!',
       };
     }
 
@@ -1159,13 +1276,13 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
     let rank: UprisingResult['rank'] = 'C';
     let title = 'Khởi Nghĩa Gian Nan';
-    if (score >= 2200 && eliteTroops >= 20) {
+    if (score >= 3600 && eliteTroops >= 40) {
       rank = 'S';
       title = 'Vạn Toàn Đại Nghĩa — Thế Như Chẻ Tre';
-    } else if (score >= 1400) {
+    } else if (score >= 2500) {
       rank = 'A';
       title = 'Bình Định Vương Xuất Chinh';
-    } else if (score >= 850) {
+    } else if (score >= 1600) {
       rank = 'B';
       title = 'Tụ Nghĩa Lam Sơn';
     }
@@ -1196,6 +1313,12 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
   craftWeaponAtForge3D: (cityId, forgeId, weaponType) => {
     const state = get();
+    if (state.evacuationDaysRemaining > 0) {
+      return {
+        success: false,
+        message: `Căn cứ đang sơ tán lên Chí Linh (còn ${state.evacuationDaysRemaining} ngày), không thể rèn đúc!`,
+      };
+    }
     const layout = state.getOrCreateRegionLayout(cityId);
     const forge = layout.buildings.find((b) => b.id === forgeId && b.type === 'forge' && b.status === 'active');
     if (!forge) return { success: false, message: 'Lò rèn chưa sẵn sàng!' };
@@ -1209,6 +1332,14 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       return { success: false, message: 'Cần Lò Rèn Cấp 2 trở lên để đúc Cung và Giáo!' };
     }
     const spec = getForgeOrderSpec(forge.level, Boolean(forge.supervisorGeneralId));
+    const city = state.cities.find((c) => c.id === cityId);
+    const idleAvail = city?.population?.idleLaborers ?? 0;
+    if (city?.population && idleAvail < spec.smithsNeeded) {
+      return {
+        success: false,
+        message: `Cần ${spec.smithsNeeded} tráng phu rảnh rỗi làm thợ rèn (hiện còn ${idleAvail})!`,
+      };
+    }
 
     if ((state.resources.ironOre ?? 0) < spec.oreCost || state.resources.gold < spec.goldCost) {
       return {
@@ -1225,9 +1356,22 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       daysRemaining: spec.totalDays,
       oreCost: spec.oreCost,
       goldCost: spec.goldCost,
+      assignedSmiths: spec.smithsNeeded,
     };
 
     set((s) => ({
+      cities: s.cities.map((c) =>
+        c.id === cityId && c.population
+          ? {
+              ...c,
+              population: {
+                ...c.population,
+                idleLaborers: Math.max(0, c.population.idleLaborers - spec.smithsNeeded),
+                forgeLaborers: c.population.forgeLaborers + spec.smithsNeeded,
+              },
+            }
+          : c
+      ),
       resources: {
         ...s.resources,
         ironOre: Math.max(0, (s.resources.ironOre ?? 0) - spec.oreCost),
@@ -1247,7 +1391,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
     return {
       success: true,
-      message: `Lò Rèn Lv.${forge.level} khởi công đúc +${spec.batch} ${label} (-${spec.oreCost} Quặng, -${spec.goldCost}V · hoàn tất sau ${spec.totalDays} ngày).`,
+      message: `Lò Rèn Lv.${forge.level} điều ${spec.smithsNeeded} thợ đúc +${spec.batch} ${label} (-${spec.oreCost} Quặng, -${spec.goldCost}V · ${spec.totalDays} ngày).`,
     };
   },
 
@@ -1258,8 +1402,20 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     if (!forge || !forge.activeForgeOrder) {
       return { success: false, message: 'Lò rèn không có lệnh đúc nào đang chạy!' };
     }
-    const { oreCost, goldCost } = forge.activeForgeOrder;
+    const { oreCost, goldCost, assignedSmiths = 0 } = forge.activeForgeOrder;
     set((s) => ({
+      cities: s.cities.map((c) => {
+        if (c.id !== cityId || !c.population || assignedSmiths <= 0) return c;
+        const ret = Math.min(c.population.forgeLaborers, assignedSmiths);
+        return {
+          ...c,
+          population: {
+            ...c.population,
+            forgeLaborers: Math.max(0, c.population.forgeLaborers - ret),
+            idleLaborers: c.population.idleLaborers + ret,
+          },
+        };
+      }),
       resources: {
         ...s.resources,
         ironOre: (s.resources.ironOre ?? 0) + oreCost,
@@ -1277,7 +1433,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     }));
     return {
       success: true,
-      message: `Đã hủy lệnh rèn và hoàn trả +${oreCost} Quặng thô, +${goldCost} Vàng.`,
+      message: `Đã hủy lệnh rèn và hoàn trả +${oreCost} Quặng thô, +${goldCost} Vàng${assignedSmiths ? `, giải phóng ${assignedSmiths} thợ rèn` : ''}.`,
     };
   },
 
@@ -1319,13 +1475,49 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
   resolveDefense3D: (finalState) => {
     const state = get();
     const lamSonBases = state.cities.filter((c) => c.faction === 'lam_son');
+    const aliveLS = finalState.units
+      .filter((u) => u.faction === 'lam_son' && u.hp > 0)
+      .reduce((sum, u) => sum + u.soldiers, 0);
+    const remainingReserve = Object.values(finalState.reservePool).reduce((sum, n) => sum + (n || 0), 0);
+    const initialTotal =
+      (finalState.initialGarrisonSoldiers ?? aliveLS) +
+      (finalState.initialReserveSoldiers ?? remainingReserve);
+    const casualties = Math.max(0, initialTotal - (aliveLS + remainingReserve));
+
+    const applyDefenseCasualties = (citiesList: typeof state.cities) =>
+      citiesList.map((c) => {
+        if (c.id !== finalState.cityId) return c;
+        const nextTroops = Math.max(0, c.troops - casualties);
+        if (!c.population) return { ...c, troops: nextTroops };
+        const nextCombat = Math.max(0, c.population.combatTroops - casualties);
+        const ratio = c.population.combatTroops > 0 ? nextCombat / c.population.combatTroops : 0;
+        const oldTrained = getCityTrainedRoster(c.population);
+        const nextTrained = { ...oldTrained };
+        for (const k of Object.keys(nextTrained) as (keyof typeof nextTrained)[]) {
+          nextTrained[k] = Math.round((nextTrained[k] ?? 0) * ratio);
+        }
+        return {
+          ...c,
+          troops: nextTroops,
+          population: {
+            ...c.population,
+            combatTroops: nextCombat,
+            trainedRoster: nextTrained,
+          },
+        };
+      });
 
     if (finalState.status === 'defeat') {
       if (lamSonBases.length <= 1) {
-        set({
+        set((s) => ({
           activeDefenseBattle: null,
+          cities: applyDefenseCasualties(s.cities),
+          resources: {
+            ...s.resources,
+            troops: Math.max(0, s.resources.troops - casualties),
+          },
           gameStatus: 'defeat',
-        });
+        }));
         notify.error(`Căn cứ duy nhất ${finalState.cityName} đã bị đánh nát! Đại nghiệp sụp đổ.`);
         return;
       }
@@ -1333,12 +1525,14 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       // Căn cứ bị đánh nát -> bắt buộc di dời sang nơi khác
       set((s) => ({
         activeDefenseBattle: null,
+        cities: applyDefenseCasualties(s.cities),
         regionLayouts: {
           ...s.regionLayouts,
           [finalState.cityId]: generateLamSonStarterLayout(finalState.cityId),
         },
         resources: {
           ...s.resources,
+          troops: Math.max(0, s.resources.troops - casualties),
           food: Math.round(s.resources.food * 0.6),
           gold: Math.round(s.resources.gold * 0.6),
         },
@@ -1352,7 +1546,12 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     sounds.playGong();
     set((s) => ({
       activeDefenseBattle: null,
-      suspicionRateMultiplier: Number((s.suspicionRateMultiplier + 0.35).toFixed(2)),
+      cities: applyDefenseCasualties(s.cities),
+      resources: {
+        ...s.resources,
+        troops: Math.max(0, s.resources.troops - casualties),
+      },
+      suspicionRateMultiplier: Math.min(2.0, Number((s.suspicionRateMultiplier + 0.2).toFixed(2))),
       regionLayouts: {
         ...s.regionLayouts,
         [finalState.cityId]: finalState.layout,
@@ -1362,7 +1561,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         raidsRepelled: (s.campaignStats?.raidsRepelled ?? 0) + 1,
       },
     }));
-    notify.success(`Đã đẩy lùi quân Minh, giữ vững căn cứ ${finalState.cityName}! (Lưu ý: Độ nghi ngờ về sau sẽ tăng nhanh hơn)`);
+    notify.success(`Đã đẩy lùi quân Minh, giữ vững căn cứ ${finalState.cityName}! (Thương vong: ${casualties} quân)`);
     state.exitAutoPause();
   },
 

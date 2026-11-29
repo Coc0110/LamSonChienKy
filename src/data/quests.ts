@@ -127,7 +127,7 @@ export const PRE_UPRISING_QUESTS: PreUprisingQuest[] = [
     id: 'q8_main_hall_4',
     order: 8,
     title: 'Đại Bản Doanh Kiên Cố',
-    description: 'Nâng cấp Nhà Chính lên Cấp 4 và tích lũy tối thiểu 120 quân, 1.500 lương, 100 khí giới.',
+    description: 'Nâng cấp Nhà Chính lên Cấp 4 và tích lũy tối thiểu 300 quân, 3.000 lương, 250 khí giới.',
     hint: 'Chọn Nhà Chính (ở trung tâm căn cứ 3D) để kiểm tra điều kiện và nâng cấp lên Cấp 4.',
     rewardText: '+150 Vàng · +10% Sĩ khí',
     reward: { gold: 150, morale: 10 },
@@ -137,9 +137,9 @@ export const PRE_UPRISING_QUESTS: PreUprisingQuest[] = [
       const hall = buildings.find((b) => b.type === 'main_hall');
       return (
         (hall?.level ?? 1) >= 4 &&
-        state.resources.troops >= 120 &&
-        state.resources.food >= 1500 &&
-        state.resources.weapons >= 100
+        state.resources.troops >= 300 &&
+        state.resources.food >= 3000 &&
+        state.resources.weapons >= 250
       );
     },
   },

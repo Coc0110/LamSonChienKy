@@ -65,6 +65,9 @@ export function createDefenseBattle(
   }
 
   const reserveTotal = city.population?.combatTroops || 0;
+  const initialGarrisonSoldiers = units
+    .filter((u) => u.faction === 'lam_son')
+    .reduce((sum, u) => sum + u.soldiers, 0);
   return {
     id: `def_${city.id}_${Date.now()}`,
     cityId: city.id,
@@ -78,6 +81,8 @@ export function createDefenseBattle(
       cavalry: 0,
       elephant: 0,
     },
+    initialGarrisonSoldiers,
+    initialReserveSoldiers: reserveTotal,
     mainHallDestroyed: false,
     status: 'fighting',
     elapsedSeconds: 0,
@@ -129,11 +134,29 @@ export function stepDefenseBattle(state: DefenseBattleState, dt: number): Defens
   const buildings = state.layout.buildings.map((b) => ({ ...b }));
   const units = state.units.map((u) => ({ ...u, attackCooldown: Math.max(0, u.attackCooldown - dt) }));
 
-  // Bẫy chông của người chơi gây sát thương quân Minh (chòi canh chỉ dùng để do thám)
+  // Chòi canh bắn tên & Bẫy chông phòng thủ gây sát thương quân Minh
   for (const b of buildings) {
     if (b.status === 'destroyed') continue;
     const bc = bCenter(b);
-    if (b.type === 'spike_trap') {
+    if (b.type === 'watchtower') {
+      let nearestMing: RegionCombatUnit | null = null;
+      let nearestDist = 7.0;
+      for (const u of units) {
+        if (u.faction !== 'ming' || u.hp <= 0) continue;
+        const d = Math.hypot(u.x - bc.x, u.z - bc.z);
+        if (d <= nearestDist) {
+          nearestDist = d;
+          nearestMing = u;
+        }
+      }
+      if (nearestMing) {
+        const dmg = (28 + b.level * 16) * dt;
+        nearestMing.hp = Math.max(0, nearestMing.hp - dmg);
+        nearestMing.soldiers = Math.ceil(
+          (nearestMing.hp / Math.max(1, nearestMing.maxHp)) * nearestMing.maxSoldiers
+        );
+      }
+    } else if (b.type === 'spike_trap') {
       const victim = units.find(
         (u) => u.faction === 'ming' && u.hp > 0 && Math.hypot(u.x - bc.x, u.z - bc.z) <= 0.9
       );

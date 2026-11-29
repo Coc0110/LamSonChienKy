@@ -22,20 +22,16 @@ import {
 import { DistrictEditorBar } from './DistrictEditorBar';
 import { ParchmentControls } from './ParchmentControls';
 import { TerrainGridOverlay } from './TerrainGridOverlay';
-import { StructureDetailModal } from './StructureDetailModal';
 import { PlacementControlBar } from './overlay/PlacementControlBar';
 import { TerrainInspectHUD } from './overlay/TerrainInspectHUD';
 import { MarchRouteDrawerOverlay } from './overlay/MarchRouteDrawerOverlay';
-import { WorldCombatHUD } from './overlay/WorldCombatHUD';
 import { useDistrictPolygons, DISTRICT_STORAGE_KEY } from './hooks/useDistrictPolygons';
 import { useProvincePolygons, PROVINCE_STORAGE_KEY } from './hooks/useProvincePolygons';
 import { useCloudFogLayer } from './hooks/useCloudFogLayer';
 import { useCityMarkers } from './hooks/useCityMarkers';
-import { useStructureMarkers } from './hooks/useStructureMarkers';
 import { useMapPlacement } from './hooks/useMapPlacement';
 import { useArmyMarchLayer } from './hooks/useArmyMarchLayer';
 import { notify } from '../../store/dialogStore';
-import { cleanStructureName } from '../../utils/formatters';
 
 export const WorldMap: React.FC = React.memo(() => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -183,7 +179,6 @@ export const WorldMap: React.FC = React.memo(() => {
   const cities = useGameStore(state => state.cities);
   const structures = useGameStore(state => state.structures);
   const placeStructure = useGameStore(state => state.placeStructure);
-  const demolishStructure = useGameStore(state => state.demolishStructure);
 
   const isEditMode = useUIStore(state => state.isEditMode);
   const toggleEditMode = useUIStore(state => state.toggleEditMode);
@@ -197,8 +192,6 @@ export const WorldMap: React.FC = React.memo(() => {
   const setBaseRelocateMode = useUIStore(state => state.setBaseRelocateMode);
   const showGrid = useUIStore(state => state.showGrid);
   const hoveredCell = useUIStore(state => state.hoveredCell);
-  const selectedStructureMenu = useUIStore(state => state.selectedStructureModal);
-  const setSelectedStructureMenu = useUIStore(state => state.setSelectedStructureModal);
 
   // Xử lý đặt hoặc di dời công trình / căn cứ dùng chung cho mọi sự kiện click
   const handlePlacementAt = useCallback((latlng: L.LatLng) => {
@@ -647,16 +640,6 @@ export const WorldMap: React.FC = React.memo(() => {
     handlePlacementAtRef,
   });
 
-  // Hook quản lý Markers Công trình (Ruộng nương & Lò rèn)
-  useStructureMarkers({
-    mapInstance,
-    structuresLayerRef,
-    structures,
-    cities,
-    onSelectStructureMenu: setSelectedStructureMenu,
-    handlePlacementAtRef,
-  });
-
   // Hook quản lý Preview & Thao tác cắm mốc xây dựng / di dời
   useMapPlacement({
     mapInstance,
@@ -985,8 +968,6 @@ export const WorldMap: React.FC = React.memo(() => {
     <div className="absolute inset-0 z-0 bg-[#16171a] overflow-hidden">
       {/* Giao diện Vẽ Đường Hành Quân Tự Do Trên Lưới & Bảng Lệnh Đạo Quân */}
       <MarchRouteDrawerOverlay map={mapInstance} />
-      {/* Bảng Chỉ Huy Chiến Trường Thời Gian Thực */}
-      <WorldCombatHUD />
       {/* Banner thông báo chế độ Sửa Map & Bộ công cụ tinh chỉnh ranh giới */}
       {isEditMode && (
         <DistrictEditorBar
@@ -1054,42 +1035,6 @@ export const WorldMap: React.FC = React.memo(() => {
           }
         }}
       />
-
-      {/* Modal thông tin chi tiết công trình dạng Giấy Dó */}
-      {selectedStructureMenu && (
-        <StructureDetailModal
-          structure={selectedStructureMenu}
-          onClose={() => setSelectedStructureMenu(null)}
-          onRelocate={(s) => {
-            setSelectedStructureMenu(null);
-            setPlacementMode({
-              type: s.type,
-              cityId: s.cityId,
-              gridSize: s.gridSize || (s.type === 'forge' ? 3 : (s.maxWorkers === 50 ? 7 : (s.maxWorkers === 35 || s.maxWorkers === 30) ? 6 : 5)),
-              farmTier: s.type === 'farm' ? (s.maxWorkers as 25 | 35 | 50) : undefined,
-              relocateStructureId: s.id,
-            });
-          }}
-          onDemolish={(s) => {
-            notify.confirm({
-              title: 'Phá Dỡ Công Trình',
-              message: `Bạn có chắc chắn muốn phá dỡ [${cleanStructureName(s.name)}]?\n\nBạn sẽ thu hồi 50% vàng phế liệu và giải phóng tráng phu về rảnh rỗi.`,
-              confirmText: 'Phá Dỡ',
-              cancelText: 'Giữ Lại',
-              onConfirm: () => {
-                setSelectedStructureMenu(null);
-                const res = demolishStructure(s.id);
-                if (res.success) notify.success(res.message);
-                else notify.error(res.message);
-              },
-            });
-          }}
-          onOpenCity={(cityId) => {
-            selectCity(cityId);
-            setSelectedStructureMenu(null);
-          }}
-        />
-      )}
 
       {/* Tấm Lưới Ô Địa Hình Canvas (Grid 0.5% & Sơn Địa Hình) */}
       <TerrainGridOverlay map={mapInstance} />

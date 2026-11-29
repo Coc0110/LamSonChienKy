@@ -3,7 +3,7 @@ import type { StructureType, PlacedStructure } from '../types';
 import type { TerrainType } from '../types/terrain';
 import type { Region3DViewState } from '../types/region';
 
-export type ModalType = 'army' | 'tactical_grid' | 'supplies' | 'generals' | 'training' | 'scout' | 'farms' | 'forges' | 'market' | null;
+export type ModalType = 'army' | 'tactical_grid' | 'supplies' | 'generals' | 'training' | 'scout' | 'market' | null;
 
 export type SelectionType = 'base' | 'district';
 
@@ -38,10 +38,8 @@ interface UIState {
   selectedStructureModal: PlacedStructure | null;
   marketDistrictId: string | null;
   isMilitaryBookOpen: boolean;
-  isBuildPaperOpen: boolean;
   is3DBuildPaletteOpen: boolean;
   isTimelineWheelOpen: boolean;
-  isBattleTesterOpen: boolean;
   showMainMenu: boolean;
   activeDropdown: 'troops' | 'weapons' | null;
 
@@ -72,13 +70,9 @@ interface UIState {
   setSelectedStructureModal: (s: PlacedStructure | null) => void;
   toggleMilitaryBook: () => void;
   setMilitaryBookOpen: (open: boolean) => void;
-  setBattleTesterOpen: (open: boolean) => void;
-  toggleBattleTester: () => void;
   setShowMainMenu: (show: boolean) => void;
   toggleTimelineWheel: () => void;
   setTimelineWheelOpen: (open: boolean) => void;
-  toggleBuildPaper: () => void;
-  setBuildPaperOpen: (open: boolean) => void;
   toggleDropdown: (dropdown: 'troops' | 'weapons') => void;
   setActiveDropdown: (dropdown: 'troops' | 'weapons' | null) => void;
 
@@ -103,10 +97,8 @@ export const useUIStore = create<UIState>((set) => ({
   selectedStructureModal: null,
   marketDistrictId: null,
   isMilitaryBookOpen: false,
-  isBuildPaperOpen: false,
   is3DBuildPaletteOpen: false,
   isTimelineWheelOpen: false,
-  isBattleTesterOpen: false,
   showMainMenu: true,
   activeDropdown: null,
 
@@ -123,7 +115,6 @@ export const useUIStore = create<UIState>((set) => ({
     activeModal: 'market',
     marketDistrictId: districtId,
     selectedCityId: null,
-    isBuildPaperOpen: false,
     isMilitaryBookOpen: false,
     placementMode: null,
     baseRelocateMode: null,
@@ -132,7 +123,6 @@ export const useUIStore = create<UIState>((set) => ({
     activeModal: modal,
     ...(modal ? { 
       selectedCityId: null,
-      isBuildPaperOpen: false, 
       isMilitaryBookOpen: false,
       placementMode: null,
       baseRelocateMode: null,
@@ -148,17 +138,17 @@ export const useUIStore = create<UIState>((set) => ({
   })),
   selectCity: (id) => set({ 
     selectedCityId: id,
-    ...(id ? { activeModal: null, isMilitaryBookOpen: false, isBuildPaperOpen: false } : {}),
+    ...(id ? { activeModal: null, isMilitaryBookOpen: false } : {}),
   }),
   selectBase: (baseId) => set({ 
     selectedCityId: baseId, 
     selectionType: 'base',
-    ...(baseId ? { activeModal: null, isMilitaryBookOpen: false, isBuildPaperOpen: false } : {}),
+    ...(baseId ? { activeModal: null, isMilitaryBookOpen: false } : {}),
   }),
   selectDistrict: (districtId) => set({ 
     selectedCityId: districtId, 
     selectionType: 'district',
-    ...(districtId ? { activeModal: null, isMilitaryBookOpen: false, isBuildPaperOpen: false } : {}),
+    ...(districtId ? { activeModal: null, isMilitaryBookOpen: false } : {}),
   }),
   setPlacementMode: (mode) => set({ placementMode: mode }),
   setBaseRelocateMode: (mode) => set({ baseRelocateMode: mode }),
@@ -171,7 +161,6 @@ export const useUIStore = create<UIState>((set) => ({
       placementMode: null,
       baseRelocateMode: null,
       isMilitaryBookOpen: false,
-      isBuildPaperOpen: false,
     } : {}),
   })),
   setSelectedMapFormationId: (id) => set({ selectedMapFormationId: id }),
@@ -181,31 +170,16 @@ export const useUIStore = create<UIState>((set) => ({
     const nextOpen = !state.isMilitaryBookOpen;
     return {
       isMilitaryBookOpen: nextOpen,
-      ...(nextOpen ? { activeModal: null, isBuildPaperOpen: false, placementMode: null, baseRelocateMode: null } : {}),
+      ...(nextOpen ? { activeModal: null, placementMode: null, baseRelocateMode: null } : {}),
     };
   }),
   setMilitaryBookOpen: (open) => set(() => ({ 
     isMilitaryBookOpen: open,
-    ...(open ? { activeModal: null, isBuildPaperOpen: false, placementMode: null, baseRelocateMode: null } : {}),
+    ...(open ? { activeModal: null, placementMode: null, baseRelocateMode: null } : {}),
   })),
-  toggleBattleTester: () => set((state) => ({ isBattleTesterOpen: !state.isBattleTesterOpen })),
-  setBattleTesterOpen: (open) => set({ isBattleTesterOpen: open }),
   setShowMainMenu: (show) => set({ showMainMenu: show }),
   toggleTimelineWheel: () => set((state) => ({ isTimelineWheelOpen: !state.isTimelineWheelOpen })),
   setTimelineWheelOpen: (open) => set({ isTimelineWheelOpen: open }),
-  toggleBuildPaper: () => set((state) => {
-    const nextOpen = !state.isBuildPaperOpen;
-    return {
-      isBuildPaperOpen: nextOpen,
-      showGrid: nextOpen,
-      ...(nextOpen ? { activeModal: null, selectedCityId: null, isMilitaryBookOpen: false } : { placementMode: null, baseRelocateMode: null }),
-    };
-  }),
-  setBuildPaperOpen: (open) => set(() => ({
-    isBuildPaperOpen: open,
-    showGrid: open,
-    ...(open ? { activeModal: null, selectedCityId: null, isMilitaryBookOpen: false } : { placementMode: null, baseRelocateMode: null }),
-  })),
   toggleDropdown: (dropdown) => set((state) => ({
     activeDropdown: state.activeDropdown === dropdown ? null : dropdown
   })),

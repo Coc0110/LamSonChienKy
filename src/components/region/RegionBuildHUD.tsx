@@ -34,8 +34,7 @@ import {
   checkMainHallUpgradeRequirements,
   getBaseStorageCaps,
   getBuildableHalfRadius,
-  getFarmBaseYield,
-  getFarmCycleDays,
+  getFarmMaxWorkers,
   getForgeOrderSpec,
   getUpgradeCost,
 } from '../../data/regionBuildings';
@@ -125,7 +124,7 @@ interface RegionBuildHUDProps {
   onUpgradeBuilding: (buildingId: string) => void;
   onStartMoveBuilding: () => void;
   onDemolishBuilding: (buildingId: string) => void;
-  onOpenBuildingAction: (modal: 'training' | 'forges' | 'farms') => void;
+  onOpenBuildingAction: (modal: 'training') => void;
   onClearSelection: () => void;
   onZoomOut: () => void;
 }
@@ -309,7 +308,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
           <button
             onClick={onRaiseUprisingFlag}
             className="pointer-events-auto relative group h-10 px-5 flex items-center gap-2 text-sm font-black transition-transform hover:scale-105 active:scale-95 cursor-pointer"
-            title="Cần >= 120 quân, 1.500 lương, 100 khí giới, 50% sĩ khí"
+            title="Cần >= 300 quân, 3.000 lương, 250 khí giới, 60% sĩ khí"
           >
             <img
               src="/ink_stroke_red.png"
@@ -1139,7 +1138,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                         <div className="min-w-0">
                                           <div className="text-xs font-black text-[#261304] truncate">{row.name}</div>
                                           <div className="text-[10px] font-semibold text-[#5c3e23]">
-                                            {spec.oreCost} Quặng · {spec.goldCost} Vàng · {spec.totalDays} ngày
+                                            {spec.smithsNeeded} Thợ rèn · {spec.oreCost} Quặng · {spec.goldCost} Vàng · {spec.totalDays} ngày
                                           </div>
                                         </div>
                                       </div>
@@ -1160,14 +1159,13 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                       })()}
                       {selectedBuilding.type === 'farm' && (() => {
                         const supervisor = generals.find((g) => g.id === selectedBuilding.supervisorGeneralId);
-                        const cycleDays = getFarmCycleDays();
+                        const maxWorkers = getFarmMaxWorkers(lv);
+                        const assignedWorkers = selectedBuilding.assignedWorkers ?? 0;
                         const progressDays = selectedBuilding.farmProgressDays ?? 0;
-                        const baseYield = getFarmBaseYield(lv);
                         const supMult = supervisor
                           ? 1 + (supervisor.stats.intellect ?? 60) / 300
                           : 1;
-                        const estYield = Math.round(baseYield * supMult);
-                        const pct = Math.min(100, Math.round((progressDays / cycleDays) * 100));
+                        const pct = Math.min(100, Math.round((progressDays / 150) * 100));
                         const isPausedFarm = Boolean(selectedBuilding.farmPaused);
                         return (
                           <div className="grid grid-cols-1 md:grid-cols-[175px_1fr] gap-2.5">
@@ -1190,16 +1188,19 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                             <div className="space-y-2 flex flex-col justify-between">
                               <div className="rounded-xl border border-emerald-700/35 bg-[#f7eed8]/75 p-3 text-xs space-y-2">
                                 <div className="font-black text-emerald-950 flex items-center justify-between">
-                                  <span>Sản lượng dự kiến / {cycleDays} ngày</span>
+                                  <span>Nông đinh canh tác</span>
                                   <span className="text-[#8c2d19]">
-                                    +{estYield.toLocaleString()} Lương
-                                    {supervisor ? ` (+${Math.round((supMult - 1) * 100)}%)` : ''}
+                                    {assignedWorkers} / {maxWorkers} người
                                   </span>
+                                </div>
+                                <div className="text-[11px] font-semibold text-[#5c3e23]">
+                                  Đại vụ thu hoạch: <strong>15/5 (Vụ Chiêm)</strong> &amp; <strong>15/10 (Vụ Mùa)</strong>
+                                  {supervisor ? ` · Giám sát +${Math.round((supMult - 1) * 100)}%` : ''} (Thuế 10%)
                                 </div>
                                 <div>
                                   <div className="flex items-center justify-between text-[11px] font-bold text-[#5c3e23] mb-1">
-                                    <span>{isPausedFarm ? 'Đang tạm nghỉ' : 'Tiến độ mùa vụ'}</span>
-                                    <span>{progressDays}/{cycleDays} ngày</span>
+                                    <span>{isPausedFarm ? 'Đang tạm nghỉ' : 'Ngày cấy vụ này'}</span>
+                                    <span>{progressDays} ngày</span>
                                   </div>
                                   <div className="h-2.5 w-full rounded-full bg-stone-300 overflow-hidden border border-emerald-800/30">
                                     <div

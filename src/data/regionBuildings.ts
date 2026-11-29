@@ -59,11 +59,10 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     buildDays: 3,
     maxPerBase: 5,
     requiredMainHallLevel: 1,
-    description: 'Ruộng lúa nước bậc thang sử dụng binh sĩ canh tác theo kế sách "Ngụ binh ư nông".',
+    description: 'Ruộng lúa nước bậc thang sử dụng nông đinh & binh sĩ canh tác theo mùa vụ 15/5 & 15/10 ("Ngụ binh ư nông").',
     effectLabel: (lvl) => {
-      const yields = [450, 750, 1150, 1650];
-      const y = yields[Math.min(3, Math.max(0, lvl - 1))];
-      return `${y} lương/vụ 15 ngày (~${Math.round(y / 15)}/ngày)`;
+      const workers = getFarmMaxWorkers(lvl);
+      return `Tối đa ${workers} nông đinh · Gặt Vụ Chiêm (15/5) & Vụ Mùa (15/10)`;
     },
   },
   forge: {
@@ -405,6 +404,14 @@ export function getUpgradeCost(
   };
 }
 
+export function getFarmMaxWorkers(level: number): number {
+  return [15, 25, 35, 50][Math.min(3, Math.max(0, level - 1))];
+}
+
+export function getForgeSmithsNeeded(level: number): number {
+  return [4, 6, 8, 12][Math.min(3, Math.max(0, level - 1))];
+}
+
 export function getFarmCycleDays(): number {
   return 15;
 }
@@ -419,9 +426,10 @@ export function getForgeOrderSpec(level: number, hasSupervisor: boolean) {
   const costMult = level >= 4 ? 0.75 : level >= 2 ? 0.9 : 1;
   const oreCost = Math.max(1, Math.round(batch * costMult));
   const goldCost = Math.max(1, Math.round(batch * 1.5 * costMult));
+  const smithsNeeded = getForgeSmithsNeeded(level);
   const totalDays = hasSupervisor ? 3 : 4;
   const dailySuspicion = Number((hasSupervisor ? 0.3 : 0.4).toFixed(2));
-  return { batch, oreCost, goldCost, totalDays, dailySuspicion };
+  return { batch, oreCost, goldCost, smithsNeeded, totalDays, dailySuspicion };
 }
 
 export function getBasePopulationCap(layout: RegionLayout | undefined): number {

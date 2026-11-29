@@ -16,62 +16,54 @@ useGameStore.setState(s => ({
   timeMode: 'hour',
   canhHour: 4,
   isPaused: false,
-  structures: [
-    ...s.structures,
-    {
-      id: 'test_build_precision',
-      type: 'farm',
-      name: 'Đồn Điền Thử Nghiệm',
-      cityId: 'lam_son',
-      x: 55.6,
-      y: 48.1,
-      status: 'building',
-      buildDaysRemaining: 6,
-      buildDaysTotal: 6,
-      cropCycleDays: 90,
-      builderWorkers: 5,
-      assignedWorkers: 0,
-      maxWorkers: 25,
-      level: 1,
-      gridSize: 5,
-      cropDays: 0,
-      terrain: 'plains',
-    },
-  ],
+  evacuationDaysRemaining: 0,
+  cities: s.cities.map(c =>
+    c.id === 'lam_son'
+      ? {
+          ...c,
+          training: {
+            generalId: 'le_loi',
+            traineesCount: 10,
+            swappedCount: 0,
+            totalDays: 6,
+            remainingDays: 6,
+          },
+        }
+      : c
+  ),
 }));
 
 // Advance 7 canh hours in hour mode, then 1 day tick
 for (let i = 0; i < 7; i++) {
   useGameStore.getState().tickCanh();
 }
-const afterCanhStruct = useGameStore.getState().structures.find(st => st.id === 'test_build_precision')!;
-assert(afterCanhStruct.buildDaysRemaining === 5.419 || Number(afterCanhStruct.buildDaysRemaining.toFixed(3)) === afterCanhStruct.buildDaysRemaining,
-  `Expected <=3 decimal places after tickCanh, got ${afterCanhStruct.buildDaysRemaining}`);
+const afterCanhTrain = useGameStore.getState().cities.find(c => c.id === 'lam_son')!.training!;
+assert(
+  Number(afterCanhTrain.remainingDays.toFixed(3)) === afterCanhTrain.remainingDays,
+  `Expected <=3 decimal places after tickCanh, got ${afterCanhTrain.remainingDays}`
+);
 
 useGameStore.getState().tick();
-const afterDayStruct = useGameStore.getState().structures.find(st => st.id === 'test_build_precision')!;
-const strVal = String(afterDayStruct.buildDaysRemaining);
+const afterDayTrain = useGameStore.getState().cities.find(c => c.id === 'lam_son')!.training!;
+const strVal = String(afterDayTrain.remainingDays);
 assert(!strVal.includes('00000'), `Floating-point drift detected after Canh->Day tick: ${strVal}`);
 
-// 2. Suspicion 100% triggers pendingMingRaid modal & pauses cleanly instead of old BattleResultModal
+// 2. Suspicion 100% triggers pendingMingRaid modal & pauses cleanly
 useGameStore.setState(s => ({
   suspicion: 99.95,
   timeMode: 'day',
   isWarMode: false,
-  isBattleModalOpen: false,
-  currentBattle: null,
   pendingMingRaid: null,
   isPaused: false,
   cities: s.cities.map(c =>
     c.id === 'lam_son' && c.population
-      ? { ...c, population: { ...c.population, combatTroops: 250 } }
+      ? { ...c, training: null, population: { ...c.population, combatTroops: 250 } }
       : c
   ),
 }));
 
 useGameStore.getState().tick();
 const afterSusp = useGameStore.getState();
-assert(afterSusp.isBattleModalOpen === false && afterSusp.currentBattle === null, 'Suspicion 100% must NOT open old BattleResultModal');
 assert(afterSusp.suspicion === 35, `Expected suspicion reset to 35 after raid trigger, got ${afterSusp.suspicion}`);
 assert(afterSusp.isPaused === true, 'Expected game paused when pendingMingRaid triggers');
 assert(Boolean(afterSusp.pendingMingRaid) && afterSusp.pendingMingRaid!.enemyTroops >= 80, 'Expected pendingMingRaid created with enemyTroops');
@@ -81,5 +73,33 @@ useGameStore.getState().chooseMingRaidResponse('defense');
 const afterChoose = useGameStore.getState();
 assert(afterChoose.pendingMingRaid === null, 'pendingMingRaid should clear after response');
 assert(Boolean(afterChoose.activeDefenseBattle) && afterChoose.activeDefenseBattle!.status === 'fighting', 'Expected 3D defense battle started');
+
+// 4. Suspicion rate multiplier decay (day 1/16) & bribeCount quarterly decay + evacuation freeze
+useGameStore.setState(s => ({
+  day: 31,
+  month: 3,
+  year: 1416,
+  isPaused: false,
+  pendingMingRaid: null,
+  activeDefenseBattle: null,
+  suspicion: 10,
+  suspicionRateMultiplier: 1.5,
+  bribeCount: 3,
+  evacuationDaysRemaining: 5,
+  cities: s.cities.map(c =>
+    c.id === 'lam_son'
+      ? {
+          ...c,
+          training: { generalId: 'le_loi', traineesCount: 10, swappedCount: 0, totalDays: 5, remainingDays: 5 },
+        }
+      : c
+  ),
+}));
+useGameStore.getState().tick();
+const afterQuarterTick = useGameStore.getState();
+assert(afterQuarterTick.day === 1 && afterQuarterTick.month === 4, 'Expected transition to 1/4/1416');
+assert(afterQuarterTick.suspicionRateMultiplier === 1.45, `Expected suspicionRateMultiplier decay to 1.45, got ${afterQuarterTick.suspicionRateMultiplier}`);
+assert(afterQuarterTick.bribeCount === 2, `Expected quarterly bribeCount decay to 2, got ${afterQuarterTick.bribeCount}`);
+assert(afterQuarterTick.cities.find(c => c.id === 'lam_son')!.training!.remainingDays === 5, 'Training must stay frozen during evacuation');
 
 console.log('suspicionAndDayPrecision tests passed!');

@@ -205,7 +205,7 @@ export const MainMenuOverlay: React.FC = () => {
                     <Play size={14} /> 4. Mục Tiêu Phất Cờ (S / A / B / C)
                   </div>
                   <ul className="space-y-1 text-[#3a220f]">
-                    <li>• Nâng cấp <strong>Nhà Chính Cấp 4</strong>, đạt tối thiểu 120 quân, 1.500 lương, 100 binh khí, 50% sĩ khí.</li>
+                    <li>• Nâng cấp <strong>Nhà Chính Cấp 4</strong>, đạt tối thiểu 300 quân, 3.000 lương, 250 binh khí, 60% sĩ khí.</li>
                     <li>• Bấm <strong>Phất Cờ Khởi Nghĩa</strong> để tổng kết điểm lực lượng, tinh nhuệ, do thám, đánh chặn &amp; công thành.</li>
                   </ul>
                 </div>

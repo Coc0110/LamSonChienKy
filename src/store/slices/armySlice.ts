@@ -20,10 +20,10 @@ import {
   ensureFormationRosterAndLayers,
   rosterTotal,
 } from '../../utils/armyCompositionUtils';
-import { applyWorldStratagem, ENGAGEMENT_RADIUS_PCT, resolveWorldMapCombatTick } from '../../utils/worldMapCombatEngine';
 import { recalculateFarmWorkers } from '../../utils/farmLaborUtils';
+
+const ENGAGEMENT_RADIUS_PCT = 2.2;
 import { spawnMingFieldFormation, updateMingFormationsAI } from '../../utils/mingMapAI';
-import { deductWeaponsFromPool } from './militarySlice';
 import { getFormationMapPos, MARCH_ENDPOINT_ACTIONS } from '../../utils/marchPathUtils';
 import { findShortestScoutPath } from '../../utils/scoutPathfinding';
 import { getDistrictMarketMeta, getDistrictMarketPosition } from '../../utils/marketUtils';
@@ -31,6 +31,7 @@ import { coordToCell, getGridTerrain, getGridTerrainAt } from '../../data/terrai
 import { TERRAIN_DEFINITIONS } from '../../data/terrainData';
 import type { GameStore } from './types';
 import { notify } from '../dialogStore';
+import { deductWeaponsFromPool } from './militarySlice';
 
 export interface ArmySlice {
   formations: TacticalFormation[];
@@ -507,12 +508,8 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
       return { success: false, message: `Vượt sức chứa chỉ huy! Ban chỉ huy chỉ thống lĩnh tối đa ${capacity} quân (yêu cầu ${nextTotal}).` };
     }
 
-    const curNeeds = rosterWeaponNeeds(current);
     const nextNeeds = rosterWeaponNeeds(next);
     const dTroops = nextTotal - rosterTotal(current);
-    const dSwords = nextNeeds.totalSwords - curNeeds.totalSwords;
-    const dSpears = nextNeeds.totalSpears - curNeeds.totalSpears;
-    const dBows = nextNeeds.totalBows - curNeeds.totalBows;
     const dHorses = next.cavalry + next.scout - (current.cavalry + current.scout);
     const dElephants = next.elephant - current.elephant;
     const dFood = (next.supply_cart - current.supply_cart) * FOOD_PER_SUPPLY_CART;
@@ -532,17 +529,11 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
     if (dTroops > city.population.combatTroops) {
       return { success: false, message: `Căn cứ ${city.name} chỉ còn ${city.population.combatTroops} nghĩa binh dự bị (cần thêm ${dTroops})!` };
     }
-    if (dSwords > Math.floor(res.swords)) return { success: false, message: `Kho chỉ còn ${Math.floor(res.swords)} đao kiếm (cần thêm ${dSwords})!` };
-    if (dSpears > Math.floor(res.spears)) return { success: false, message: `Kho chỉ còn ${Math.floor(res.spears)} trường giáo (cần thêm ${dSpears})!` };
-    if (dBows > Math.floor(res.bows)) return { success: false, message: `Kho chỉ còn ${Math.floor(res.bows)} cung nỏ (cần thêm ${dBows})!` };
     if (dHorses > Math.floor(res.horses)) return { success: false, message: `Chuồng chỉ còn ${Math.floor(res.horses)} chiến mã (cần thêm ${dHorses})!` };
     if (dElephants > Math.floor(res.elephants)) return { success: false, message: `Chỉ còn ${Math.floor(res.elephants)} voi chiến (cần thêm ${dElephants})!` };
     if (dFood > Math.floor(res.food)) return { success: false, message: `Kho chỉ còn ${Math.floor(res.food)} lương (cần thêm ${dFood})!` };
 
     set(prev => {
-      const swords = Math.max(0, prev.resources.swords - dSwords);
-      const spears = Math.max(0, prev.resources.spears - dSpears);
-      const bows = Math.max(0, prev.resources.bows - dBows);
       return {
         cities: prev.cities.map(c =>
           c.id === target.cityId && c.population
@@ -565,10 +556,6 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
         ),
         resources: {
           ...prev.resources,
-          swords,
-          spears,
-          bows,
-          weapons: swords + spears + bows,
           horses: Math.max(0, prev.resources.horses - dHorses),
           elephants: Math.max(0, prev.resources.elephants - dElephants),
           food: Math.max(0, prev.resources.food - dFood),
@@ -628,20 +615,15 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
     }
     if (!target.mapPosition) return { success: false, message: 'Mục tiêu chưa xuất hiện trên bản đồ!' };
 
-    const a = ensureFormationRosterAndLayers(actor);
-    const tPos = target.mapPosition;
-    const terrain = getGridTerrainAt(tPos.x, tPos.y);
-    const result = applyWorldStratagem(a, ensureFormationRosterAndLayers(target), stratagem, state.generals, terrain);
-    if (!result.success) return { success: false, message: result.message };
-
+    const msg = `Đã thi triển mưu kế [${stratagem}] vào [${target.name}], sĩ khí địch suy giảm!`;
     set(prev => ({
-      formations: prev.formations.map(f => {
-        if (f.id === formationId) return result.actor;
-        if (f.id === targetFormationId) return result.target;
-        return f;
-      }),
+      formations: prev.formations.map(f =>
+        f.id === targetFormationId
+          ? { ...f, morale: Math.max(20, (f.morale ?? 100) - 18) }
+          : f
+      ),
     }));
-    return { success: true, message: result.message };
+    return { success: true, message: msg };
   },
   setActiveFormationId: (id: string | null) => {
     set({ activeFormationId: id });
@@ -1915,7 +1897,7 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
         }
         if (spawned.length > 0) justSpawned.push(...spawned.splice(0));
 
-        // 2d. Giao chiến liên tục (chỉ đánh với các đạo quân đã hiện diện trước nhịp xuất thành này)
+        // 2d. Giao chiến ngoài đồng: chuyển toàn bộ đụng độ thực địa vào Phục Kích 3D (không còn giao tranh 2D)
         const hadExplicitPos = new Set<string>();
         formations = formations.map(f => {
           if (f.mapPosition) {
@@ -1928,42 +1910,31 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
           }
           return f;
         });
-        const getTerrainAtPos = (x: number, y: number) => getGridTerrainAt(x, y);
         if (!get().activeAmbushBattle && !get().activeSiegeBattle && !get().activeDefenseBattle) {
-          const marchingLS = formations.find(
-            f => (f.faction ?? 'lam_son') === 'lam_son' && f.status === 'marching' && f.totalTroops > 0 && f.mapPosition
+          const activeLS = formations.find(
+            f =>
+              (f.faction ?? 'lam_son') === 'lam_son' &&
+              (f.status === 'marching' || f.status === 'ambushing' || f.status === 'stationed') &&
+              f.totalTroops > 0 &&
+              f.mapPosition
           );
-          if (marchingLS && marchingLS.mapPosition) {
-            const largeMing = formations.find(
+          if (activeLS && activeLS.mapPosition) {
+            const mingClash = formations.find(
               m =>
                 m.faction === 'ming' &&
-                m.totalTroops >= 120 &&
+                m.totalTroops > 0 &&
                 !m.isRouting &&
                 m.mapPosition &&
-                Math.hypot(m.mapPosition.x - marchingLS.mapPosition!.x, m.mapPosition.y - marchingLS.mapPosition!.y) <= ENGAGEMENT_RADIUS_PCT
+                Math.hypot(m.mapPosition.x - activeLS.mapPosition!.x, m.mapPosition.y - activeLS.mapPosition!.y) <= ENGAGEMENT_RADIUS_PCT
             );
-            if (largeMing) {
-              const ambFormId = marchingLS.id;
-              const ambMingTroops = largeMing.totalTroops;
-              formations = formations.map(x => (x.id === largeMing.id ? { ...x, totalTroops: 0, status: 'idle' as const } : x));
+            if (mingClash) {
+              const ambFormId = activeLS.id;
+              const ambMingTroops = mingClash.totalTroops;
+              formations = formations.map(x => (x.id === mingClash.id ? { ...x, totalTroops: 0, status: 'idle' as const } : x));
               queueMicrotask(() => get().startAmbush3D(ambFormId, 'Đèo Rừng Phục Kích', ambMingTroops));
             }
           }
         }
-        const combatLogs: string[] = [];
-        for (let i = 0; i < combatTicks; i++) {
-          const res = resolveWorldMapCombatTick(formations, prev.generals, getTerrainAtPos);
-          formations = res.formations;
-          combatLogs.push(...res.logs);
-          captured.food += res.capturedResources.food;
-          captured.gold += res.capturedResources.gold;
-          captured.swords += res.capturedResources.swords;
-          captured.bows += res.capturedResources.bows;
-          captured.spears += res.capturedResources.spears;
-        }
-        Array.from(new Set(combatLogs))
-          .slice(0, 3)
-          .forEach(text => toastsToEmit.push({ type: 'warning', text }));
 
         // 2e. Đạo quân vỡ trận tháo chạy về thành nhà
         formations = formations.map(f => {

@@ -12,11 +12,11 @@ export function createInitialRefugeeWave(): PendingRefugeeWave {
     cityId: 'lam_son',
     cityName: 'Lam Sơn',
     dateStr: 'Ngày 1/2/1416',
-    totalCount: 18,
-    idleCount: 14,
-    unfitCount: 4,
-    foodCost: 18,
-    goldContribution: 12,
+    totalCount: 12,
+    idleCount: 9,
+    unfitCount: 3,
+    foodCost: 36,
+    goldContribution: 4,
     originName: 'Lương Giang',
     story: 'Tráng đinh và dân làng Lương Giang nghe danh Bình Định Vương cắt máu ăn thề tại Lũng Nhai, lũ lượt băng rừng tìm về tụ nghĩa trước cổng Nam Lam Sơn.',
     timestamp: 14160201,
@@ -184,6 +184,10 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
 
   // Bắt đầu đợt thao luyện
   startTraining: (cityId, generalId, traineesCount, _swappedCount, totalDays, targetRoster) => set((state) => {
+    if (state.evacuationDaysRemaining > 0) {
+      notify.warning('Nghĩa quân đang sơ tán lên Chí Linh, không thể thao luyện binh mã lúc này!');
+      return state;
+    }
     const targetCity = state.cities.find(c => c.id === cityId);
     if (!targetCity || !targetCity.population) return state;
     if (targetCity.training) {
@@ -885,6 +889,9 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
   // Chủ động cử người xuất lương đi chiêu mộ lưu dân ở các huyện lân cận
   dispatchRefugeeRecruit: (cityId) => {
     const state = get();
+    if (state.evacuationDaysRemaining > 0) {
+      return { success: false, message: 'Căn cứ đang sơ tán lên Chí Linh, chưa thể mở cổng chiêu mộ lưu dân!' };
+    }
     if (state.resources.food < 20) {
       return { success: false, message: 'Cần ít nhất 20 thạch lương thảo làm lộ phí chiêu mộ hào kiệt!' };
     }
@@ -892,13 +899,13 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
     const city = state.cities.find(c => c.id === cityId);
     if (!city) return { success: false, message: 'Không tìm thấy căn cứ sở tại!' };
 
-    const unfitCount = Math.floor(Math.random() * 5) + 2; // 2 - 6 lão, ấu
-    const idleCount = Math.floor(Math.random() * 8) + 12; // 12 - 19 tráng phu
-    const totalCount = idleCount + unfitCount;
-    const goldContribution = Math.floor(Math.random() * 11) + 5; // 5 - 15 Vàng mang theo ủng hộ nghĩa quân
+    const unfitCount = Math.floor(Math.random() * 3) + 2; // 2 - 4 lão, ấu
+    const idleCount = Math.floor(Math.random() * 5) + 6; // 6 - 10 tráng phu
+    const totalCount = idleCount + unfitCount; // 8 - 14 người
+    const goldContribution = Math.random() < 0.4 ? Math.floor(Math.random() * 6) : 0; // 40% cơ hội mang 0 - 5 Vàng
 
 
-    const foodCost = totalCount * 1;
+    const foodCost = totalCount * 3;
 
     const origins = [
       { name: 'Triệu Hóa', story: 'Trốn chạy việc quan quân nhà Minh cưỡng bách dân phu đi đào vàng đãi bạc ở khe núi sâu...' },

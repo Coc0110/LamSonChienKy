@@ -44,8 +44,6 @@ export const BaseDetailContent: React.FC<BaseDetailContentProps> = React.memo(({
   const setActiveRegion3D = useUIStore(state => state.setActiveRegion3D);
   const scoutedRegionIds = useGameStore(state => state.scoutedRegionIds);
   const setBaseRelocateMode = useUIStore(state => state.setBaseRelocateMode);
-  const isBuildPaperOpen = useUIStore(state => state.isBuildPaperOpen);
-  const setIsBuildPaperOpen = useUIStore(state => state.setBuildPaperOpen);
 
   const isLamSon = selectedCity.faction === 'lam_son';
 
@@ -157,26 +155,9 @@ export const BaseDetailContent: React.FC<BaseDetailContentProps> = React.memo(({
             </div>
           )}
 
-          {/* NÚT THAO TÁC CỦA NGHĨA QUÂN LAM SƠN: XÂY DỰNG, DI DỜI, GIẢI THỂ */}
+          {/* NÚT THAO TÁC CỦA NGHĨA QUÂN LAM SƠN: KHU VỰC 3D, DI DỜI, GIẢI THỂ */}
           {isLamSon && (
             <div className="flex items-center gap-2 mt-2 pt-1">
-              <button
-                onClick={() => setIsBuildPaperOpen(!isBuildPaperOpen)}
-                className={`relative group flex-1 h-[32px] px-3 flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer ${
-                  isBuildPaperOpen ? 'brightness-125' : ''
-                }`}
-                title={isBuildPaperOpen ? "Đóng danh sách công trình" : "Mở danh sách công trình xây dựng bên phải"}
-              >
-                <img
-                  src="/ink_stroke_1.png"
-                  alt="Vết mực"
-                  className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)] group-hover:brightness-125 transition-all"
-                />
-                <span className="relative z-10 font-serif font-bold text-xs text-[#fcf4e4] tracking-wider uppercase drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                  Xây Dựng
-                </span>
-              </button>
-
               <button
                 onClick={() => setActiveRegion3D({ cityId: selectedCity.id, mode: 'base_build' })}
                 className="relative group flex-1 h-[32px] px-3 flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"

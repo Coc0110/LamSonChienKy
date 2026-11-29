@@ -59,11 +59,9 @@ state = useGameStore.getState();
 assert(state.resources.weapons === 100, `Expected 100% weapon refund on cancelTraining, got ${state.resources.weapons}`);
 assert(state.resources.swords === 60 && state.resources.bows === 20 && state.resources.spears === 20, 'Expected exact breakdown restored on cancel');
 
-// 3. Integration: tick() completion returns ~90% of weapons (10% wear)
+// 3. Integration: tick() completion permanently binds weapons to trained soldiers (0% returned)
 const troopsBeforeDayTick = state.resources.troops;
 useGameStore.getState().startTraining('lam_son', idleGen.id, 50, 0, 1);
-const checkedOut = useGameStore.getState().cities.find(c => c.id === 'lam_son')!.training!.weaponsUsed!;
-const expectedDayReturn = calculateTrainingWeaponReturn(checkedOut);
 
 useGameStore.getState().tick();
 state = useGameStore.getState();
@@ -71,17 +69,14 @@ city = state.cities.find(c => c.id === 'lam_son')!;
 assert(city.training === null, 'Training should complete after 1 day tick');
 assert(state.resources.troops === troopsBeforeDayTick + 50, `Expected +50 troops after day tick, got ${state.resources.troops}`);
 assert(
-  state.resources.weapons === 50 + expectedDayReturn.totalReturned,
-  `Expected weapons to rebound to ${50 + expectedDayReturn.totalReturned}, got ${state.resources.weapons}`
+  state.resources.weapons === 50,
+  `Expected weapons to remain permanently bound (50 left in armory), got ${state.resources.weapons}`
 );
-assert(state.resources.weapons >= 95, `Expected ~95 weapons after 10% wear on 50 weapons, got ${state.resources.weapons}`);
 
-// 4. Integration: tickCanh() completion returns ~90% of weapons and adds trained troops
+// 4. Integration: tickCanh() completion permanently binds weapons and adds trained troops
 const stockBeforeCanh = state.resources.weapons;
 const troopsBeforeCanh = state.resources.troops;
 useGameStore.getState().startTraining('lam_son', idleGen.id, 40, 0, 0.05);
-const checkedOutCanh = useGameStore.getState().cities.find(c => c.id === 'lam_son')!.training!.weaponsUsed!;
-const expectedCanhReturn = calculateTrainingWeaponReturn(checkedOutCanh);
 
 useGameStore.setState({ isWarMode: true, canhHour: 4 });
 useGameStore.getState().tickCanh();
@@ -91,8 +86,8 @@ city = state.cities.find(c => c.id === 'lam_son')!;
 assert(city.training === null, 'Training should complete during tickCanh when remainingDays <= 1/12');
 assert(state.resources.troops === troopsBeforeCanh + 40, `Expected +40 troops on tickCanh completion, got ${state.resources.troops}`);
 assert(
-  state.resources.weapons === stockBeforeCanh - 40 + expectedCanhReturn.totalReturned,
-  `Expected weapons ${stockBeforeCanh - 40 + expectedCanhReturn.totalReturned} after tickCanh completion, got ${state.resources.weapons}`
+  state.resources.weapons === stockBeforeCanh - 40,
+  `Expected weapons ${stockBeforeCanh - 40} after tickCanh completion (0% returned), got ${state.resources.weapons}`
 );
 
 // 5. Integration: per-branch startTraining enforces general proficiency & excludes supply_cart

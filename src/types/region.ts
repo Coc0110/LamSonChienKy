@@ -24,6 +24,7 @@ export interface ForgeOrder3D {
   daysRemaining: number;
   oreCost: number;
   goldCost: number;
+  assignedSmiths?: number;
 }
 
 export interface BaseBuilding {
@@ -41,6 +42,7 @@ export interface BaseBuilding {
   rotation?: 0 | 1 | 2 | 3;
   supervisorGeneralId?: string | null;
   activeForgeOrder?: ForgeOrder3D | null;
+  assignedWorkers?: number;
   farmProgressDays?: number;
   farmPaused?: boolean;
   lastHarvestYield?: number;
@@ -116,6 +118,8 @@ export interface DefenseBattleState {
   layout: RegionLayout;
   units: RegionCombatUnit[];
   reservePool: Record<'swordsman' | 'spearman' | 'archer' | 'cavalry' | 'elephant', number>;
+  initialGarrisonSoldiers?: number;
+  initialReserveSoldiers?: number;
   mainHallDestroyed: boolean;
   status: 'fighting' | 'victory' | 'defeat';
   elapsedSeconds: number;

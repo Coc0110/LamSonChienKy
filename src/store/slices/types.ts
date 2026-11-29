@@ -128,8 +128,7 @@ export interface MilitarySlice {
   dispatchRefugeeRecruit: (cityId: string) => { success: boolean; message: string };
 }
 
-import type { BattleSlice } from './battleSlice';
 import type { RegionSlice } from './regionSlice';
 
-export type { ArmySlice, SaveSlice, GameStatus, BattleSlice, RegionSlice };
-export type GameStore = TimeSlice & CitySlice & StructureSlice & MilitarySlice & ArmySlice & SaveSlice & BattleSlice & RegionSlice;
+export type { ArmySlice, SaveSlice, GameStatus, RegionSlice };
+export type GameStore = TimeSlice & CitySlice & StructureSlice & MilitarySlice & ArmySlice & SaveSlice & RegionSlice;

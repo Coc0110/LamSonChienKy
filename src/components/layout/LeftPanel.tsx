@@ -3,7 +3,6 @@ import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { CityPopulationModal } from './panel/CityPopulationModal';
 import { DistrictDetailPanel } from './panel/DistrictDetailPanel';
-import { BuildPaperPanel } from './panel/BuildPaperPanel';
 
 export const LeftPanel: React.FC = React.memo(() => {
   const selectedCityId = useUIStore(state => state.selectedCityId);
@@ -11,7 +10,6 @@ export const LeftPanel: React.FC = React.memo(() => {
   const selectCity = useUIStore(state => state.selectCity);
   const marchDrawMode = useUIStore(state => state.marchDrawMode);
   const activeModal = useUIStore(state => state.activeModal);
-  const isBuildPaperOpen = useUIStore(state => state.isBuildPaperOpen);
   const setActiveModal = useUIStore(state => state.setActiveModal);
 
   const cities = useGameStore(state => state.cities);
@@ -47,7 +45,7 @@ export const LeftPanel: React.FC = React.memo(() => {
   return (
     <>
       {/* THÔNG TIN CHI TIẾT ĐỊA HẠT ĐANG CHỌN (Không hiển thị bảng thông tin căn cứ bên ngoài) */}
-      {selectedCityId && selectionType === 'district' && !activeModal && !isBuildPaperOpen && (
+      {selectedCityId && selectionType === 'district' && !activeModal && (
         <div 
           className="fixed inset-x-3 bottom-3 md:inset-auto md:absolute md:top-[82px] md:left-4 z-[2400] md:w-[410px] max-h-[82vh] flex flex-col pointer-events-auto transition-all duration-300 select-none filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
         >
@@ -61,12 +59,6 @@ export const LeftPanel: React.FC = React.memo(() => {
           <DistrictDetailPanel districtId={selectedCityId} onClose={() => selectCity(null)} />
         </div>
       )}
-
-      {/* 3. TỜ GIẤY CÔNG TRÌNH XÂY DỰNG */}
-      <BuildPaperPanel
-        activeLamSonBase={activeLamSonBase}
-        selectedCity={selectedCity || null}
-      />
 
       {/* 4. MODAL ĐIỀU CHỈNH DÂN SỐ & THAO LUYỆN NGHĨA BINH */}
       {isTrainingOpen && targetCityForTraining && (

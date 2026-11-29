@@ -83,9 +83,37 @@ export function createAmbushBattle(
   };
 }
 
+function tryMoveWithObstacles(
+  u: RegionCombatUnit,
+  dx: number,
+  dz: number,
+  blockedSet: Set<string>,
+  gridSize: number
+): void {
+  const clampCoord = (v: number) => Math.max(0.5, Math.min(gridSize - 0.5, v));
+  const isBlocked = (x: number, z: number) => blockedSet.has(`${Math.floor(x)},${Math.floor(z)}`);
+
+  const nx = clampCoord(u.x + dx);
+  const nz = clampCoord(u.z + dz);
+  if (!isBlocked(nx, nz)) {
+    u.x = nx;
+    u.z = nz;
+    return;
+  }
+  if (!isBlocked(nx, u.z)) {
+    u.x = nx;
+    return;
+  }
+  if (!isBlocked(u.x, nz)) {
+    u.z = nz;
+  }
+}
+
 export function stepAmbushBattle(state: AmbushBattleState, dt: number): AmbushBattleState {
   if (state.status !== 'fighting') return state;
 
+  const blockedSet = new Set(state.blockedTiles.map((t) => `${t.col},${t.row}`));
+  const gs = state.gridSize || 24;
   const units = state.units.map((u) => ({ ...u, attackCooldown: Math.max(0, u.attackCooldown - dt) }));
 
   for (const u of units) {
@@ -108,8 +136,14 @@ export function stepAmbushBattle(state: AmbushBattleState, dt: number): AmbushBa
       if (target) {
         const dTarget = Math.hypot(target.x - u.x, target.z - u.z);
         if (dTarget > 0.35) {
-          u.x += ((target.x - u.x) / dTarget) * u.speed * dt;
-          u.z += ((target.z - u.z) / dTarget) * u.speed * dt;
+          const step = Math.min(dTarget, u.speed * dt);
+          tryMoveWithObstacles(
+            u,
+            ((target.x - u.x) / dTarget) * step,
+            ((target.z - u.z) / dTarget) * step,
+            blockedSet,
+            gs
+          );
         }
       }
       if (nearestEnemy && bestDist <= u.range && u.attackCooldown <= 0) {
@@ -129,8 +163,14 @@ export function stepAmbushBattle(state: AmbushBattleState, dt: number): AmbushBa
           u.attackCooldown = 0.9;
         }
       } else {
-        u.x += ((nearestEnemy.x - u.x) / bestDist) * u.speed * dt;
-        u.z += ((nearestEnemy.z - u.z) / bestDist) * u.speed * dt;
+        const step = Math.min(bestDist, u.speed * dt);
+        tryMoveWithObstacles(
+          u,
+          ((nearestEnemy.x - u.x) / bestDist) * step,
+          ((nearestEnemy.z - u.z) / bestDist) * step,
+          blockedSet,
+          gs
+        );
       }
     }
   }

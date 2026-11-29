@@ -2,8 +2,10 @@ import './setupTest.cjs';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { PRE_UPRISING_QUESTS } from '../../data/quests';
-import { getBasePopulationCap, getBaseStorageCaps } from '../../data/regionBuildings';
+import { getBasePopulationCap, getBaseStorageCaps, getForgeSmithsNeeded } from '../../data/regionBuildings';
 import { createSiegeBattle, isValidSiegeDeployCell } from '../siegeCombatEngine';
+import { createAmbushBattle, stepAmbushBattle } from '../ambushCombatEngine';
+import { createDefenseBattle, stepDefenseBattle } from '../defenseCombatEngine';
 
 function assert(condition: unknown, message: string): void {
   if (!condition) throw new Error(`FAIL: ${message}`);
@@ -84,18 +86,34 @@ const tayDoSiege = createSiegeBattle(tayDo.id, tayDo.name, form, st.getOrCreateR
 assert(tayDoSiege.units.length >= 12, `Expected Tây Đô to have >= 12 fortified squads, got ${tayDoSiege.units.length}`);
 assert(tayDoSiege.units[0].hp > quanDuSiege.units[0].hp, 'Tây Đô garrison must have higher HP than Ải Quan Du');
 
-// 5. triggerPreUprisingVictory S-rank & bonuses
+// 5. triggerPreUprisingVictory minimums (300/3000/250/60%) & S-rank
 useGameStore.setState((s) => ({
   resources: {
     ...s.resources,
-    troops: 450,
-    eliteTroops: 35,
+    troops: 120,
+    food: 1500,
+    weapons: 100,
+    morale: 55,
+  },
+  uprisingResult: null,
+  gameStatus: 'playing',
+}));
+assert(
+  useGameStore.getState().triggerPreUprisingVictory().success === false,
+  'Phất Cờ must reject old low 120/1500/100 thresholds'
+);
+
+useGameStore.setState((s) => ({
+  resources: {
+    ...s.resources,
+    troops: 600,
+    eliteTroops: 45,
     food: 4000,
     weapons: 350,
     morale: 95,
   },
   scoutedRegionIds: { tay_do: 1, quan_du: 2 },
-  campaignStats: { ...s.campaignStats, raidsRepelled: 2, citiesCaptured: 1 },
+  campaignStats: { ...s.campaignStats, raidsRepelled: 4, citiesCaptured: 2 },
   uprisingResult: null,
   gameStatus: 'playing',
 }));
@@ -104,7 +122,7 @@ assert(winRes.success, `Expected Phất Cờ to succeed: ${winRes.message}`);
 const afterWin = useGameStore.getState();
 assert(afterWin.gameStatus === 'victory', 'Expected gameStatus victory');
 assert(afterWin.uprisingResult?.rank === 'S', `Expected rank S, got ${afterWin.uprisingResult?.rank}`);
-assert(afterWin.uprisingResult?.citiesCaptured === 1 && afterWin.uprisingResult?.raidsRepelled === 2, 'Expected citiesCaptured & raidsRepelled recorded in uprisingResult');
+assert(afterWin.uprisingResult?.citiesCaptured === 2 && afterWin.uprisingResult?.raidsRepelled === 4, 'Expected citiesCaptured & raidsRepelled recorded in uprisingResult');
 
 // 6. Day 1 starter refugee wave + 3D House capacity + natural population growth
 useGameStore.getState().resetGame();
@@ -126,29 +144,45 @@ assert(
   'Accepting refugees must increase idleLaborers'
 );
 
-// Natural growth on day % 5 === 0
+// Natural growth on day % 5 === 0 (ensure House capacity has headroom above initial pop)
 useGameStore.setState((s) => ({
   day: 4,
   isPaused: false,
   resources: { ...s.resources, food: 2000, morale: 90 },
+  regionLayouts: {
+    ...s.regionLayouts,
+    lam_son: {
+      ...s.regionLayouts.lam_son,
+      buildings: s.regionLayouts.lam_son.buildings.map((b) =>
+        b.type === 'house' ? { ...b, level: 2 } : b
+      ),
+    },
+  },
 }));
-const idleBeforeGrowth = useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers;
+const popBeforeGrowth = useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!;
+const laborBeforeGrowth = popBeforeGrowth.idleLaborers + popBeforeGrowth.farmLaborers;
 useGameStore.getState().tick();
+const popAfterGrowth = useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!;
 assert(
-  useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers > idleBeforeGrowth,
-  'Natural population growth must increase idleLaborers on day 5'
+  popAfterGrowth.idleLaborers + popAfterGrowth.farmLaborers > laborBeforeGrowth,
+  'Natural population growth must increase total laborers on day 5'
 );
 
-// 7. Timed 3D Forge order (4 days normal, 3 days supervised, cancel refund, completion delivery)
+// 7. Timed 3D Forge order (smith allocation, cancel refund, completion return)
 const forgeId = useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.type === 'forge')!.id;
 const swordsBeforeForge = useGameStore.getState().resources.swords;
 const oreBeforeForge = useGameStore.getState().resources.ironOre ?? 0;
 const goldBeforeForge = useGameStore.getState().resources.gold;
+const smithsBefore = useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.forgeLaborers;
 
 const forgeStart = useGameStore.getState().craftWeaponAtForge3D('lam_son', forgeId, 'sword');
 assert(forgeStart.success, `Expected forge order start: ${forgeStart.message}`);
 assert(useGameStore.getState().resources.swords === swordsBeforeForge, 'Forge must NOT deliver weapons instantaneously');
 assert((useGameStore.getState().resources.ironOre ?? 0) < oreBeforeForge && useGameStore.getState().resources.gold < goldBeforeForge, 'Forge must deduct ore & gold upfront');
+assert(
+  useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.forgeLaborers === smithsBefore + getForgeSmithsNeeded(1),
+  'Forge start must assign real forgeLaborers'
+);
 
 const forgeBusy = useGameStore.getState().craftWeaponAtForge3D('lam_son', forgeId, 'sword');
 assert(forgeBusy.success === false, 'Forge must reject concurrent order while busy');
@@ -156,6 +190,10 @@ assert(forgeBusy.success === false, 'Forge must reject concurrent order while bu
 const cancelRes = useGameStore.getState().cancelForgeOrder3D('lam_son', forgeId);
 assert(cancelRes.success, 'Cancel forge order must succeed');
 assert((useGameStore.getState().resources.ironOre ?? 0) === oreBeforeForge && useGameStore.getState().resources.gold === goldBeforeForge, 'Cancel forge must refund 100% ore & gold');
+assert(
+  useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.forgeLaborers === smithsBefore,
+  'Cancel forge must return smiths from forgeLaborers'
+);
 
 // Assign supervisor -> 3-day forging
 const supRes = useGameStore.getState().assignBuildingSupervisor('lam_son', forgeId, 'le_lai');
@@ -166,14 +204,18 @@ for (let d = 0; d < 3; d++) {
 }
 assert(useGameStore.getState().resources.swords === swordsBeforeForge + 10, 'Supervised forge must deliver +10 swords after 3 days');
 assert(
+  useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.forgeLaborers === smithsBefore,
+  'Completed forge order must return smiths from forgeLaborers'
+);
+assert(
   useGameStore.getState().resources.weapons ===
     useGameStore.getState().resources.swords + useGameStore.getState().resources.bows + useGameStore.getState().resources.spears,
   'resources.weapons must equal swords + bows + spears'
 );
 
-// 8. 3D Farm 15-day harvest + pause toggle
+// 8. Unified 3D Farm seasonal harvest (15/5 & 15/10), farmLaborers allocation & pause toggle
 const farmId = useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.type === 'farm')!.id;
-const foodBeforeFarm = useGameStore.getState().resources.food;
+useGameStore.setState({ day: 10, month: 5, year: 1416 });
 const farmProgBeforePause = useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.id === farmId)!.farmProgressDays ?? 0;
 useGameStore.getState().toggleFarm3DActive('lam_son', farmId);
 useGameStore.getState().tickRegionConstruction();
@@ -182,12 +224,66 @@ assert(
   'Paused farm must not advance progress'
 );
 useGameStore.getState().toggleFarm3DActive('lam_son', farmId);
-for (let d = 0; d < 15; d++) {
+for (let d = 0; d < 4; d++) {
   useGameStore.getState().tickRegionConstruction();
 }
-assert(useGameStore.getState().resources.food > foodBeforeFarm, '3D Farm must harvest food after 15 active days');
+const farmMid = useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.id === farmId)!;
+assert((farmMid.assignedWorkers ?? 0) > 0, 'Active 3D Farm must allocate real farmLaborers');
+const foodBeforeSeasonalHarvest = useGameStore.getState().resources.food;
+useGameStore.setState({ day: 15, month: 5, year: 1416 });
+useGameStore.getState().tickRegionConstruction();
+assert(useGameStore.getState().resources.food > foodBeforeSeasonalHarvest, '3D Farm must harvest on Vụ Chiêm (15/5)');
+
+// 8b. Ambush blockedTiles collision + resolveAmbush3D roster sync + Defense watchtower fire & casualty deduction
+const baseAmbushForm = useGameStore.getState().formations[0];
+const testAmbushForm = {
+  ...baseAmbushForm,
+  roster: { swordsman: 20, spearman: 20, archer: 10, cavalry: 5, elephant: 0, scout: 0, supply_cart: 0 },
+  totalTroops: 55,
+};
+useGameStore.setState((s) => ({
+  formations: s.formations.map((f, idx) => (idx === 0 ? testAmbushForm : f)),
+}));
+const ambush = createAmbushBattle(testAmbushForm, 'Đèo Rừng Phục Kích', 40);
+const trappedUnit = ambush.units.find((u) => u.faction === 'lam_son')!;
+trappedUnit.x = 5.1;
+trappedUnit.z = 12.5; // col 4, row 12 -> (4+12)%2===0 is a blocked forest tile
+const steppedAmbush = stepAmbushBattle(
+  { ...ambush, moveTargets: { [trappedUnit.id]: { x: 4.5, z: 12.5 } } },
+  0.25
+);
+const lsAfterBlocked = steppedAmbush.units.find((u) => u.id === trappedUnit.id)!;
+assert(lsAfterBlocked.x >= 5.0, `Ambush unit must be blocked from entering blocked forest tile (4,12), got x=${lsAfterBlocked.x}`);
+
+useGameStore.getState().resolveAmbush3D({ ...ambush, status: 'victory' });
+const syncedForm = useGameStore.getState().formations.find((f) => f.id === testAmbushForm.id);
+assert(!syncedForm || syncedForm.totalTroops <= testAmbushForm.totalTroops, 'resolveAmbush3D must sync exact troop count without resurrecting min 10');
+
+const lsCityBeforeDef = useGameStore.getState().cities.find((c) => c.id === 'lam_son')!;
+const lsLayoutWithTower = useGameStore.getState().getOrCreateRegionLayout('lam_son');
+const defBattle = createDefenseBattle(lsCityBeforeDef, lsLayoutWithTower, 60);
+const tower = lsLayoutWithTower.buildings.find((b) => b.type === 'watchtower');
+if (tower && defBattle.units.some((u) => u.faction === 'ming')) {
+  const mingU = { ...defBattle.units.find((u) => u.faction === 'ming')!, x: tower.col + 1, z: tower.row + 1 };
+  const beforeTowerHp = mingU.hp;
+  const afterTowerStep = stepDefenseBattle({ ...defBattle, units: [mingU] }, 0.5);
+  assert(afterTowerStep.units[0].hp < beforeTowerHp, 'Defense watchtower must fire and damage nearby Ming enemies');
+}
+const garrisonLossTest = {
+  ...defBattle,
+  status: 'victory' as const,
+  initialGarrisonSoldiers: 15,
+  units: defBattle.units.filter((u) => u.faction !== 'lam_son'),
+};
+const troopsBeforeDefResolve = useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.troops;
+useGameStore.getState().resolveDefense3D(garrisonLossTest);
+assert(
+  useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.troops < troopsBeforeDefResolve,
+  'resolveDefense3D must deduct garrison casualties from city.troops'
+);
 
 // 9. promoteToEliteTroops weapon deduction + Market weapon sync
+useGameStore.getState().resetGame();
 useGameStore.setState((s) => ({
   regionLayouts: {
     ...s.regionLayouts,
