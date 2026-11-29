@@ -23,7 +23,7 @@ export const ParchmentConfirmModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[2500] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-in fade-in duration-150 select-none"
+      className="fixed inset-0 z-[2850] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-in fade-in duration-150 select-none"
       onClick={handleCancel}
     >
       <div

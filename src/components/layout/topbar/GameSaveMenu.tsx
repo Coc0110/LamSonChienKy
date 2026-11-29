@@ -53,47 +53,70 @@ export const GameSaveMenu: React.FC = () => {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full mt-1.5 w-60 bg-[#fbf6ea] border-2 border-[#8c2d19] rounded shadow-2xl z-50 p-2.5 flex flex-col gap-2 font-serif text-[#2a1708] animate-fade-in text-xs">
-          <div className="border-b border-[#8c6b44]/30 pb-1.5">
-            <div className="font-bold text-sm text-[#701a14] flex items-center gap-1.5">
-              <Archive size={14} />
-              <span>Quân Cơ Lưu Bút</span>
+        <div className="absolute right-0 top-full mt-1.5 w-64 z-[2620] font-serif text-[#2a1708] animate-fade-in text-xs filter drop-shadow-[0_16px_30px_rgba(0,0,0,0.75)]">
+          <img
+            src="/parchment_torn_panel.png"
+            alt="Giấy gió quân cơ lưu bút"
+            className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+            draggable={false}
+          />
+          <div className="relative z-10 p-4 flex flex-col gap-2">
+            <div className="border-b border-[#8c6b44]/35 pb-1.5">
+              <div className="font-bold text-sm text-[#701a14] flex items-center gap-1.5">
+                <Archive size={14} />
+                <span>Quân Cơ Lưu Bút</span>
+              </div>
+              <div className="text-[10px] text-[#6e4927] mt-0.5">
+                {lastSavedAt ? `Lưu gần nhất: ${lastSavedAt}` : 'Tự động lưu vào đầu mỗi tháng'}
+              </div>
             </div>
-            <div className="text-[10px] text-stone-600 mt-0.5">
-              {lastSavedAt ? `Lưu gần nhất: ${lastSavedAt}` : 'Tự động lưu vào đầu mỗi tháng'}
+
+            <div className="flex flex-col gap-1.5 pt-0.5">
+              <button
+                onClick={() => {
+                  saveGame();
+                  setIsOpen(false);
+                }}
+                className="relative group w-full px-3 py-1.5 font-bold flex items-center gap-2 transition-transform hover:scale-[1.02] active:scale-95 text-left cursor-pointer"
+              >
+                <img
+                  src="/ink_stroke_1.png"
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-fill pointer-events-none opacity-90 group-hover:brightness-110"
+                />
+                <Save size={13} className="relative z-10 text-[#fef08a]" />
+                <span className="relative z-10 text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">Lưu Quân Cơ (Save Game)</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  loadGame();
+                  setIsOpen(false);
+                }}
+                className="relative group w-full px-3 py-1.5 font-bold flex items-center gap-2 transition-transform hover:scale-[1.02] active:scale-95 text-left cursor-pointer"
+              >
+                <img
+                  src="/ink_stroke_1.png"
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-fill pointer-events-none opacity-90 group-hover:brightness-110"
+                />
+                <FolderDown size={13} className="relative z-10 text-[#fef08a]" />
+                <span className="relative z-10 text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">Đọc Bản Lưu (Load Game)</span>
+              </button>
+
+              <button
+                onClick={handleResetWithConfirm}
+                className="relative group w-full px-3 py-1.5 font-bold flex items-center gap-2 transition-transform hover:scale-[1.02] active:scale-95 text-left cursor-pointer"
+              >
+                <img
+                  src="/ink_stroke_red.png"
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-fill pointer-events-none opacity-95 group-hover:brightness-110"
+                />
+                <RotateCcw size={13} className="relative z-10 text-[#fef08a]" />
+                <span className="relative z-10 text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">Khởi nghiệp lại từ đầu</span>
+              </button>
             </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5 pt-0.5">
-            <button
-              onClick={() => {
-                saveGame();
-                setIsOpen(false);
-              }}
-              className="w-full px-2.5 py-1.5 bg-[#ecd5b3] hover:bg-[#dfc49c] active:scale-95 text-[#4a1b0b] font-bold rounded flex items-center gap-2 transition-all text-left"
-            >
-              <Save size={13} className="text-[#8c2d19]" />
-              <span>Lưu Quân Cơ (Save Game)</span>
-            </button>
-
-            <button
-              onClick={() => {
-                loadGame();
-                setIsOpen(false);
-              }}
-              className="w-full px-2.5 py-1.5 bg-[#ecd5b3] hover:bg-[#dfc49c] active:scale-95 text-[#4a1b0b] font-bold rounded flex items-center gap-2 transition-all text-left"
-            >
-              <FolderDown size={13} className="text-[#8c2d19]" />
-              <span>Đọc Bản Lưu (Load Game)</span>
-            </button>
-
-            <button
-              onClick={handleResetWithConfirm}
-              className="w-full px-2.5 py-1.5 hover:bg-red-100 active:scale-95 text-red-800 font-bold rounded flex items-center gap-2 transition-all text-left border border-red-200"
-            >
-              <RotateCcw size={13} />
-              <span>Khởi nghiệp lại từ đầu</span>
-            </button>
           </div>
         </div>
       )}

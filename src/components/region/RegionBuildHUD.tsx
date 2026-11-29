@@ -216,16 +216,24 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   const currentTabItems = BUILD_TABS.find((t) => t.key === activeTab)?.items ?? [];
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-40 flex flex-col justify-between pt-[76px] pb-4 pl-[104px] pr-4">
+    <div className="pointer-events-none fixed inset-0 z-40 flex flex-col justify-between pt-[84px] pb-4 pl-[104px] pr-4 font-serif">
       {/* Top Bar */}
       <div className="flex items-start justify-end gap-3">
         {isMovingBuilding && selectedBuilding && (
-          <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-sky-700/50 bg-sky-950/90 px-4 py-2 text-xs font-semibold text-sky-100 shadow-md">
-            <Move className="h-4 w-4 text-sky-300" />
-            Nhấn vào vị trí mới trên bản đồ để dời {BASE_BUILDING_CATALOG[selectedBuilding.type].name}
+          <div className="pointer-events-auto relative px-6 py-2.5 text-xs font-bold text-[#261304] filter drop-shadow-[0_10px_20px_rgba(0,0,0,0.65)] flex items-center gap-2">
+            <img
+              src="/parchment_torn_horizontal.png"
+              alt=""
+              className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+              draggable={false}
+            />
+            <Move className="h-4 w-4 text-[#8c2d19] relative z-10" />
+            <span className="relative z-10">
+              Nhấn vào vị trí mới trên bản đồ để dời {BASE_BUILDING_CATALOG[selectedBuilding.type].name}
+            </span>
             <button
               onClick={onStartMoveBuilding}
-              className="ml-2 rounded bg-sky-800 px-2 py-0.5 text-[11px] hover:bg-sky-700 cursor-pointer"
+              className="relative z-10 ml-1 rounded bg-[#8c2d19] px-2.5 py-0.5 text-[11px] font-bold text-[#fcf4e4] hover:bg-[#6e1e0d] cursor-pointer"
             >
               Hủy
             </button>
@@ -234,95 +242,117 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
         {!isScout && (
           <button
             onClick={onRaiseUprisingFlag}
-            className="pointer-events-auto flex items-center gap-2 rounded-xl border border-[#8c2d19]/50 bg-[#8c2d19] px-4 py-2.5 text-sm font-black text-[#fff3db] shadow-md hover:bg-[#6e1e0d] cursor-pointer"
+            className="pointer-events-auto relative group h-10 px-5 flex items-center gap-2 text-sm font-black transition-transform hover:scale-105 active:scale-95 cursor-pointer"
             title="Cần >= 120 quân, 1.500 lương, 100 khí giới, 50% sĩ khí"
           >
-            Phất Cờ Khởi Nghĩa
+            <img
+              src="/ink_stroke_red.png"
+              alt=""
+              className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)] group-hover:brightness-110"
+            />
+            <span className="relative z-10 text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+              Phất Cờ Khởi Nghĩa
+            </span>
           </button>
         )}
         <button
           onClick={onZoomOut}
-          className="pointer-events-auto flex items-center gap-2 rounded-xl border border-stone-800/30 bg-stone-900 px-4 py-2.5 text-sm font-semibold text-amber-100 shadow-md hover:bg-stone-800 cursor-pointer"
+          className="pointer-events-auto relative group h-10 px-5 flex items-center gap-2 text-sm font-bold transition-transform hover:scale-105 active:scale-95 cursor-pointer"
         >
-          <ZoomOut className="h-4 w-4" />
-          Thu nhỏ ra bản đồ
+          <img
+            src="/ink_stroke_1.png"
+            alt=""
+            className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)] group-hover:brightness-125"
+          />
+          <ZoomOut className="h-4 w-4 relative z-10 text-[#fef08a]" />
+          <span className="relative z-10 text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+            Thu nhỏ ra bản đồ
+          </span>
         </button>
       </div>
 
       {/* Chợ Huyện tại thành trì lân cận (chỉ Mua vào nguyên liệu) */}
       {isScout && (
-        <div className="pointer-events-auto self-end w-72 rounded-xl border border-[#8c6b44]/60 bg-[#f6ecd9]/95 p-3.5 text-[#261304] font-serif shadow-xl">
-          <div className="flex items-center justify-between border-b border-[#8c6b44]/30 pb-1.5 mb-2">
-            <h4 className="text-xs font-black text-[#8c2d19]">
-              Chợ Huyện {cityName} (Mua Nguyên Liệu)
-            </h4>
-          </div>
-          {!isDistrictScouted ? (
-            <p className="text-[11px] text-[#6e4927]">
-              Cần cử Chòi Canh do thám mở huyện thành này trước mới có thể giao thương.
-            </p>
-          ) : (
-            <div className="space-y-2 text-xs">
-              <div className="grid grid-cols-3 gap-1">
-                {(
-                  [
-                    { key: 'wood', label: '🪵 Gỗ (1.4V)' },
-                    { key: 'ironOre', label: '⛏️ Quặng (2.2V)' },
-                    { key: 'food', label: '🌾 Lương (0.35V)' },
-                  ] as const
-                ).map((g) => (
-                  <button
-                    key={g.key}
-                    onClick={() => setDistrictBuyGood(g.key)}
-                    className={`rounded border px-1.5 py-1 text-[10px] font-bold cursor-pointer ${
-                      districtBuyGood === g.key
-                        ? 'border-[#8c2d19] bg-[#8c2d19] text-[#fff3db]'
-                        : 'border-[#8c6b44]/35 bg-white/70 text-[#261304]'
-                    }`}
-                  >
-                    {g.label}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setDistrictBuyAmount(Math.max(5, districtBuyAmount - 10))}
-                  className="rounded border border-[#8c6b44]/40 bg-white px-2 py-1 font-black hover:bg-amber-100 cursor-pointer"
-                >
-                  -
-                </button>
-                <input
-                  type="number"
-                  min={1}
-                  value={districtBuyAmount}
-                  onChange={(e) => setDistrictBuyAmount(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full rounded border border-[#8c6b44]/40 bg-white px-2 py-1 text-center font-bold"
-                />
-                <button
-                  type="button"
-                  onClick={() => setDistrictBuyAmount(districtBuyAmount + 10)}
-                  className="rounded border border-[#8c6b44]/40 bg-white px-2 py-1 font-black hover:bg-amber-100 cursor-pointer"
-                >
-                  +
-                </button>
-              </div>
-              {(() => {
-                const unitCost = districtBuyGood === 'wood' ? 1.4 : districtBuyGood === 'ironOre' ? 2.2 : 0.35;
-                const totalGold = Math.max(1, Math.round(districtBuyAmount * unitCost));
-                const suspGain = Math.min(8, Math.max(0.5, Number((districtBuyAmount * 0.04).toFixed(2))));
-                return (
-                  <button
-                    disabled={gold < totalGold}
-                    onClick={() => onBuyDistrictGood(districtBuyGood, districtBuyAmount)}
-                    className="w-full rounded-lg bg-[#8c5828] py-1.5 text-xs font-bold text-[#fff3db] hover:bg-[#6e421a] disabled:opacity-40 cursor-pointer shadow"
-                  >
-                    Mua ngay (-{totalGold}V · +{suspGain}% nghi ngờ)
-                  </button>
-                );
-              })()}
+        <div className="pointer-events-auto self-end relative w-76 text-[#261304] font-serif filter drop-shadow-[0_14px_26px_rgba(0,0,0,0.7)]">
+          <img
+            src="/parchment_torn_panel.png"
+            alt="Giấy gió chợ huyện"
+            className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+            draggable={false}
+          />
+          <div className="relative z-10 p-5">
+            <div className="flex items-center justify-between border-b border-[#8c6b44]/35 pb-1.5 mb-2.5">
+              <h4 className="text-xs font-black text-[#8c2d19]">
+                Chợ Huyện {cityName} (Mua Nguyên Liệu)
+              </h4>
             </div>
-          )}
+            {!isDistrictScouted ? (
+              <p className="text-[11px] text-[#5c3e23]">
+                Cần cử Chòi Canh do thám mở huyện thành này trước mới có thể giao thương.
+              </p>
+            ) : (
+              <div className="space-y-2 text-xs">
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { key: 'wood', label: '🪵 Gỗ (1.4V)' },
+                      { key: 'ironOre', label: '⛏️ Quặng (2.2V)' },
+                      { key: 'food', label: '🌾 Lương (0.35V)' },
+                    ] as const
+                  ).map((g) => (
+                    <button
+                      key={g.key}
+                      onClick={() => setDistrictBuyGood(g.key)}
+                      className={`rounded border px-1.5 py-1 text-[10px] font-bold cursor-pointer ${
+                        districtBuyGood === g.key
+                          ? 'border-[#8c2d19] bg-[#8c2d19] text-[#fff3db]'
+                          : 'border-[#8c6b44]/35 bg-[#f7eed8]/80 text-[#261304]'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDistrictBuyAmount(Math.max(5, districtBuyAmount - 10))}
+                    className="rounded border border-[#8c6b44]/40 bg-[#f4e4bc] px-2 py-1 font-black hover:bg-[#e7d09c] cursor-pointer"
+                  >
+                    -
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    value={districtBuyAmount}
+                    onChange={(e) => setDistrictBuyAmount(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2 py-1 text-center font-bold"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDistrictBuyAmount(districtBuyAmount + 10)}
+                    className="rounded border border-[#8c6b44]/40 bg-[#f4e4bc] px-2 py-1 font-black hover:bg-[#e7d09c] cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
+                {(() => {
+                  const unitCost = districtBuyGood === 'wood' ? 1.4 : districtBuyGood === 'ironOre' ? 2.2 : 0.35;
+                  const totalGold = Math.max(1, Math.round(districtBuyAmount * unitCost));
+                  const suspGain = Math.min(8, Math.max(0.5, Number((districtBuyAmount * 0.04).toFixed(2))));
+                  return (
+                    <button
+                      disabled={gold < totalGold}
+                      onClick={() => onBuyDistrictGood(districtBuyGood, districtBuyAmount)}
+                      className="w-full rounded-lg bg-[#8c5828] py-1.5 text-xs font-bold text-[#fff3db] hover:bg-[#6e421a] disabled:opacity-40 cursor-pointer shadow"
+                    >
+                      Mua ngay (-{totalGold}V · +{suspGain}% nghi ngờ)
+                    </button>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -679,7 +709,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                         </div>
 
                         {formations.length === 0 ? (
-                          <div className="rounded-lg border border-[#8c6b44]/30 bg-white/40 p-4 text-center text-xs text-[#5c3e23]">
+                          <div className="rounded-lg border border-[#8c6b44]/30 bg-black/[0.04] p-4 text-center text-xs text-[#5c3e23]">
                             Chưa có đội hình nào. Hãy mở Bố Trận Sa Bàn để lập đội hình mới!
                           </div>
                         ) : (
@@ -693,7 +723,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                   className={`rounded-lg border p-3 shadow-sm flex flex-col justify-between ${
                                     isDefending
                                       ? 'border-emerald-700/50 bg-emerald-900/10'
-                                      : 'border-[#8c6b44]/35 bg-white/45'
+                                      : 'border-[#8c6b44]/35 bg-black/[0.04]'
                                   }`}
                                 >
                                   <div>
@@ -724,7 +754,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                       className={`flex-1 flex items-center justify-center gap-1 rounded py-1.5 text-[11px] font-bold border cursor-pointer disabled:opacity-45 ${
                                         isDefending
                                           ? 'bg-emerald-700 text-white border-emerald-800'
-                                          : 'bg-white/75 text-[#261304] border-[#8c6b44]/40 hover:bg-amber-100'
+                                          : 'bg-[#f7eed8]/75 text-[#261304] border-[#8c6b44]/40 hover:bg-amber-100'
                                       }`}
                                     >
                                       <Shield className="h-3 w-3" />
@@ -764,7 +794,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                 placeholder="Tìm tên tướng..."
                                 value={generalSearch}
                                 onChange={(e) => setGeneralSearch(e.target.value)}
-                                className="w-36 rounded-lg border border-[#8c6b44]/45 bg-white/80 px-2.5 py-1 text-[11px] font-bold text-[#261304]"
+                                className="w-36 rounded-lg border border-[#8c6b44]/45 bg-[#f7eed8]/80 px-2.5 py-1 text-[11px] font-bold text-[#261304]"
                               />
                               <button
                                 onClick={onOpenGeneralsModal}
@@ -930,7 +960,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                             <Swords className="h-4 w-4" />
                             Mở Thao Trường Luyện Binh
                           </button>
-                          <div className="rounded-lg border border-[#8c6b44]/35 bg-white/50 p-2.5 text-xs">
+                          <div className="rounded-lg border border-[#8c6b44]/35 bg-black/[0.04] p-2.5 text-xs">
                             <div className="flex items-center justify-between font-bold text-[#261304]">
                               <span>Quân số: {regularTroopsCount} Binh sĩ · {eliteTroopsCount} Tinh nhuệ</span>
                             </div>
@@ -969,7 +999,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                           <div className="grid grid-cols-1 md:grid-cols-[175px_1fr] gap-2.5">
                             {/* Cột trái: Tướng Giám Sát + Minh họa Lò Rèn */}
                             <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 p-2.5 flex flex-col justify-between items-center text-center">
-                              <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-white/75 p-1.5 text-[11px]">
+                              <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-[#f7eed8]/75 p-1.5 text-[11px]">
                                 <div className="font-bold text-[#6e4927]">Tướng Giám Sát</div>
                                 <div className="font-black text-[#8c2d19] truncate">
                                   {supervisor ? supervisor.name : 'Chưa cắt cử'}
@@ -999,7 +1029,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                 return (
                                   <div
                                     key={row.type}
-                                    className="flex items-center justify-between gap-2 rounded-xl border border-[#8c6b44]/35 bg-white/75 px-3 py-2"
+                                    className="flex items-center justify-between gap-2 rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/75 px-3 py-2"
                                   >
                                     <div className="flex items-center gap-2.5 min-w-0">
                                       <span className="text-xl leading-none">{row.icon}</span>
@@ -1029,7 +1059,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                         return (
                           <div className="grid grid-cols-1 md:grid-cols-[175px_1fr] gap-2.5">
                             <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 p-2.5 flex flex-col justify-between items-center text-center">
-                              <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-white/75 p-1.5 text-[11px]">
+                              <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-[#f7eed8]/75 p-1.5 text-[11px]">
                                 <div className="font-bold text-[#6e4927]">Tướng Giám Sát</div>
                                 <div className="font-black text-emerald-900 truncate">
                                   {supervisor ? supervisor.name : 'Chưa cắt cử'}
@@ -1045,7 +1075,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                               </span>
                             </div>
                             <div className="space-y-2 flex flex-col justify-between">
-                              <div className="rounded-xl border border-emerald-700/35 bg-white/75 p-3 text-xs space-y-1.5">
+                              <div className="rounded-xl border border-emerald-700/35 bg-[#f7eed8]/75 p-3 text-xs space-y-1.5">
                                 <div className="font-black text-emerald-950 flex items-center justify-between">
                                   <span>Sản lượng vụ mùa (15 ngày)</span>
                                   <span className="text-[#8c2d19]">{BASE_BUILDING_CATALOG.farm.effectLabel(lv)}</span>
@@ -1095,7 +1125,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                 className={`flex-1 rounded-lg py-1.5 text-xs font-black cursor-pointer ${
                                   storageTab === 'rack'
                                     ? 'bg-[#8c5828] text-[#fff3db] shadow'
-                                    : 'bg-white/60 text-[#5c3e23]'
+                                    : 'bg-[#f7eed8]/65 text-[#5c3e23]'
                                 }`}
                               >
                                 Ngăn Kho Dự Trữ (Cấp {lv})
@@ -1105,7 +1135,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                 className={`flex-1 rounded-lg py-1.5 text-xs font-black cursor-pointer ${
                                   storageTab === 'treasures'
                                     ? 'bg-[#8c2d19] text-[#fff3db] shadow'
-                                    : 'bg-white/60 text-[#5c3e23]'
+                                    : 'bg-[#f7eed8]/65 text-[#5c3e23]'
                                 }`}
                               >
                                 Sưu Tầm Bảo Vật ({foragedInventory.length})
@@ -1121,7 +1151,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                       key={d.name}
                                       className="rounded-lg border border-[#8c6b44]/40 bg-[#f7eed8] px-2.5 py-2 flex items-center gap-2.5 shadow-sm"
                                     >
-                                      <div className="w-9 h-9 rounded-lg border border-[#8c6b44]/35 bg-white/80 flex items-center justify-center text-lg shrink-0">
+                                      <div className="w-9 h-9 rounded-lg border border-[#8c6b44]/35 bg-[#f7eed8]/80 flex items-center justify-center text-lg shrink-0">
                                         {d.icon}
                                       </div>
                                       <div className="flex-1 min-w-0">
@@ -1165,7 +1195,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                       key={specItem.id}
                                       className={`relative rounded-xl border p-2 text-center flex flex-col items-center justify-between ${
                                         owned > 0
-                                          ? 'border-amber-600/60 bg-white/90 shadow-sm'
+                                          ? 'border-amber-600/60 bg-[#f7eed8]/90 shadow-sm'
                                           : 'border-[#8c6b44]/25 bg-stone-200/50 opacity-60'
                                       }`}
                                     >
@@ -1190,14 +1220,14 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                         );
                       })()}
                       {selectedBuilding.type === 'watchtower' && (
-                        <div className="rounded-lg border border-[#8c6b44]/35 bg-white/45 p-3">
+                        <div className="rounded-lg border border-[#8c6b44]/35 bg-black/[0.04] p-3">
                           <div className="flex gap-1.5 border-b border-[#8c6b44]/25 pb-2 mb-2.5">
                             <button
                               onClick={() => setWatchtowerTab('scout')}
                               className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-black cursor-pointer ${
                                 watchtowerTab === 'scout'
                                   ? 'bg-[#8c2d19] text-[#fff3db] shadow'
-                                  : 'bg-white/60 text-[#5c3e23] hover:bg-amber-100'
+                                  : 'bg-[#f7eed8]/65 text-[#5c3e23] hover:bg-amber-100'
                               }`}
                             >
                               <Eye className="h-3.5 w-3.5" />
@@ -1208,7 +1238,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                               className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-black cursor-pointer ${
                                 watchtowerTab === 'hunt'
                                   ? 'bg-emerald-700 text-white shadow'
-                                  : 'bg-white/60 text-[#5c3e23] hover:bg-amber-100'
+                                  : 'bg-[#f7eed8]/65 text-[#5c3e23] hover:bg-amber-100'
                               }`}
                             >
                               <Trees className="h-3.5 w-3.5" />
@@ -1218,7 +1248,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
 
                           {watchtowerTab === 'scout' ? (
                             activeWatchtowerScouts[selectedBuilding.id] ? (
-                              <div className="rounded-lg border border-amber-700/30 bg-amber-50/80 p-3 text-center">
+                              <div className="rounded-lg border border-amber-700/30 bg-[#f7eed8]/85 p-3 text-center">
                                 <p className="text-xs font-black text-[#8c2d19]">
                                   Đang do thám {activeWatchtowerScouts[selectedBuilding.id].targetName}
                                 </p>
@@ -1236,7 +1266,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                 {scoutableDistricts.map((d) => (
                                   <div
                                     key={d.id}
-                                    className="flex items-center justify-between rounded border border-[#8c6b44]/25 bg-white/65 px-2.5 py-1.5 text-xs"
+                                    className="flex items-center justify-between rounded border border-[#8c6b44]/25 bg-[#f7eed8]/70 px-2.5 py-1.5 text-xs"
                                   >
                                     <div className="flex items-center gap-1.5">
                                       <span className="font-bold text-[#261304]">{d.name}</span>
@@ -1269,7 +1299,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                               <div className="grid grid-cols-1 md:grid-cols-[175px_1fr] gap-2.5">
                                 {/* Cột trái: Tướng Giám Sát + Minh họa Chòi Canh */}
                                 <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 p-2.5 flex flex-col justify-between items-center text-center">
-                                  <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-white/75 p-1.5 text-[11px]">
+                                  <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-[#f7eed8]/75 p-1.5 text-[11px]">
                                     <div className="font-bold text-[#6e4927]">Tướng Giám Sát</div>
                                     <div className="font-black text-[#8c2d19] truncate">
                                       {supervisor ? supervisor.name : 'Chưa cắt cử'}
@@ -1306,7 +1336,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                       return (
                                         <div
                                           key={t.tier}
-                                          className="flex items-center justify-between gap-2 rounded-xl border border-[#8c6b44]/35 bg-white/75 px-3 py-1.5"
+                                          className="flex items-center justify-between gap-2 rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/75 px-3 py-1.5"
                                         >
                                           <div className="flex items-center gap-2 min-w-0">
                                             <span className="text-lg leading-none">{t.icon}</span>
@@ -1328,7 +1358,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                   )}
 
                                   {/* Hàng Cấp 4: Săn Bảo Vật Hiếm (tách riêng, 1 tuần/lần) */}
-                                  <div className="rounded-xl border border-amber-700/40 bg-amber-50/75 px-3 py-2 space-y-1.5">
+                                  <div className="rounded-xl border border-amber-700/40 bg-[#f7eed8]/80 px-3 py-2 space-y-1.5">
                                     <div className="flex items-center justify-between gap-2">
                                       <div className="flex items-center gap-2 min-w-0">
                                         <span className="text-lg leading-none">💎</span>
@@ -1359,7 +1389,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                       <select
                                         value={chosenLeader}
                                         onChange={(e) => setRareLeaderId(e.target.value)}
-                                        className="w-full rounded border border-[#8c6b44]/40 bg-white px-2 py-1 text-[11px] font-bold text-[#261304]"
+                                        className="w-full rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2 py-1 text-[11px] font-bold text-[#261304]"
                                       >
                                         {generals.map((g) => (
                                           <option key={g.id} value={g.id}>
@@ -1474,14 +1504,14 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                         };
 
                         return (
-                          <div className="rounded-lg border border-[#8c6b44]/35 bg-white/45 p-3">
+                          <div className="rounded-lg border border-[#8c6b44]/35 bg-black/[0.04] p-3">
                             <div className="flex gap-1.5 border-b border-[#8c6b44]/25 pb-2 mb-2.5">
                               <button
                                 onClick={() => setMarketTab('trade')}
                                 className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-black cursor-pointer ${
                                   isTrade
                                     ? 'bg-[#8c5828] text-[#fff3db] shadow'
-                                    : 'bg-white/60 text-[#5c3e23] hover:bg-amber-100'
+                                    : 'bg-[#f7eed8]/65 text-[#5c3e23] hover:bg-amber-100'
                                 }`}
                               >
                                 <Store className="h-3.5 w-3.5" />
@@ -1492,7 +1522,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                 className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-black cursor-pointer ${
                                   !isTrade
                                     ? 'bg-[#8c2d19] text-[#fff3db] shadow'
-                                    : 'bg-white/60 text-[#5c3e23] hover:bg-amber-100'
+                                    : 'bg-[#f7eed8]/65 text-[#5c3e23] hover:bg-amber-100'
                                 }`}
                               >
                                 <Gavel className="h-3.5 w-3.5" />
@@ -1515,10 +1545,10 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                     onClick={() => handleSelectCard(card)}
                                     className={`flex flex-col justify-between rounded-lg border p-2 text-left transition cursor-pointer ${
                                       selected
-                                        ? 'border-[#8c2d19] bg-amber-50/95 ring-1 ring-[#8c2d19]/40 shadow-sm'
+                                        ? 'border-[#8c2d19] bg-[#f4e4bc] ring-1 ring-[#8c2d19]/40 shadow-sm'
                                         : card.isRare
-                                        ? 'border-amber-600/40 bg-amber-50/60 hover:bg-amber-50'
-                                        : 'border-[#8c6b44]/25 bg-white/70 hover:bg-white'
+                                        ? 'border-amber-600/40 bg-[#f7eed8]/65 hover:bg-[#f4e4bc]'
+                                        : 'border-[#8c6b44]/25 bg-[#f7eed8]/70 hover:bg-[#f4e4bc]'
                                     }`}
                                   >
                                     <div className="flex items-center justify-between gap-1">
@@ -1543,7 +1573,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                             </div>
 
                             {/* Khu vực chỉnh số lượng & giá */}
-                            <div className="space-y-2 rounded-lg border border-[#8c6b44]/25 bg-white/70 p-2.5 text-xs">
+                            <div className="space-y-2 rounded-lg border border-[#8c6b44]/25 bg-[#f7eed8]/70 p-2.5 text-xs">
                               <div className="flex items-center justify-between">
                                 <span className="font-black text-[#261304]">
                                   {activeCard.name}
@@ -1563,7 +1593,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                     type="button"
                                     disabled={activeCard.avail <= 0}
                                     onClick={() => handleChangeAmt(clampedAmt - activeCard.step)}
-                                    className="rounded border border-[#8c6b44]/40 bg-white px-2.5 py-1 text-xs font-black text-[#261304] hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
+                                    className="rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2.5 py-1 text-xs font-black text-[#261304] hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
                                   >
                                     -
                                   </button>
@@ -1573,13 +1603,13 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                     max={maxAmt}
                                     value={clampedAmt}
                                     onChange={(e) => handleChangeAmt(Number(e.target.value))}
-                                    className="w-full rounded border border-[#8c6b44]/40 bg-white px-2 py-1 text-center text-xs font-bold text-[#261304]"
+                                    className="w-full rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2 py-1 text-center text-xs font-bold text-[#261304]"
                                   />
                                   <button
                                     type="button"
                                     disabled={activeCard.avail <= 0}
                                     onClick={() => handleChangeAmt(clampedAmt + activeCard.step)}
-                                    className="rounded border border-[#8c6b44]/40 bg-white px-2.5 py-1 text-xs font-black text-[#261304] hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
+                                    className="rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2.5 py-1 text-xs font-black text-[#261304] hover:bg-amber-100 disabled:opacity-40 cursor-pointer"
                                   >
                                     +
                                   </button>
@@ -1587,7 +1617,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                     type="button"
                                     disabled={activeCard.avail <= 0}
                                     onClick={() => handleChangeAmt(activeCard.avail)}
-                                    className="rounded border border-[#8c6b44]/40 bg-amber-50 px-2 py-1 text-[10px] font-bold text-[#6e380e] hover:bg-amber-100 disabled:opacity-40 cursor-pointer shrink-0"
+                                    className="rounded border border-[#8c6b44]/40 bg-[#f4e4bc] px-2 py-1 text-[10px] font-bold text-[#6e380e] hover:bg-amber-100 disabled:opacity-40 cursor-pointer shrink-0"
                                   >
                                     Tất cả
                                   </button>
@@ -1605,7 +1635,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => setTradePrice(Math.max(1, tradePrice - 5))}
-                                        className="rounded border border-[#8c6b44]/40 bg-white px-2.5 py-1 text-xs font-black text-[#261304] hover:bg-amber-100 cursor-pointer"
+                                        className="rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2.5 py-1 text-xs font-black text-[#261304] hover:bg-amber-100 cursor-pointer"
                                       >
                                         -
                                       </button>
@@ -1614,19 +1644,19 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                         min={1}
                                         value={tradePrice}
                                         onChange={(e) => setTradePrice(Math.max(1, Number(e.target.value) || 1))}
-                                        className="w-full rounded border border-[#8c6b44]/40 bg-white px-2 py-1 text-center text-xs font-bold text-[#261304]"
+                                        className="w-full rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2 py-1 text-center text-xs font-bold text-[#261304]"
                                       />
                                       <button
                                         type="button"
                                         onClick={() => setTradePrice(tradePrice + 5)}
-                                        className="rounded border border-[#8c6b44]/40 bg-white px-2.5 py-1 text-xs font-black text-[#261304] hover:bg-amber-100 cursor-pointer"
+                                        className="rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2.5 py-1 text-xs font-black text-[#261304] hover:bg-amber-100 cursor-pointer"
                                       >
                                         +
                                       </button>
                                     </div>
                                   </div>
 
-                                  <div className="rounded border border-amber-700/25 bg-amber-50/75 px-2 py-1 text-[10px] text-[#5c3e23]">
+                                  <div className="rounded border border-amber-700/25 bg-[#f7eed8]/80 px-2 py-1 text-[10px] text-[#5c3e23]">
                                     Định giá thị trường: ~<strong>{fairValue}V</strong> · Thương nhân chấp nhận tối đa ~<strong>{tradeMaxAcceptable}V</strong>
                                   </div>
 
@@ -1657,7 +1687,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                         <button
                                           type="button"
                                           onClick={() => setAuctionStartPrice(Math.max(1, auctionStartPrice - 5))}
-                                          className="rounded border border-[#8c6b44]/40 bg-white px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
+                                          className="rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
                                         >
                                           -
                                         </button>
@@ -1666,12 +1696,12 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                           min={1}
                                           value={auctionStartPrice}
                                           onChange={(e) => setAuctionStartPrice(Math.max(1, Number(e.target.value) || 1))}
-                                          className="w-full min-w-0 rounded border border-[#8c6b44]/40 bg-white px-1 py-1 text-center text-[11px] font-bold"
+                                          className="w-full min-w-0 rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-1 py-1 text-center text-[11px] font-bold"
                                         />
                                         <button
                                           type="button"
                                           onClick={() => setAuctionStartPrice(auctionStartPrice + 5)}
-                                          className="rounded border border-[#8c6b44]/40 bg-white px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
+                                          className="rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
                                         >
                                           +
                                         </button>
@@ -1685,7 +1715,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                         <button
                                           type="button"
                                           onClick={() => setAuctionBidStep(Math.max(1, auctionBidStep - 1))}
-                                          className="rounded border border-[#8c6b44]/40 bg-white px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
+                                          className="rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
                                         >
                                           -
                                         </button>
@@ -1694,12 +1724,12 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                           min={1}
                                           value={auctionBidStep}
                                           onChange={(e) => setAuctionBidStep(Math.max(1, Number(e.target.value) || 1))}
-                                          className="w-full min-w-0 rounded border border-[#8c6b44]/40 bg-white px-1 py-1 text-center text-[11px] font-bold"
+                                          className="w-full min-w-0 rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-1 py-1 text-center text-[11px] font-bold"
                                         />
                                         <button
                                           type="button"
                                           onClick={() => setAuctionBidStep(auctionBidStep + 1)}
-                                          className="rounded border border-[#8c6b44]/40 bg-white px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
+                                          className="rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
                                         >
                                           +
                                         </button>
@@ -1713,7 +1743,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                         <button
                                           type="button"
                                           onClick={() => setAuctionTargetPrice(Math.max(1, auctionTargetPrice - 5))}
-                                          className="rounded border border-[#8c6b44]/40 bg-white px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
+                                          className="rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
                                         >
                                           -
                                         </button>
@@ -1722,12 +1752,12 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                           min={1}
                                           value={auctionTargetPrice}
                                           onChange={(e) => setAuctionTargetPrice(Math.max(1, Number(e.target.value) || 1))}
-                                          className="w-full min-w-0 rounded border border-[#8c6b44]/40 bg-white px-1 py-1 text-center text-[11px] font-bold"
+                                          className="w-full min-w-0 rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-1 py-1 text-center text-[11px] font-bold"
                                         />
                                         <button
                                           type="button"
                                           onClick={() => setAuctionTargetPrice(auctionTargetPrice + 5)}
-                                          className="rounded border border-[#8c6b44]/40 bg-white px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
+                                          className="rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-1.5 py-1 text-[11px] font-black hover:bg-amber-100 cursor-pointer"
                                         >
                                           +
                                         </button>
@@ -1735,7 +1765,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                     </div>
                                   </div>
 
-                                  <div className="rounded border border-amber-700/25 bg-amber-50/75 px-2 py-1 text-[10px] text-[#5c3e23]">
+                                  <div className="rounded border border-amber-700/25 bg-[#f7eed8]/80 px-2 py-1 text-[10px] text-[#5c3e23]">
                                     <strong>Bộ lọc định giá:</strong> Giá trị thực ~{fairValue}V · Trần thương nhân trả tối đa ~<strong>{auctionFilterMax}V</strong>
                                   </div>
 
@@ -1769,13 +1799,13 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                         selectedBuilding.type !== 'gate' &&
                         selectedBuilding.type !== 'spike_trap' &&
                         selectedBuilding.type !== 'road' && (
-                          <div className="rounded-lg border border-[#8c6b44]/35 bg-white/50 p-2.5">
+                          <div className="rounded-lg border border-[#8c6b44]/35 bg-black/[0.04] p-2.5">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-black text-[#5c3e23]">Tướng Giám Sát:</span>
                               <select
                                 value={selectedBuilding.supervisorGeneralId || ''}
                                 onChange={(e) => onAssignSupervisor(selectedBuilding.id, e.target.value || null)}
-                                className="flex-1 rounded border border-[#8c6b44]/40 bg-white px-2 py-1 text-xs font-bold text-[#261304]"
+                                className="flex-1 rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2 py-1 text-xs font-bold text-[#261304]"
                               >
                                 <option value="">-- Chưa cắt cử --</option>
                                 {generals.map((g) => (

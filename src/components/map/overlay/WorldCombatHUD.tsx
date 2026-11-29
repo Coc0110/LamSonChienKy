@@ -180,21 +180,21 @@ export const WorldCombatHUD: React.FC = React.memo(() => {
 
   return (
     <div
-      className="fixed bottom-4 right-4 z-[1010] w-80 md:w-96 max-h-[80vh] flex flex-col pointer-events-auto select-none"
+      className="fixed bottom-16 right-4 z-[1010] w-80 md:w-96 max-h-[80vh] flex flex-col pointer-events-auto select-none filter drop-shadow-[0_16px_30px_rgba(0,0,0,0.75)]"
       onMouseDown={e => e.stopPropagation()}
       onPointerDown={e => e.stopPropagation()}
       onWheel={e => e.stopPropagation()}
       onClick={e => e.stopPropagation()}
     >
-      <div className="relative flex flex-col min-h-0 rounded-xl border-2 border-[#8c6b44] shadow-2xl overflow-hidden bg-[#efe0bc]">
+      <div className="relative flex flex-col min-h-0">
         <img
           src="/parchment_torn_panel.png"
           alt="Chỉ huy chiến trường"
-          className="absolute inset-0 w-full h-full object-fill pointer-events-none opacity-85 z-0"
+          className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
           draggable={false}
         />
 
-        <div className="relative z-10 p-3.5 flex flex-col gap-2.5 font-serif text-[#261304] overflow-y-auto no-scrollbar">
+        <div className="relative z-10 p-5 flex flex-col gap-2.5 font-serif text-[#261304] overflow-y-auto no-scrollbar">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-[#8c6b44]/40 pb-1.5">
             <div className="flex items-center gap-1.5">
@@ -278,7 +278,7 @@ export const WorldCombatHUD: React.FC = React.memo(() => {
                 <button
                   type="button"
                   onClick={handleAmbushAction}
-                  className="w-full px-2.5 py-1.5 rounded border border-emerald-800/60 bg-emerald-900/90 hover:bg-emerald-800 text-emerald-50 text-left flex items-center justify-between cursor-pointer transition"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#15803d]/60 bg-[#15803d] hover:bg-[#166534] text-[#fff3db] text-left flex items-center justify-between cursor-pointer transition shadow-sm"
                 >
                   <span>
                     {selected.isStealthed ? '📣 Phát Pháo Hiệu Xuất Kích' : '🌲 Mai Phục Ẩn Thân'}
@@ -289,7 +289,7 @@ export const WorldCombatHUD: React.FC = React.memo(() => {
                 <button
                   type="button"
                   onClick={handleFireAction}
-                  className="w-full px-2.5 py-1.5 rounded border border-orange-800/60 bg-[#9a3412] hover:bg-[#7c2d12] text-orange-50 text-left flex items-center justify-between cursor-pointer transition"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#9a3412]/70 bg-[#9a3412] hover:bg-[#7c2d12] text-[#fff3db] text-left flex items-center justify-between cursor-pointer transition shadow-sm"
                 >
                   <span>🔥 Dựng / Phóng Hỏa Công</span>
                   <Flame size={13} />
@@ -298,7 +298,7 @@ export const WorldCombatHUD: React.FC = React.memo(() => {
                 <button
                   type="button"
                   onClick={handleRockfallAction}
-                  className="w-full px-2.5 py-1.5 rounded border border-stone-700 bg-stone-700 hover:bg-stone-600 text-stone-50 text-left flex items-center justify-between cursor-pointer transition"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#5c3e23]/70 bg-[#5c3e23] hover:bg-[#3a220f] text-[#fff3db] text-left flex items-center justify-between cursor-pointer transition shadow-sm"
                 >
                   <span>🪨 Bẫy Đá Lăn Hẻm Núi</span>
                   <Mountain size={13} />
@@ -307,16 +307,16 @@ export const WorldCombatHUD: React.FC = React.memo(() => {
                 <button
                   type="button"
                   onClick={handleTauntAction}
-                  className="w-full px-2.5 py-1.5 rounded border border-purple-800/60 bg-purple-900/90 hover:bg-purple-800 text-purple-50 text-left flex items-center justify-between cursor-pointer transition"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#8c5828]/70 bg-[#8c5828] hover:bg-[#6e421a] text-[#fff3db] text-left flex items-center justify-between cursor-pointer transition shadow-sm"
                 >
-                  <span>🏳️ Khiêu Khích & Trá Bại</span>
+                  <span>🏳️ Khiêu Khích &amp; Trá Bại</span>
                   <Flag size={13} />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => runStratagem('duel_snipe')}
-                  className="w-full px-2.5 py-1.5 rounded border border-[#8c2d19] bg-[#8c2d19] hover:bg-[#6e1e0d] text-[#fef2d6] text-left flex items-center justify-between cursor-pointer transition"
+                  className="w-full px-2.5 py-1.5 rounded border border-[#8c2d19] bg-[#8c2d19] hover:bg-[#6e1e0d] text-[#fef2d6] text-left flex items-center justify-between cursor-pointer transition shadow-sm"
                 >
                   <span>⚔️ Đơn Kỵ Đột Kích Trảm Tướng</span>
                   <Swords size={13} />
@@ -329,7 +329,7 @@ export const WorldCombatHUD: React.FC = React.memo(() => {
                       const res = stopFormationMarch(selected.id);
                       if (res.success) notify.info(res.message);
                     }}
-                    className="w-full px-2.5 py-1.5 rounded border border-red-700 bg-red-900/85 hover:bg-red-800 text-red-50 text-left flex items-center justify-between cursor-pointer transition"
+                    className="w-full px-2.5 py-1.5 rounded border border-[#7f1d1d] bg-[#7f1d1d] hover:bg-[#601313] text-[#fff3db] text-left flex items-center justify-between cursor-pointer transition shadow-sm"
                   >
                     <span>🛑 Dừng Hành Quân Tại Đây</span>
                     <Square size={12} />

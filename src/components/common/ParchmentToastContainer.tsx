@@ -11,10 +11,10 @@ const ICONS: Record<ToastType, React.ReactNode> = {
 };
 
 const BORDER_COLORS: Record<ToastType, string> = {
-  info: 'border-[#3b82f6]/40',
-  success: 'border-[#15803d]/40',
-  warning: 'border-[#b45309]/50',
-  error: 'border-[#b91c1c]/60',
+  info: 'border-l-2 border-[#3b82f6]/50',
+  success: 'border-l-2 border-[#15803d]/50',
+  warning: 'border-l-2 border-[#b45309]/60',
+  error: 'border-l-2 border-[#8c2d19]/70',
 };
 
 export const ParchmentToastContainer: React.FC = () => {
@@ -24,28 +24,43 @@ export const ParchmentToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed top-24 right-5 z-[2000] flex flex-col gap-2 pointer-events-none max-w-sm w-full select-none">
+    <div className="fixed top-[84px] right-4 z-[2900] flex flex-col gap-2 pointer-events-none max-w-sm w-full select-none">
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className={`pointer-events-auto relative px-3.5 py-2.5 rounded-lg border shadow-[0_8px_25px_rgba(0,0,0,0.6)] backdrop-blur-sm bg-[#fbf5e8] text-[#261304] transition-all duration-200 animate-in fade-in slide-in-from-top-3 flex items-start gap-2.5 ${BORDER_COLORS[toast.type]}`}
+          className="pointer-events-auto relative px-5 py-3.5 text-[#261304] transition-all duration-200 animate-in fade-in slide-in-from-top-3 filter drop-shadow-[0_10px_20px_rgba(0,0,0,0.65)]"
         >
-          {/* Vết mực trang trí nền nhẹ */}
-          <div className="mt-0.5">
-            {ICONS[toast.type]}
-          </div>
+          <img
+            src="/parchment_torn_panel.png"
+            alt="Thông báo giấy gió"
+            className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+            draggable={false}
+          />
 
-          <div className="flex-1 text-xs font-serif leading-relaxed pr-2 whitespace-pre-line font-medium text-[#2a1708]">
-            {toast.message}
-          </div>
+          <div className={`relative z-10 flex items-start gap-2.5 pl-2 ${BORDER_COLORS[toast.type]}`}>
+            <div className="mt-0.5">
+              {ICONS[toast.type]}
+            </div>
 
-          <button
-            onClick={() => removeToast(toast.id)}
-            className="text-[#8c6b44] hover:text-[#8c2d19] transition-colors p-0.5 -mr-1 -mt-1 cursor-pointer shrink-0"
-            title="Đóng"
-          >
-            <X size={14} />
-          </button>
+            <div className="flex-1 text-xs font-serif leading-relaxed pr-1 whitespace-pre-line font-semibold text-[#261304]">
+              {toast.message}
+            </div>
+
+            <button
+              onClick={() => removeToast(toast.id)}
+              className="relative group w-5 h-5 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 cursor-pointer shrink-0 -mr-1 -mt-0.5"
+              title="Đóng"
+            >
+              <img
+                src="/ink_blot_red.png"
+                alt=""
+                className="absolute inset-0 w-full h-full object-contain pointer-events-none opacity-0 group-hover:opacity-90 transition-opacity"
+              />
+              <span className="relative z-10 text-[#6e4927] group-hover:text-[#fcf4e4] transition-colors">
+                <X size={13} strokeWidth={2.5} />
+              </span>
+            </button>
+          </div>
         </div>
       ))}
     </div>

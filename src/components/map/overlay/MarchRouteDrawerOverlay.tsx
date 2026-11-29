@@ -628,105 +628,131 @@ export const MarchRouteDrawerOverlay: React.FC<MarchRouteDrawerOverlayProps> = (
       <>
         {/* THANH CÔNG CỤ VẼ ĐƯỜNG Ở PHÍA TRÊN BẢN ĐỒ */}
         <div
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-[1000] w-[95vw] max-w-3xl pointer-events-auto"
+          className="fixed top-[84px] left-1/2 -translate-x-1/2 z-[1000] w-[95vw] max-w-3xl pointer-events-auto font-serif text-[#261304] filter drop-shadow-[0_14px_28px_rgba(0,0,0,0.75)]"
           onMouseDown={e => e.stopPropagation()}
           onClick={e => e.stopPropagation()}
           onDoubleClick={e => e.stopPropagation()}
         >
-          <div className="bg-[#1e120a]/95 border-2 border-amber-500/90 rounded-xl px-4 py-2.5 shadow-[0_12px_30px_rgba(0,0,0,0.85)] text-[#fef3c7] font-serif">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded bg-amber-500 text-black font-black text-xs uppercase tracking-wider">
-                  {isRouteFinalized
-                    ? '✅ Đã Dừng Vẽ • Chọn Thao Tác Chiến Thuật'
-                    : marchDrawMode.isEmergencyRetreat
-                    ? '🏳️ Đang Vẽ Đường Trá Bại Rút Lui'
-                    : drawingPhase === 'retreat'
-                    ? '🏳️ Đang Vẽ Chặng 2: Đường Vờ Thua Rút Lui'
-                    : '✍️ Đang Vẽ Đường Hành Quân'}
-                </span>
-                <span className="font-bold text-sm text-amber-200">
-                  {activeFormation.name} ({activeFormation.totalTroops} binh)
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {!isRouteFinalized ? (
-                  <button
-                    type="button"
-                    onClick={handleStopDrawingAndOpenTacticalMenu}
-                    disabled={drawnCells.length < 2}
-                    className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 disabled:from-stone-700 disabled:to-stone-700 disabled:opacity-50 text-white font-black text-xs border-2 border-emerald-200 shadow-[0_0_15px_rgba(34,197,94,0.6)] flex items-center gap-1.5 cursor-pointer transition active:scale-95"
-                  >
-                    <CheckCircle2 size={15} />
-                    <span>🛑 Dừng Vẽ (Hoặc Click Đúp Chuột Trái)</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setIsRouteFinalized(false)}
-                    className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-white font-bold text-xs border border-amber-300 flex items-center gap-1.5 cursor-pointer transition"
-                  >
-                    <Edit3 size={14} /> Tiếp Tục Vẽ Đường
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleUndoStep}
-                  disabled={drawnCells.length <= 1 && drawnRetreatCells.length <= 1}
-                  className="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-40 text-amber-200 text-xs font-bold border border-amber-700/50 flex items-center gap-1 cursor-pointer transition"
-                  title="Hoàn tác bước vẽ trước (Hoặc Click Chuột Phải)"
-                >
-                  <RotateCcw size={13} /> Hoàn Tác (Chuột Phải)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetDraw}
-                  disabled={drawnCells.length <= 1}
-                  className="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-40 text-red-300 text-xs font-bold border border-red-800/50 flex items-center gap-1 cursor-pointer transition"
-                  title="Xóa toàn bộ đường vừa vẽ để vẽ lại"
-                >
-                  <Trash2 size={13} /> Vẽ Lại
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMarchDrawMode(null)}
-                  className="p-1.5 rounded-lg bg-red-950/80 hover:bg-red-800 text-red-200 border border-red-700/60 cursor-pointer transition"
-                  title="Thoát chế độ vẽ đường"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-            </div>
-
-            {/* Thanh hướng dẫn thao tác chuột trực quan */}
-            <div className="mt-1.5 text-xs text-amber-100/95 flex flex-wrap items-center justify-between gap-2 border-t border-amber-800/40 pt-1.5">
-              <div className="flex flex-wrap items-center gap-3">
-                <span>🖱️ <b>Chuột trái (Kéo / Click):</b> Vẽ đường</span>
-                <span className="text-emerald-300 font-bold">🖱️×2 <b>Click đúp chuột trái:</b> Dừng vẽ & Chọn lệnh</span>
-                <span className="text-amber-300 font-bold">🖱️Phải <b>Click chuột phải:</b> Hoàn tác</span>
-              </div>
-
-              {routeAnalysis && (
-                <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px]">
-                  <span className="text-amber-300 font-bold">
-                    {routeAnalysis.totalCells} ô (~{routeAnalysis.totalDistanceKm} km)
+          <div className="relative px-7 py-3.5">
+            <img
+              src="/parchment_torn_horizontal.png"
+              alt="Giấy gió vẽ đường hành quân"
+              className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+              draggable={false}
+            />
+            <div className="relative z-10">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded bg-[#8c2d19] text-[#fcf4e4] font-black text-xs uppercase tracking-wider">
+                    {isRouteFinalized
+                      ? '✅ Đã Dừng Vẽ • Chọn Thao Tác Chiến Thuật'
+                      : marchDrawMode.isEmergencyRetreat
+                      ? '🏳️ Đang Vẽ Đường Trá Bại Rút Lui'
+                      : drawingPhase === 'retreat'
+                      ? '🏳️ Đang Vẽ Chặng 2: Đường Vờ Thua Rút Lui'
+                      : '✍️ Đang Vẽ Đường Hành Quân'}
                   </span>
-                  <span className="text-emerald-300 font-bold">
-                    {routeAnalysis.totalDays} ngày
-                  </span>
-                  <span className="text-yellow-300">
-                    ~{routeAnalysis.totalFoodCost} lương
+                  <span className="font-black text-sm text-[#261304]">
+                    {activeFormation.name} ({activeFormation.totalTroops} binh)
                   </span>
                 </div>
-              )}
 
-              {cliffWarningCell && (
-                <span className="px-2 py-0.5 rounded bg-red-900/90 border border-red-400 text-red-100 font-bold flex items-center gap-1 animate-pulse">
-                  <AlertTriangle size={13} /> Vướng Vách Đá ({cliffWarningCell.col}, {cliffWarningCell.row})! Hãy vẽ vòng qua!
-                </span>
-              )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!isRouteFinalized ? (
+                    <button
+                      type="button"
+                      onClick={handleStopDrawingAndOpenTacticalMenu}
+                      disabled={drawnCells.length < 2}
+                      className="relative group px-4 py-1.5 font-black text-xs flex items-center gap-1.5 cursor-pointer transition-transform hover:scale-105 active:scale-95 disabled:opacity-45"
+                    >
+                      <img
+                        src="/ink_stroke_red.png"
+                        alt=""
+                        className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)] group-hover:brightness-110"
+                      />
+                      <CheckCircle2 size={15} className="relative z-10 text-[#fef08a]" />
+                      <span className="relative z-10 text-[#fcf4e4]">🛑 Dừng Vẽ (Click Đúp)</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsRouteFinalized(false)}
+                      className="relative group px-3.5 py-1.5 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-transform hover:scale-105 active:scale-95"
+                    >
+                      <img
+                        src="/ink_stroke_brown.png"
+                        alt=""
+                        className="absolute inset-0 w-full h-full object-fill pointer-events-none"
+                      />
+                      <Edit3 size={14} className="relative z-10 text-[#fcf4e4]" />
+                      <span className="relative z-10 text-[#fcf4e4]">Tiếp Tục Vẽ Đường</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleUndoStep}
+                    disabled={drawnCells.length <= 1 && drawnRetreatCells.length <= 1}
+                    className="px-2.5 py-1.5 rounded bg-[#8c6b44]/15 hover:bg-[#8c6b44]/25 disabled:opacity-40 text-[#261304] text-xs font-bold border border-[#8c6b44]/40 flex items-center gap-1 cursor-pointer transition"
+                    title="Hoàn tác bước vẽ trước (Hoặc Click Chuột Phải)"
+                  >
+                    <RotateCcw size={13} /> Hoàn Tác (Chuột Phải)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetDraw}
+                    disabled={drawnCells.length <= 1}
+                    className="px-2.5 py-1.5 rounded bg-[#8c2d19]/15 hover:bg-[#8c2d19]/25 disabled:opacity-40 text-[#8c2d19] text-xs font-bold border border-[#8c2d19]/40 flex items-center gap-1 cursor-pointer transition"
+                    title="Xóa toàn bộ đường vừa vẽ để vẽ lại"
+                  >
+                    <Trash2 size={13} /> Vẽ Lại
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMarchDrawMode(null)}
+                    className="relative group w-7 h-7 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 cursor-pointer"
+                    title="Thoát chế độ vẽ đường"
+                  >
+                    <img
+                      src="/ink_blot_red.png"
+                      alt=""
+                      className="absolute inset-0 w-full h-full object-contain pointer-events-none opacity-0 group-hover:opacity-90 transition-opacity"
+                    />
+                    <span className="relative z-10 text-[#593922] group-hover:text-[#fcf4e4] transition-colors">
+                      <X size={15} strokeWidth={2.5} />
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Thanh hướng dẫn thao tác chuột trực quan */}
+              <div className="mt-1.5 text-xs text-[#3a220f] flex flex-wrap items-center justify-between gap-2 border-t border-[#8c6b44]/30 pt-1.5">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>🖱️ <b>Chuột trái (Kéo / Click):</b> Vẽ đường</span>
+                  <span className="text-[#15803d] font-bold">🖱️×2 <b>Click đúp chuột trái:</b> Dừng vẽ &amp; Chọn lệnh</span>
+                  <span className="text-[#8c5828] font-bold">🖱️Phải <b>Click chuột phải:</b> Hoàn tác</span>
+                </div>
+
+                {routeAnalysis && (
+                  <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px]">
+                    <span className="text-[#8c5828] font-bold">
+                      {routeAnalysis.totalCells} ô (~{routeAnalysis.totalDistanceKm} km)
+                    </span>
+                    <span className="text-[#15803d] font-bold">
+                      {routeAnalysis.totalDays} ngày
+                    </span>
+                    <span className="text-[#8c2d19] font-bold">
+                      ~{routeAnalysis.totalFoodCost} lương
+                    </span>
+                  </div>
+                )}
+
+                {cliffWarningCell && (
+                  <span className="px-2 py-0.5 rounded bg-[#8c2d19] text-[#fff3db] font-bold flex items-center gap-1 animate-pulse">
+                    <AlertTriangle size={13} /> Vướng Vách Đá ({cliffWarningCell.col}, {cliffWarningCell.row})! Hãy vẽ vòng qua!
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -734,175 +760,200 @@ export const MarchRouteDrawerOverlay: React.FC<MarchRouteDrawerOverlayProps> = (
         {/* SỰ KIỆN / MODAL CHỌN THAO TÁC CHIẾN THUẬT TẠI ĐIỂM CUỐI (Kích hoạt khi Click Đúp Chuột Trái hoặc bấm Dừng Vẽ) */}
         {isRouteFinalized && routeAnalysis && (
           <div
-            className="fixed inset-0 z-[1100] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4 pointer-events-auto"
+            className="fixed inset-0 z-[1100] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4 pointer-events-auto select-none"
             onMouseDown={e => e.stopPropagation()}
             onClick={e => e.stopPropagation()}
           >
-            <div className="w-full max-w-2xl bg-[#23140b] border-2 border-amber-400 rounded-2xl p-5 shadow-[0_25px_60px_rgba(0,0,0,0.95)] text-[#fef3c7] font-serif space-y-4 animate-in fade-in zoom-in-95 duration-150">
-              {/* Tiêu đề sự kiện điểm cuối */}
-              <div className="flex items-start justify-between border-b border-amber-700/60 pb-3">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
-                    <span>⚡ QUÂN LỆNH TÁC CHIẾN TẠI ĐIỂM CUỐI HÀNH QUÂN</span>
-                  </div>
-                  <h3 className="text-lg md:text-xl font-bold text-white mt-0.5">
-                    {activeFormation.name} → Điểm Đích Ô ({finalCell?.col}, {finalCell?.row})
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsRouteFinalized(false)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-700 text-emerald-100 text-xs font-bold border border-emerald-400/70 flex items-center gap-1 cursor-pointer shadow"
-                >
-                  <Edit3 size={13} /> Tiếp Tục Vẽ Đường
-                </button>
-              </div>
+            <div className="relative w-full max-w-2xl text-[#261304] font-serif animate-in fade-in zoom-in-95 duration-150 filter drop-shadow-[0_22px_48px_rgba(0,0,0,0.85)]">
+              <img
+                src="/parchment_torn_horizontal.png"
+                alt="Giấy gió quân lệnh tác chiến"
+                className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+                draggable={false}
+              />
 
-              {/* Thông số tổng kết quãng đường & địa hình điểm cuối */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-black/40 p-3 rounded-xl border border-amber-800/50 text-xs">
-                <div>
-                  <div className="text-stone-400 text-[11px]">Quãng đường lưới</div>
-                  <div className="font-mono font-bold text-amber-300 text-sm">
-                    {routeAnalysis.totalCells} ô (~{routeAnalysis.totalDistanceKm} km)
+              <div className="relative z-10 p-7 md:p-9 space-y-4 max-h-[88vh] overflow-y-auto no-scrollbar">
+                {/* Tiêu đề sự kiện điểm cuối */}
+                <div className="flex items-start justify-between border-b border-[#8c6b44]/35 pb-3">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-widest text-[#8c2d19] flex items-center gap-1.5">
+                      <span>⚡ QUÂN LỆNH TÁC CHIẾN TẠI ĐIỂM CUỐI HÀNH QUÂN</span>
+                    </div>
+                    <h3 className="text-lg md:text-xl font-black text-[#261304] mt-0.5">
+                      {activeFormation.name} → Điểm Đích Ô ({finalCell?.col}, {finalCell?.row})
+                    </h3>
                   </div>
-                </div>
-                <div>
-                  <div className="text-stone-400 text-[11px]">Thời gian di chuyển</div>
-                  <div className="font-mono font-bold text-emerald-300 text-sm">
-                    {routeAnalysis.totalDays} ngày
-                  </div>
-                </div>
-                <div>
-                  <div className="text-stone-400 text-[11px]">Lương thảo tiêu hao</div>
-                  <div className="font-mono font-bold text-yellow-300 text-sm">
-                    ~{routeAnalysis.totalFoodCost} thạch
-                  </div>
-                </div>
-                <div>
-                  <div className="text-stone-400 text-[11px]">Địa hình điểm cuối</div>
-                  <div
-                    className="font-bold text-sm truncate"
-                    style={{ color: endTerrainDef?.color || '#fef3c7' }}
-                  >
-                    {endTerrainDef?.name || 'Đồng bằng'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Gợi ý chiến thuật theo địa hình & tình hình địch-ta ở điểm cuối */}
-              <div className="space-y-1.5 text-xs">
-                {endTerrainDef && (
-                  <div className="px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-700/50 text-amber-100">
-                    🌲 <b>Đặc tính địa hình đích ({endTerrainDef.name}):</b> Phòng thủ <b>+{endTerrainDef.defenseBonus}%</b> • Tỷ lệ Mai Phục thành công: <b>{endTerrainDef.ambushSuccessRate}%</b>.
-                  </div>
-                )}
-                {routeAnalysis.nearbyEnemyCity && (
-                  <div className="px-3 py-1.5 rounded-lg bg-red-950/80 border border-red-500/70 text-red-100 font-bold">
-                    🎯 Phát hiện đồn quân Minh sát điểm cuối: <span className="underline text-white">{routeAnalysis.nearbyEnemyCity.name}</span> ({routeAnalysis.nearbyEnemyCity.troops} binh) — Rất thích hợp để chọn <b>Tập Kích</b> hoặc <b>Trá Bại Dụ Địch</b>!
-                  </div>
-                )}
-                {routeAnalysis.nearbyFriendlyAmbush && (
-                  <div className="px-3 py-1.5 rounded-lg bg-emerald-950/80 border border-emerald-500/70 text-emerald-100 font-bold">
-                    🔥 Điểm kết thúc nằm trong trận địa Mai Phục của <span className="underline text-white">{routeAnalysis.nearbyFriendlyAmbush.name}</span> ({routeAnalysis.nearbyFriendlyAmbush.totalTroops} binh) — Giặc đuổi theo tới đây sẽ lập tức sập bẫy!
-                  </div>
-                )}
-              </div>
-
-              {/* Danh sách Lựa chọn thao tác chiến thuật tại điểm cuối + Lựa chọn "Tiếp Tục Vẽ Đường" */}
-              <div className="space-y-2">
-                <label className="block text-xs font-bold uppercase tracking-wider text-amber-300">
-                  Hãy Chọn Thao Tác Chiến Thuật Khi Quân Tới Điểm Đích (Hoặc Chọn Tiếp Tục Vẽ):
-                </label>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[270px] overflow-y-auto pr-1">
-                  {/* Lựa chọn đặc biệt: TIẾP TỤC VẼ ĐƯỜNG (phòng trường hợp lỡ tay double-click sớm) */}
                   <button
                     type="button"
                     onClick={() => setIsRouteFinalized(false)}
-                    className="p-2.5 rounded-xl border-2 border-dashed border-emerald-400/80 bg-emerald-950/50 hover:bg-emerald-900/70 text-left transition cursor-pointer flex items-start gap-2.5 shadow"
+                    className="relative group px-3.5 py-1.5 text-xs font-bold flex items-center gap-1 cursor-pointer transition-transform hover:scale-105"
                   >
-                    <span className="text-xl shrink-0 mt-0.5">✏️</span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-emerald-200">Tiếp Tục Vẽ Đường</span>
-                        <span className="text-[10px] font-mono text-emerald-300/80">續畫</span>
-                      </div>
-                      <p className="text-[11px] text-emerald-100/90 leading-snug mt-0.5">
-                        Quay lại bản đồ để vẽ nối tiếp lộ trình từ ô ({finalCell?.col}, {finalCell?.row}) nếu bạn lỡ nhấp đúp chuột sớm.
-                      </p>
-                    </div>
+                    <img
+                      src="/ink_stroke_1.png"
+                      alt=""
+                      className="absolute inset-0 w-full h-full object-fill pointer-events-none"
+                    />
+                    <Edit3 size={13} className="relative z-10 text-[#fef08a]" />
+                    <span className="relative z-10 text-[#fcf4e4]">Tiếp Tục Vẽ Đường</span>
                   </button>
-
-                  {(Object.keys(MARCH_ENDPOINT_ACTIONS) as MarchEndpointAction[]).map(actKey => {
-                    const act = MARCH_ENDPOINT_ACTIONS[actKey];
-                    const isSelected = selectedEndpointAction === actKey;
-                    return (
-                      <button
-                        type="button"
-                        key={actKey}
-                        onClick={() => setSelectedEndpointAction(actKey)}
-                        className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-start gap-2.5 ${
-                          isSelected
-                            ? 'bg-amber-600/25 border-2 border-amber-400 text-white shadow-[0_0_15px_rgba(251,191,36,0.3)]'
-                            : 'bg-stone-900/85 border-stone-700 text-stone-300 hover:bg-stone-800 hover:border-amber-700/70'
-                        }`}
-                      >
-                        <span className="text-xl shrink-0 mt-0.5">{act.icon}</span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-xs text-amber-100">{act.name}</span>
-                            <span className="text-[10px] font-mono opacity-60">{act.nameHanzi}</span>
-                          </div>
-                          <p className="text-[11px] text-stone-300/90 leading-snug mt-0.5">
-                            {act.description}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
                 </div>
-              </div>
 
-              {/* Nếu chọn Trá Bại Dụ Địch mà chưa vẽ Chặng 2 (Đường vờ thua rút lui), hiện nút nhắc vẽ Chặng 2 */}
-              {selectedEndpointAction === 'feigned_retreat' && (
-                <div className="p-3 rounded-xl bg-purple-950/80 border border-purple-400/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="text-purple-100">
-                    🏳️ <b>Kế sách Trá Bại Dụ Địch:</b>{' '}
-                    {drawnRetreatCells.length > 1
-                      ? `Đã vẽ xong Chặng 2 đường rút lui (${drawnRetreatCells.length - 1} ô)!`
-                      : 'Cần vẽ thêm Chặng 2 (Đường vờ thua rút chạy về phía ổ Mai Phục).'}
+                {/* Thông số tổng kết quãng đường & địa hình điểm cuối */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-black/[0.04] p-3 rounded-xl border border-[#8c6b44]/35 text-xs">
+                  <div>
+                    <div className="text-[#6e4927] text-[11px]">Quãng đường lưới</div>
+                    <div className="font-mono font-bold text-[#8c5828] text-sm">
+                      {routeAnalysis.totalCells} ô (~{routeAnalysis.totalDistanceKm} km)
+                    </div>
                   </div>
+                  <div>
+                    <div className="text-[#6e4927] text-[11px]">Thời gian di chuyển</div>
+                    <div className="font-mono font-bold text-[#15803d] text-sm">
+                      {routeAnalysis.totalDays} ngày
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[#6e4927] text-[11px]">Lương thảo tiêu hao</div>
+                    <div className="font-mono font-bold text-[#8c2d19] text-sm">
+                      ~{routeAnalysis.totalFoodCost} thạch
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[#6e4927] text-[11px]">Địa hình điểm cuối</div>
+                    <div
+                      className="font-bold text-sm truncate"
+                      style={{ color: endTerrainDef?.color || '#261304' }}
+                    >
+                      {endTerrainDef?.name || 'Đồng bằng'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Gợi ý chiến thuật theo địa hình & tình hình địch-ta ở điểm cuối */}
+                <div className="space-y-1.5 text-xs">
+                  {endTerrainDef && (
+                    <div className="px-3 py-1.5 rounded-lg bg-[#8c6b44]/10 border border-[#8c6b44]/35 text-[#3a220f]">
+                      🌲 <b>Đặc tính địa hình đích ({endTerrainDef.name}):</b> Phòng thủ <b>+{endTerrainDef.defenseBonus}%</b> • Tỷ lệ Mai Phục thành công: <b>{endTerrainDef.ambushSuccessRate}%</b>.
+                    </div>
+                  )}
+                  {routeAnalysis.nearbyEnemyCity && (
+                    <div className="px-3 py-1.5 rounded-lg bg-[#8c2d19]/15 border border-[#8c2d19]/50 text-[#7f1d1d] font-bold">
+                      🎯 Phát hiện đồn quân Minh sát điểm cuối: <span className="underline">{routeAnalysis.nearbyEnemyCity.name}</span> ({routeAnalysis.nearbyEnemyCity.troops} binh) — Rất thích hợp để chọn <b>Tập Kích</b> hoặc <b>Trá Bại Dụ Địch</b>!
+                    </div>
+                  )}
+                  {routeAnalysis.nearbyFriendlyAmbush && (
+                    <div className="px-3 py-1.5 rounded-lg bg-emerald-700/15 border border-emerald-700/45 text-emerald-900 font-bold">
+                      🔥 Điểm kết thúc nằm trong trận địa Mai Phục của <span className="underline">{routeAnalysis.nearbyFriendlyAmbush.name}</span> ({routeAnalysis.nearbyFriendlyAmbush.totalTroops} binh) — Giặc đuổi theo tới đây sẽ lập tức sập bẫy!
+                    </div>
+                  )}
+                </div>
+
+                {/* Danh sách Lựa chọn thao tác chiến thuật tại điểm cuối + Lựa chọn "Tiếp Tục Vẽ Đường" */}
+                <div className="space-y-2">
+                  <label className="block text-xs font-black uppercase tracking-wider text-[#6e380e]">
+                    Hãy Chọn Thao Tác Chiến Thuật Khi Quân Tới Điểm Đích:
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[260px] overflow-y-auto no-scrollbar pr-1">
+                    {/* Lựa chọn đặc biệt: TIẾP TỤC VẼ ĐƯỜNG */}
+                    <button
+                      type="button"
+                      onClick={() => setIsRouteFinalized(false)}
+                      className="p-2.5 rounded-xl border-2 border-dashed border-[#15803d]/60 bg-[#15803d]/10 hover:bg-[#15803d]/15 text-left transition cursor-pointer flex items-start gap-2.5"
+                    >
+                      <span className="text-xl shrink-0 mt-0.5">✏️</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-xs text-[#15803d]">Tiếp Tục Vẽ Đường</span>
+                          <span className="text-[10px] font-mono text-[#15803d]/80">續畫</span>
+                        </div>
+                        <p className="text-[11px] text-[#3a220f] leading-snug mt-0.5">
+                          Quay lại bản đồ để vẽ nối tiếp lộ trình từ ô ({finalCell?.col}, {finalCell?.row}) nếu bạn lỡ nhấp đúp chuột sớm.
+                        </p>
+                      </div>
+                    </button>
+
+                    {(Object.keys(MARCH_ENDPOINT_ACTIONS) as MarchEndpointAction[]).map(actKey => {
+                      const act = MARCH_ENDPOINT_ACTIONS[actKey];
+                      const isSelected = selectedEndpointAction === actKey;
+                      return (
+                        <button
+                          type="button"
+                          key={actKey}
+                          onClick={() => setSelectedEndpointAction(actKey)}
+                          className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-start gap-2.5 ${
+                            isSelected
+                              ? 'bg-[#8c2d19]/15 border-2 border-[#8c2d19] text-[#261304] shadow-sm'
+                              : 'bg-black/[0.04] border-[#8c6b44]/35 text-[#3a220f] hover:bg-[#8c6b44]/15'
+                          }`}
+                        >
+                          <span className="text-xl shrink-0 mt-0.5">{act.icon}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between">
+                              <span className="font-black text-xs text-[#261304]">{act.name}</span>
+                              <span className="text-[10px] font-mono text-[#6e4927]">{act.nameHanzi}</span>
+                            </div>
+                            <p className="text-[11px] text-[#5c3e23] leading-snug mt-0.5">
+                              {act.description}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Nếu chọn Trá Bại Dụ Địch mà chưa vẽ Chặng 2 */}
+                {selectedEndpointAction === 'feigned_retreat' && (
+                  <div className="p-3 rounded-xl bg-[#8c5828]/15 border border-[#8c5828]/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="text-[#261304]">
+                      🏳️ <b>Kế sách Trá Bại Dụ Địch:</b>{' '}
+                      {drawnRetreatCells.length > 1
+                        ? `Đã vẽ xong Chặng 2 đường rút lui (${drawnRetreatCells.length - 1} ô)!`
+                        : 'Cần vẽ thêm Chặng 2 (Đường vờ thua rút chạy về phía ổ Mai Phục).'}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleStartRetreatDrawingPhase}
+                      className="px-3 py-1.5 rounded-lg bg-[#8c2d19] hover:bg-[#6e1e0d] text-[#fff3db] font-bold shadow cursor-pointer transition"
+                    >
+                      {drawnRetreatCells.length > 1
+                        ? '✍️ Vẽ Lại Đường Rút Lui (Chặng 2)'
+                        : '✍️ Vẽ Tiếp Đường Vờ Thua Rút Lui (Chặng 2)'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Footer xác nhận xuất quân */}
+                <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#8c6b44]/35">
                   <button
                     type="button"
-                    onClick={handleStartRetreatDrawingPhase}
-                    className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold border border-purple-200 shadow cursor-pointer transition"
+                    onClick={() => setIsRouteFinalized(false)}
+                    className="relative group px-5 py-2 font-bold text-xs cursor-pointer transition-transform hover:scale-105 active:scale-95"
                   >
-                    {drawnRetreatCells.length > 1
-                      ? '✍️ Vẽ Lại Đường Rút Lui (Chặng 2)'
-                      : '✍️ Vẽ Tiếp Đường Vờ Thua Rút Lui (Chặng 2)'}
+                    <img
+                      src="/ink_stroke_1.png"
+                      alt=""
+                      className="absolute inset-0 w-full h-full object-fill pointer-events-none group-hover:brightness-125"
+                    />
+                    <span className="relative z-10 text-[#fcf4e4]">✏️ Tiếp Tục Vẽ Đường</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmMarch}
+                    className="relative group px-6 py-2.5 font-black text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <img
+                      src="/ink_stroke_red.png"
+                      alt=""
+                      className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)] group-hover:brightness-110"
+                    />
+                    <Send size={15} className="relative z-10 text-[#fef08a]" />
+                    <span className="relative z-10 text-[#fcf4e4]">
+                      Xác Nhận Xuất Quân ({MARCH_ENDPOINT_ACTIONS[selectedEndpointAction].shortLabel})
+                    </span>
                   </button>
                 </div>
-              )}
-
-              {/* Footer xác nhận xuất quân */}
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-amber-800/50">
-                <button
-                  type="button"
-                  onClick={() => setIsRouteFinalized(false)}
-                  className="px-4 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-xs border border-stone-600 cursor-pointer transition"
-                >
-                  ✏️ Tiếp Tục Vẽ Đường
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmMarch}
-                  className="px-6 py-2.5 rounded-lg bg-gradient-to-r from-[#991b1b] to-[#d97706] hover:from-[#b91c1c] hover:to-[#f59e0b] text-white font-black text-xs uppercase tracking-wider shadow-xl border border-amber-300 flex items-center gap-2 cursor-pointer transition active:scale-95"
-                >
-                  <Send size={15} />
-                  <span>
-                    Xác Nhận Xuất Quân ({MARCH_ENDPOINT_ACTIONS[selectedEndpointAction].shortLabel})
-                  </span>
-                </button>
               </div>
             </div>
           </div>
@@ -917,180 +968,201 @@ export const MarchRouteDrawerOverlay: React.FC<MarchRouteDrawerOverlayProps> = (
   if (selectedMapFormationId && activeFormation && (activeFormation.faction ?? 'lam_son') === 'lam_son') {
     return (
       <div
-        className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[1000] w-[95vw] max-w-2xl pointer-events-auto"
+        className="fixed bottom-16 left-1/2 -translate-x-1/2 z-[1000] w-[95vw] max-w-2xl pointer-events-auto font-serif text-[#261304] filter drop-shadow-[0_16px_30px_rgba(0,0,0,0.75)]"
         onMouseDown={e => e.stopPropagation()}
         onClick={e => e.stopPropagation()}
       >
-        <div className="bg-[#23140b]/95 border-2 border-[#b45309] rounded-xl p-3 shadow-[0_14px_35px_rgba(0,0,0,0.88)] text-[#fef3c7] font-serif space-y-2.5">
-          {/* Header thông tin đạo quân */}
-          <div className="flex items-center justify-between border-b border-amber-800/50 pb-2">
-            <div className="flex items-center gap-2.5">
-              <span className="text-xl">{statusMeta.icon}</span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-sm md:text-base text-amber-100">
-                    {activeFormation.name}
-                  </h3>
-                  <span
-                    className="px-2 py-0.5 rounded text-[10px] font-bold border"
-                    style={{
-                      borderColor: statusMeta.color,
-                      color: statusMeta.color,
-                      backgroundColor: 'rgba(0,0,0,0.45)',
-                    }}
-                  >
-                    {statusMeta.label}
+        <div className="relative px-7 py-4">
+          <img
+            src="/parchment_torn_horizontal.png"
+            alt="Giấy gió điều hành đạo quân"
+            className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+            draggable={false}
+          />
+          <div className="relative z-10 space-y-2.5">
+            {/* Header thông tin đạo quân */}
+            <div className="flex items-center justify-between border-b border-[#8c6b44]/35 pb-2">
+              <div className="flex items-center gap-2.5">
+                <span className="text-xl">{statusMeta.icon}</span>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-black text-sm md:text-base text-[#261304]">
+                      {activeFormation.name}
+                    </h3>
+                    <span
+                      className="px-2 py-0.5 rounded text-[10px] font-bold border"
+                      style={{
+                        borderColor: statusMeta.color,
+                        color: statusMeta.color,
+                        backgroundColor: 'rgba(140, 107, 68, 0.12)',
+                      }}
+                    >
+                      {statusMeta.label}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#5c3e23] font-mono font-semibold">
+                    Quân số: <b className="text-[#8c2d19]">{activeFormation.totalTroops}</b> binh • Khí giới: <b>{activeFormation.totalWeapons}</b> • Lương mang theo: <b>{activeFormation.totalFoodCarried}</b> • Ô lưới: ({currentPos.col}, {currentPos.row})
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveFormationId(activeFormation.id);
+                    setActiveModal('army');
+                  }}
+                  className="relative group px-3 py-1 text-xs font-bold flex items-center gap-1 cursor-pointer transition-transform hover:scale-105"
+                  title="Mở Sa Bàn Đội Hình 32x32 của đạo quân này"
+                >
+                  <img src="/ink_stroke_1.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
+                  <LayoutGrid size={13} className="relative z-10 text-[#fef08a]" />
+                  <span className="relative z-10 text-[#fcf4e4]">Sa Bàn 32×32</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMapFormationId(null)}
+                  className="relative group w-7 h-7 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 cursor-pointer"
+                  title="Đóng bảng lệnh"
+                >
+                  <img
+                    src="/ink_blot_red.png"
+                    alt=""
+                    className="absolute inset-0 w-full h-full object-contain pointer-events-none opacity-0 group-hover:opacity-90 transition-opacity"
+                  />
+                  <span className="relative z-10 text-[#593922] group-hover:text-[#fcf4e4] transition-colors">
+                    <X size={15} strokeWidth={2.5} />
                   </span>
-                </div>
-                <div className="text-[11px] text-amber-300/80 font-mono">
-                  Quân số: <b>{activeFormation.totalTroops}</b> binh • Khí giới: <b>{activeFormation.totalWeapons}</b> • Lương mang theo: <b>{activeFormation.totalFoodCarried}</b> • Ô lưới: ({currentPos.col}, {currentPos.row})
-                </div>
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            {/* Hàng nút Hành Quân & Tách Đội / Trá Bại */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMarchDrawMode({ formationId: activeFormation.id })}
+                className="relative group px-4 py-1.5 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-transform hover:scale-105 active:scale-95"
+              >
+                <img src="/ink_stroke_red.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)]" />
+                <Compass size={14} className="relative z-10 text-[#fef08a]" />
+                <span className="relative z-10 text-[#fcf4e4]">Vẽ Đường Hành Quân</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMarchDrawMode({ formationId: activeFormation.id, isDualRoute: true })}
+                className="relative group px-3.5 py-1.5 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-transform hover:scale-105 active:scale-95"
+                title="Vẽ lộ trình 2 chặng: Tiến lên khiêu khích địch rồi vờ thua rút lui dẫn giặc vào ổ phục kích"
+              >
+                <img src="/ink_stroke_brown.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
+                <Flag size={13} className="relative z-10 text-[#fef08a]" />
+                <span className="relative z-10 text-[#fcf4e4]">Lộ Trình Kép: Trá Bại Dụ Địch</span>
+              </button>
+
+              {activeFormation.status === 'engaging' && (
+                <button
+                  type="button"
+                  onClick={() => setMarchDrawMode({ formationId: activeFormation.id, isEmergencyRetreat: true })}
+                  className="px-3 py-1.5 rounded bg-[#8c2d19] hover:bg-[#6e1e0d] text-[#fef2d6] font-bold text-xs border border-[#fef08a] shadow animate-pulse flex items-center gap-1.5 cursor-pointer transition"
+                  title="Đang đánh nhau vờ thua bỏ chạy, vẽ đường rút lui kéo quân Minh đuổi theo vào ổ phục kích!"
+                >
+                  <Swords size={13} /> Đang Đánh Vờ Thua Rút Lui!
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
-                  setActiveFormationId(activeFormation.id);
-                  setActiveModal('army');
-                }}
-                className="px-2.5 py-1 rounded bg-amber-900/70 hover:bg-amber-800 text-amber-100 text-xs font-bold border border-amber-600/60 flex items-center gap-1 cursor-pointer transition"
-                title="Mở Sa Bàn Đội Hình 32x32 của đạo quân này"
-              >
-                <LayoutGrid size={13} /> Sa Bàn 32×32
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedMapFormationId(null)}
-                className="p-1 rounded bg-stone-800 hover:bg-stone-700 text-stone-300 cursor-pointer"
-                title="Đóng bảng lệnh"
-              >
-                <X size={15} />
-              </button>
-            </div>
-          </div>
-
-          {/* Hàng nút Hành Quân & Tách Đội / Trá Bại */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setMarchDrawMode({ formationId: activeFormation.id })}
-              className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-[#8c2d19] to-[#b45309] hover:from-[#a6361f] hover:to-[#d97706] text-white font-bold text-xs border border-amber-400/80 shadow flex items-center gap-1.5 cursor-pointer transition"
-            >
-              <Compass size={14} /> Vẽ Đường Hành Quân
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMarchDrawMode({ formationId: activeFormation.id, isDualRoute: true })}
-              className="px-3 py-1.5 rounded-lg bg-purple-900/90 hover:bg-purple-800 text-purple-100 font-bold text-xs border border-purple-400/70 shadow flex items-center gap-1.5 cursor-pointer transition"
-              title="Vẽ lộ trình 2 chặng: Tiến lên khiêu khích địch rồi vờ thua rút lui dẫn giặc vào ổ phục kích"
-            >
-              <Flag size={13} /> Lộ Trình Kép: Trá Bại Dụ Địch
-            </button>
-
-            {activeFormation.status === 'engaging' && (
-              <button
-                type="button"
-                onClick={() => setMarchDrawMode({ formationId: activeFormation.id, isEmergencyRetreat: true })}
-                className="px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-600 text-white font-bold text-xs border border-yellow-300 shadow animate-pulse flex items-center gap-1.5 cursor-pointer transition"
-                title="Đang đánh nhau vờ thua bỏ chạy, vẽ đường rút lui kéo quân Minh đuổi theo vào ổ phục kích!"
-              >
-                <Swords size={13} /> Đang Đánh Vờ Thua Rút Lui!
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                const res = splitFormationDetachment(activeFormation.id, 0.3);
-                if (res.success && res.newFormationId) {
-                  notify.success(res.message);
-                  setSelectedMapFormationId(res.newFormationId);
-                } else {
-                  notify.warning(res.message);
-                }
-              }}
-              className="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-200 font-bold text-xs border border-amber-700/60 flex items-center gap-1.5 cursor-pointer transition"
-              title="Tách một đội nhỏ (~30% binh lực nhẹ) để đi dụ địch, trinh sát hoặc đánh bọc sườn"
-            >
-              <GitBranch size={13} /> Tách Đội Nhỏ
-            </button>
-
-            {formations.length > 1 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const res = mergeFormationIntoParent(activeFormation.id);
-                  if (res.success) {
+                  const res = splitFormationDetachment(activeFormation.id, 0.3);
+                  if (res.success && res.newFormationId) {
                     notify.success(res.message);
-                    setSelectedMapFormationId(null);
+                    setSelectedMapFormationId(res.newFormationId);
                   } else {
                     notify.warning(res.message);
                   }
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-emerald-200 font-bold text-xs border border-emerald-700/60 flex items-center gap-1.5 cursor-pointer transition"
-                title="Nhập đội quân này vào đại quân đồng minh đứng gần (bán kính 8 ô)"
+                className="px-2.5 py-1.5 rounded bg-[#8c6b44]/15 hover:bg-[#8c6b44]/25 text-[#261304] font-bold text-xs border border-[#8c6b44]/40 flex items-center gap-1.5 cursor-pointer transition"
+                title="Tách một đội nhỏ (~30% binh lực nhẹ) để đi dụ địch, trinh sát hoặc đánh bọc sườn"
               >
-                <Merge size={13} /> Hội Quân
+                <GitBranch size={13} /> Tách Đội Nhỏ
               </button>
-            )}
 
-            {(activeFormation.status === 'marching' || activeFormation.status === 'retreating') && (
-              <button
-                type="button"
-                onClick={() => {
-                  const res = stopFormationMarch(activeFormation.id);
-                  if (res.success) notify.info(res.message);
-                }}
-                className="px-2.5 py-1.5 rounded-lg bg-red-950 hover:bg-red-900 text-red-200 font-bold text-xs border border-red-600/60 flex items-center gap-1 cursor-pointer transition"
-              >
-                <Square size={12} /> Dừng Ngay Tại Ô Này
-              </button>
-            )}
-          </div>
+              {formations.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = mergeFormationIntoParent(activeFormation.id);
+                    if (res.success) {
+                      notify.success(res.message);
+                      setSelectedMapFormationId(null);
+                    } else {
+                      notify.warning(res.message);
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded bg-[#15803d]/15 hover:bg-[#15803d]/25 text-[#15803d] font-bold text-xs border border-[#15803d]/40 flex items-center gap-1.5 cursor-pointer transition"
+                  title="Nhập đội quân này vào đại quân đồng minh đứng gần (bán kính 8 ô)"
+                >
+                  <Merge size={13} /> Hội Quân
+                </button>
+              )}
 
-          {/* Hàng đổi nhanh Trạng Thái / Lệnh Chiến Thuật tại chỗ hoặc tại điểm đích */}
-          <div className="pt-1.5 border-t border-amber-800/40">
-            <span className="text-[11px] text-amber-300/90 font-bold block mb-1">
-              {activeFormation.status === 'marching'
-                ? '🔄 Đổi Lệnh Chiến Thuật Tại Điểm Đích Đang Tới:'
-                : '⚡ Đổi Trạng Thái Chiến Thuật Ngay Tại Vị Trí Hiện Tại:'}
-            </span>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-              {(['camp', 'ambush', 'raid', 'scout', 'forage', 'decoy'] as MarchEndpointAction[]).map(actKey => {
-                const act = MARCH_ENDPOINT_ACTIONS[actKey];
-                const isCurrent =
-                  activeFormation.marchOrder?.endpointAction === actKey ||
-                  (activeFormation.status === 'stationed' && actKey === 'camp') ||
-                  (activeFormation.status === 'ambushing' && actKey === 'ambush') ||
-                  (activeFormation.status === 'engaging' && actKey === 'raid') ||
-                  (activeFormation.status === 'scouting' && actKey === 'scout') ||
-                  (activeFormation.status === 'foraging' && actKey === 'forage') ||
-                  (activeFormation.status === 'decoying' && actKey === 'decoy');
+              {(activeFormation.status === 'marching' || activeFormation.status === 'retreating') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = stopFormationMarch(activeFormation.id);
+                    if (res.success) notify.info(res.message);
+                  }}
+                  className="px-2.5 py-1.5 rounded bg-[#8c2d19]/15 hover:bg-[#8c2d19]/25 text-[#8c2d19] font-bold text-xs border border-[#8c2d19]/40 flex items-center gap-1 cursor-pointer transition"
+                >
+                  <Square size={12} /> Dừng Ngay Tại Ô Này
+                </button>
+              )}
+            </div>
 
-                return (
-                  <button
-                    type="button"
-                    key={actKey}
-                    onClick={() => {
-                      const res = updateMarchEndpointAction(activeFormation.id, actKey);
-                      if (res.success) notify.success(res.message);
-                      else notify.warning(res.message);
-                    }}
-                    className={`px-2 py-1 rounded border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition ${
-                      isCurrent
-                        ? 'bg-amber-600/35 border-amber-400 text-white shadow'
-                        : 'bg-stone-900/80 border-stone-700 text-stone-300 hover:bg-stone-800'
-                    }`}
-                    title={act.description}
-                  >
-                    <span>{act.icon}</span>
-                    <span>{act.shortLabel}</span>
-                  </button>
-                );
-              })}
+            {/* Hàng đổi nhanh Trạng Thái / Lệnh Chiến Thuật tại chỗ hoặc tại điểm đích */}
+            <div className="pt-1.5 border-t border-[#8c6b44]/30">
+              <span className="text-[11px] text-[#5c3e23] font-bold block mb-1">
+                {activeFormation.status === 'marching'
+                  ? '🔄 Đổi Lệnh Chiến Thuật Tại Điểm Đích Đang Tới:'
+                  : '⚡ Đổi Trạng Thái Chiến Thuật Ngay Tại Vị Trí Hiện Tại:'}
+              </span>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                {(['camp', 'ambush', 'raid', 'scout', 'forage', 'decoy'] as MarchEndpointAction[]).map(actKey => {
+                  const act = MARCH_ENDPOINT_ACTIONS[actKey];
+                  const isCurrent =
+                    activeFormation.marchOrder?.endpointAction === actKey ||
+                    (activeFormation.status === 'stationed' && actKey === 'camp') ||
+                    (activeFormation.status === 'ambushing' && actKey === 'ambush') ||
+                    (activeFormation.status === 'engaging' && actKey === 'raid') ||
+                    (activeFormation.status === 'scouting' && actKey === 'scout') ||
+                    (activeFormation.status === 'foraging' && actKey === 'forage') ||
+                    (activeFormation.status === 'decoying' && actKey === 'decoy');
+
+                  return (
+                    <button
+                      type="button"
+                      key={actKey}
+                      onClick={() => {
+                        const res = updateMarchEndpointAction(activeFormation.id, actKey);
+                        if (res.success) notify.success(res.message);
+                        else notify.warning(res.message);
+                      }}
+                      className={`px-2 py-1 rounded border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition ${
+                        isCurrent
+                          ? 'bg-[#8c2d19] border-[#6e1e0d] text-[#fff3db] shadow-sm'
+                          : 'bg-black/[0.04] border-[#8c6b44]/35 text-[#3a220f] hover:bg-[#8c6b44]/15'
+                      }`}
+                      title={act.description}
+                    >
+                      <span>{act.icon}</span>
+                      <span>{act.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>

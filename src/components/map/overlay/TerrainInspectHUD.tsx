@@ -48,28 +48,36 @@ export const TerrainInspectHUD: React.FC<TerrainInspectHUDProps> = React.memo(({
     : '🌊 Dòng nước sông Mã tự nhiên';
 
   return (
-    <div className="absolute bottom-6 left-6 z-30 pointer-events-none animate-in fade-in slide-in-from-bottom-2 duration-150">
-      <div className="px-3 py-2 rounded-lg bg-[#14120e]/95 border border-[#8a724d]/60 shadow-[0_8px_20px_rgba(0,0,0,0.8)] backdrop-blur-sm text-stone-200 font-sans text-xs min-w-[240px]">
-        <div className="flex items-center justify-between pb-1 mb-1.5 border-b border-[#524430]/60">
-          <span className="font-serif font-bold text-[#f7e6c4] flex items-center gap-1.5">
-            <span className="text-base">{TERRAIN_ICONS[terrainType]}</span>
-            {terrain.name}
-          </span>
-          <span className="font-mono text-[10px] text-amber-300/80 bg-black/40 px-1.5 py-0.5 rounded">
-            Ô [{hoveredCell.col}, {hoveredCell.row}] • {centerX.toFixed(1)}%, {centerY.toFixed(1)}%
-          </span>
-        </div>
-        <div className="space-y-1 text-[11px]">
-          <div className="flex items-center justify-between text-stone-300">
-            <span className="text-stone-400">Hành quân:</span>
-            <span className="font-medium text-amber-200">{speedText}</span>
+    <div className="absolute bottom-16 left-3 z-[890] pointer-events-none animate-in fade-in slide-in-from-bottom-2 duration-150 filter drop-shadow-[0_10px_20px_rgba(0,0,0,0.7)]">
+      <div className="relative px-4 py-3 text-[#261304] font-serif text-xs min-w-[250px]">
+        <img
+          src="/parchment_torn_panel.png"
+          alt="Giấy gió địa hình"
+          className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+          draggable={false}
+        />
+        <div className="relative z-10">
+          <div className="flex items-center justify-between pb-1 mb-1.5 border-b border-[#8c6b44]/35">
+            <span className="font-serif font-black text-[#261304] flex items-center gap-1.5">
+              <span className="text-base">{TERRAIN_ICONS[terrainType]}</span>
+              {terrain.name}
+            </span>
+            <span className="font-mono text-[10px] text-[#6e380e] bg-black/[0.06] px-1.5 py-0.5 rounded font-bold">
+              Ô [{hoveredCell.col}, {hoveredCell.row}] • {centerX.toFixed(1)}%, {centerY.toFixed(1)}%
+            </span>
           </div>
-          <div className="text-[11px] text-emerald-400/90 font-medium">
-            {tacticalText}
-          </div>
-          <div className="pt-1 flex gap-2 text-[10px] text-stone-400 border-t border-stone-800/60">
-            <span>Ruộng: {terrainType === 'plains' ? '🟢 Khả dụng' : '🔴 Cấm'}</span>
-            <span>Lò rèn: {terrainType !== 'water' && terrainType !== 'cliff' ? '🟢 Khả dụng' : '🔴 Cấm'}</span>
+          <div className="space-y-1 text-[11px]">
+            <div className="flex items-center justify-between text-[#3a220f]">
+              <span className="text-[#6e4927]">Hành quân:</span>
+              <span className="font-bold text-[#8c2d19]">{speedText}</span>
+            </div>
+            <div className="text-[11px] text-[#15803d] font-bold">
+              {tacticalText}
+            </div>
+            <div className="pt-1 flex gap-2 text-[10px] text-[#5c3e23] border-t border-[#8c6b44]/25 font-semibold">
+              <span>Ruộng: {terrainType === 'plains' ? '🟢 Khả dụng' : '🔴 Cấm'}</span>
+              <span>Lò rèn: {terrainType !== 'water' && terrainType !== 'cliff' ? '🟢 Khả dụng' : '🔴 Cấm'}</span>
+            </div>
           </div>
         </div>
       </div>

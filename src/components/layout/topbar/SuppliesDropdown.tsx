@@ -85,11 +85,11 @@ export const SuppliesDropdown: React.FC = React.memo(() => {
         )}
       </button>
 
-      {/* TỜ GIẤY THÔNG TIN KHO KHÍ GIỚI KHUẤT DƯỚI LỚP GIẤY THANH TRÊN (z-30) */}
+      {/* TỜ GIẤY THÔNG TIN KHO KHÍ GIỚI KHUẤT DƯỚI LỚP GIẤY THANH TRÊN */}
       {isOpen && typeof document !== 'undefined' && createPortal(
         <div 
           style={{ top: `${panelPos.top}px`, left: `${panelPos.left}px` }}
-          className="fixed z-30 w-[240px] flex flex-col pointer-events-auto filter drop-shadow-[0_16px_32px_rgba(0,0,0,0.75)] drop-shadow-[0_2px_6px_rgba(0,0,0,0.4)] animate-in fade-in slide-in-from-top-2 duration-150 topbar-paper-panel select-none"
+          className="fixed z-[2580] w-[240px] flex flex-col pointer-events-auto filter drop-shadow-[0_16px_32px_rgba(0,0,0,0.75)] drop-shadow-[0_2px_6px_rgba(0,0,0,0.4)] animate-in fade-in slide-in-from-top-2 duration-150 topbar-paper-panel select-none"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Nền giấy dó sứt mẻ tự nhiên */}

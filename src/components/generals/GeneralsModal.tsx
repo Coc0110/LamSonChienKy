@@ -81,63 +81,87 @@ export const GeneralsModal: React.FC = React.memo(() => {
     const isGeneralRecruit = joinedGenerals.length > 0;
 
     return (
-      <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 pointer-events-auto">
-        <div className="relative w-full max-w-4xl rounded-2xl overflow-hidden border-2 border-[#b89158] shadow-[0_20px_60px_rgba(0,0,0,0.85)] bg-gradient-to-br from-[#302014] via-[#22160c] to-[#170e07] text-[#f5e6cc]">
-          <div className="px-6 py-4 bg-gradient-to-r from-[#4a2e16] via-[#6b4422] to-[#4a2e16] border-b border-[#b89158]/60 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Sparkles className="text-amber-400 animate-pulse" size={24} />
-              <div>
-                <div className="text-xs uppercase tracking-widest text-amber-300/90 font-bold">
-                  {isGeneralRecruit ? 'Sự Kiện Lịch Sử' : 'Tin Mừng Quân Cơ'} • {recruitmentNotice.dateStr}
-                </div>
-                <h2 className="text-xl md:text-2xl font-serif font-black text-[#fff3db] tracking-wide">
-                  {recruitmentNotice.title}
-                </h2>
-              </div>
-            </div>
-            <button
-              onClick={dismissRecruitmentNotice}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-[#e6cca0] transition cursor-pointer"
-            >
-              <X size={22} />
-            </button>
-          </div>
+      <div className="fixed inset-0 z-[2750] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 pointer-events-auto select-none">
+        <div className="relative w-full max-w-4xl text-[#261304] font-serif filter drop-shadow-[0_22px_50px_rgba(0,0,0,0.85)]">
+          <img
+            src="/parchment_torn_horizontal.png"
+            alt="Giấy gió tin mừng quân cơ"
+            className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+            draggable={false}
+          />
 
-          <div className="p-6 space-y-5 max-h-[80vh] overflow-y-auto no-scrollbar">
-            <p className="text-center font-sans text-base md:text-lg text-[#edd8b4] max-w-2xl mx-auto leading-relaxed">
-              {recruitmentNotice.description}
-            </p>
-
-            {isGeneralRecruit && (
-              <div className="flex flex-wrap items-center justify-center gap-6 py-4 px-3 bg-black/35 rounded-xl border border-[#6e4e2e]/50">
-                {joinedGenerals.map(gen => (
-                  <div key={gen.id} className="flex flex-col items-center">
-                    <BronzePlaqueCard
-                      general={gen}
-                      size="md"
-                      selected={true}
-                      flipped={!!popupFlippedIds[gen.id]}
-                      cities={lamSonCities}
-                      onAssignCity={cityId => assignGeneralToCity(gen.id, cityId)}
-                      onClick={() =>
-                        setPopupFlippedIds(prev => ({ ...prev, [gen.id]: !prev[gen.id] }))
-                      }
-                    />
-                    <span className="mt-3 text-xs text-amber-300/90 font-sans italic max-w-44 text-center">
-                      {gen.epithet}
-                    </span>
+          <div className="relative z-10 p-7 md:p-9 flex flex-col max-h-[86vh]">
+            <div className="pb-3 border-b border-[#8c6b44]/35 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <Sparkles className="text-[#8c2d19] animate-pulse shrink-0" size={24} />
+                <div>
+                  <div className="text-xs uppercase tracking-widest text-[#8c2d19] font-bold">
+                    {isGeneralRecruit ? 'Sự Kiện Lịch Sử' : 'Tin Mừng Quân Cơ'} • {recruitmentNotice.dateStr}
                   </div>
-                ))}
+                  <h2 className="text-xl md:text-2xl font-serif font-black text-[#261304] tracking-wide">
+                    {recruitmentNotice.title}
+                  </h2>
+                </div>
               </div>
-            )}
-
-            <div className="flex justify-center pt-2">
               <button
                 onClick={dismissRecruitmentNotice}
-                className="px-8 py-3 rounded-lg bg-gradient-to-b from-[#b33622] to-[#7d1e0e] border border-[#e07058] text-[#fff5e4] font-sans font-bold text-base tracking-wider uppercase shadow-lg hover:brightness-110 active:scale-95 transition cursor-pointer"
+                className="relative group w-7 h-7 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 cursor-pointer"
+                title="Đóng"
               >
-                {isGeneralRecruit ? 'Ban Lệnh Bài — Thu Nhận Vào Đại Quân' : 'Tiếp Tục Đại Nghiệp'}
+                <img
+                  src="/ink_blot_red.png"
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-contain pointer-events-none opacity-0 group-hover:opacity-90 transition-opacity"
+                />
+                <span className="relative z-10 text-[#593922] group-hover:text-[#fcf4e4] transition-colors">
+                  <X size={18} strokeWidth={2.5} />
+                </span>
               </button>
+            </div>
+
+            <div className="py-5 space-y-5 overflow-y-auto no-scrollbar">
+              <p className="text-center font-serif text-base md:text-lg text-[#3a220f] max-w-2xl mx-auto leading-relaxed">
+                {recruitmentNotice.description}
+              </p>
+
+              {isGeneralRecruit && (
+                <div className="flex flex-wrap items-center justify-center gap-6 py-4 px-3 bg-black/[0.05] rounded-xl border border-[#8c6b44]/35">
+                  {joinedGenerals.map(gen => (
+                    <div key={gen.id} className="flex flex-col items-center">
+                      <BronzePlaqueCard
+                        general={gen}
+                        size="md"
+                        selected={true}
+                        flipped={!!popupFlippedIds[gen.id]}
+                        cities={lamSonCities}
+                        onAssignCity={cityId => assignGeneralToCity(gen.id, cityId)}
+                        onClick={() =>
+                          setPopupFlippedIds(prev => ({ ...prev, [gen.id]: !prev[gen.id] }))
+                        }
+                      />
+                      <span className="mt-3 text-xs text-[#6e4927] font-serif italic max-w-44 text-center font-semibold">
+                        {gen.epithet}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex justify-center pt-2">
+                <button
+                  onClick={dismissRecruitmentNotice}
+                  className="relative group px-9 py-3 font-serif font-black text-base tracking-wider uppercase transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+                >
+                  <img
+                    src="/ink_stroke_red.png"
+                    alt=""
+                    className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_3px_6px_rgba(0,0,0,0.45)] group-hover:brightness-110"
+                  />
+                  <span className="relative z-10 text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                    {isGeneralRecruit ? 'Ban Lệnh Bài — Thu Nhận Vào Đại Quân' : 'Tiếp Tục Đại Nghiệp'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
