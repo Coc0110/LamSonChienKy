@@ -103,11 +103,12 @@ assert(!mingAfter || mingAfter.totalTroops < 60 || (mingAfter.morale ?? 100) < 1
 assert(afterFight.formations.every(f => f.roster && f.layers), 'All formations keep 3-layer state');
 assert(afterFight.formations.every(f => !Number.isNaN(f.layers!.frontlineHp)), 'No NaN layers after combat');
 
-// 6. Raid arrival next to a Ming city spawns Ming sortie visibly without insta-deleting Lam Son on the spawn tick
+// 6. Raid arrival next to a Ming city opens 3D Siege battle cleanly
 const raidFormId = useGameStore.getState().createFormation('lam_son', 'Đạo Tập Kích Test');
 useGameStore.setState(s => ({
   timeMode: 'day',
   isWarMode: false,
+  activeSiegeBattle: null,
   formations: s.formations
     .filter(f => f.id === raidFormId)
     .map(f => ({
@@ -135,11 +136,10 @@ useGameStore.setState(s => ({
     })),
 }));
 useGameStore.getState().stepArmies(0.1);
+await Promise.resolve();
 const afterRaidArrive = useGameStore.getState();
 const lsAtRaid = afterRaidArrive.formations.find(f => f.id === raidFormId);
-const mingSortie = afterRaidArrive.formations.find(f => f.faction === 'ming' && f.cityId === 'da_cang');
-assert(Boolean(lsAtRaid) && lsAtRaid!.totalTroops > 0 && lsAtRaid!.status === 'engaging', 'Lam Son formation must stay alive and engaging on Ming sortie spawn tick');
-assert(Boolean(mingSortie) && mingSortie!.totalTroops > 0, 'Ming sortie must spawn on the map');
-assert(afterRaidArrive.isWarMode === true && afterRaidArrive.timeMode === 'hour', 'Raid clash must auto-switch to War Mode (Canh giờ)');
+assert(Boolean(lsAtRaid) && lsAtRaid!.totalTroops > 0 && lsAtRaid!.status === 'stationed', 'Lam Son formation must stay alive and stationed for 3D siege');
+assert(Boolean(afterRaidArrive.activeSiegeBattle) && afterRaidArrive.activeSiegeBattle!.targetCityId === 'da_cang', 'Raid arrival at Đa Căng must trigger 3D Siege');
 
 console.log('PASS: armySliceCombatIntegration tests');

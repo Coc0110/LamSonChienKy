@@ -1,9 +1,32 @@
 // Bộ hiệu ứng âm thanh cổ phong tạo bằng Web Audio API trực tiếp trên trình duyệt
 // Không tốn dung lượng tải tệp âm thanh bên ngoài, tương thích mọi trình duyệt hiện đại
 
+const SOUND_STORAGE_KEY = 'lam_son_sound_enabled';
+
+function readStoredSoundEnabled(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return true;
+    const raw = window.localStorage.getItem(SOUND_STORAGE_KEY);
+    return raw === null ? true : raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
 class SoundManager {
   private ctx: AudioContext | null = null;
-  public enabled: boolean = true;
+  public enabled: boolean = readStoredSoundEnabled();
+
+  setEnabled(val: boolean) {
+    this.enabled = val;
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(SOUND_STORAGE_KEY, String(val));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   private getContext(): AudioContext | null {
     if (!this.ctx && typeof window !== 'undefined') {

@@ -56,7 +56,7 @@ export const Ambush3DModal: React.FC<Ambush3DModalProps> = ({ initialState, onCo
   const isEnded = battle.status !== 'fighting';
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#dbe6d5] font-serif">
+    <div className="fixed inset-0 z-[2650] bg-[#dbe6d5] font-serif">
       <Region3DCanvas
         layout={emptyLayout}
         units={battle.units}
@@ -100,7 +100,7 @@ export const Ambush3DModal: React.FC<Ambush3DModalProps> = ({ initialState, onCo
       </div>
 
       {isEnded && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 select-none">
+        <div className="fixed inset-0 z-[2660] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 select-none">
           <div className="relative w-full max-w-md text-center text-[#261304] filter drop-shadow-[0_20px_40px_rgba(0,0,0,0.85)]">
             <img
               src="/parchment_torn_panel.png"

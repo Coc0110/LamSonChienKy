@@ -146,7 +146,7 @@ export function generateEnemyCityLayout(city: CityNode): RegionLayout {
   const buildings: BaseBuilding[] = [];
   let idx = 1;
   const troops = city.troops || 300;
-  const tier = troops >= 1800 ? 3 : troops >= 900 ? 2 : 1;
+  const tier = troops >= 5000 ? 4 : troops >= 1800 ? 3 : troops >= 900 ? 2 : 1;
 
   const add = (type: BaseBuildingType, col: number, row: number, level = tier) => {
     const spec = BASE_BUILDING_CATALOG[type];
@@ -166,11 +166,15 @@ export function generateEnemyCityLayout(city: CityNode): RegionLayout {
   add('house', 9, 19, tier);
   add('house', 20, 19, tier);
 
-  // Chòi canh cung 4 góc
+  // Chòi canh cung 4 góc (và chòi nội thành cho thành lớn)
   add('watchtower', 7, 7, tier);
   add('watchtower', 23, 7, tier);
   add('watchtower', 7, 23, tier);
   add('watchtower', 23, 23, tier);
+  if (troops >= 1800) {
+    add('watchtower', 10, 10, tier);
+    add('watchtower', 20, 20, tier);
+  }
 
   // Tường thành kiên cố bao quanh (4..27)
   const minWall = city.type === 'camp' ? 5 : 4;

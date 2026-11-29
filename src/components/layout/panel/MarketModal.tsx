@@ -112,7 +112,7 @@ export const MarketModal: React.FC = React.memo(() => {
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 pt-20 bg-black/60 select-none">
+    <div className="fixed inset-0 z-[2550] flex items-center justify-center p-3 md:p-6 pt-20 bg-black/60 select-none">
       <div className="relative w-full max-w-5xl max-h-full flex flex-col">
         <img
           src="/parchment_torn_horizontal.png"

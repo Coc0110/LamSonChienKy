@@ -16,20 +16,20 @@ export const TimeSpeedControls: React.FC = React.memo(() => {
   const isNight = isHourActive && (canhHour >= 0 && canhHour <= 2);
 
   return (
-    // Chiều rộng cố định theo từng chế độ: 275px khi ở Giờ (đủ chỗ cho Canh Giờ) và 170px khi ở Ngày (ôm sát gọn gàng, không bị trống)
-    <div className={`relative z-10 ${isHourActive ? 'w-[275px]' : 'w-[170px]'} shrink-0 flex items-center pr-1 select-none transition-all duration-300`}>
+    // Chiều rộng gọn gàng để vừa vặn trên cả màn hình 1280px
+    <div className={`relative z-10 ${isHourActive ? 'w-[185px] 2xl:w-[235px]' : 'w-[125px] 2xl:w-[155px]'} shrink-0 flex items-center pr-1 select-none transition-all duration-300`}>
       <button 
         type="button"
         onClick={togglePause}
-        className="relative z-10 flex items-center gap-2 py-0.5 px-0.5 rounded transition-transform text-left cursor-pointer hover:scale-[1.02] active:scale-98 w-full"
+        className="relative z-10 flex items-center gap-1.5 py-0.5 px-0.5 rounded transition-transform text-left cursor-pointer hover:scale-[1.02] active:scale-98 w-full"
         title={
           timeMode === 'pause'
             ? "Dòng thời gian đang Tạm Ngưng · Nhấp vào để tiếp tục chạy"
             : "Nhấp vào ô thời gian để Tạm Ngưng"
         }
       >
-        {/* Đồng hồ cát (2D phẳng lật 180 độ theo chu kỳ ngày, giữ trọn vẹn hình ảnh) */}
-        <div className="relative w-6 h-6 md:w-7 md:h-7 shrink-0 flex items-center justify-center">
+        {/* Đồng hồ cát */}
+        <div className="relative w-5 h-5 xl:w-6 xl:h-6 shrink-0 flex items-center justify-center">
           <img
             src="/icons/hourglass.png"
             alt="Đồng hồ cát"
@@ -47,13 +47,13 @@ export const TimeSpeedControls: React.FC = React.memo(() => {
           />
         </div>
 
-        {/* Khung chữ ngày tháng & Canh Giờ: hiển thị thoáng đãng, không chồng đè, không khuất chữ */}
-        <div className="font-serif font-black text-xs md:text-sm tracking-wide text-[#fef2d6] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] flex items-center gap-2 whitespace-nowrap">
+        {/* Khung chữ ngày tháng & Canh Giờ */}
+        <div className="font-serif font-black text-xs xl:text-sm tracking-tight text-[#fef2d6] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] flex items-center gap-1.5 whitespace-nowrap">
           <span>
-            Ngày {day}/{month}/{year}
+            {day}/{month}/{year}
           </span>
           {isHourActive && (
-            <span className={`text-xs md:text-sm font-black ${isNight ? 'text-cyan-200' : 'text-amber-200'}`}>
+            <span className={`text-[11px] xl:text-xs font-black ${isNight ? 'text-cyan-200' : 'text-amber-200'}`}>
               · {currentCanh.name}
             </span>
           )}

@@ -11,9 +11,16 @@ import { LeftCommandDock } from './components/layout/LeftCommandDock';
 import { FarmsOverviewModal } from './components/layout/panel/FarmsOverviewModal';
 import { ForgesOverviewModal } from './components/layout/panel/ForgesOverviewModal';
 import { MilitaryBookPanel } from './components/layout/panel/MilitaryBookPanel';
+import { ArmyOverviewPanel } from './components/layout/panel/ArmyOverviewPanel';
+import { MarketModal } from './components/layout/panel/MarketModal';
+import { ScoutOverviewModal } from './components/layout/panel/ScoutOverviewModal';
+import { ArmyRosterModal } from './components/army/ArmyRosterModal';
+import { MainMenuOverlay } from './components/common/MainMenuOverlay';
+import { QuestTrackerHUD } from './components/common/QuestTrackerHUD';
 import { Region3DOverlay } from './components/region/Region3DOverlay';
 import { Ambush3DModal } from './components/region/Ambush3DModal';
 import { Defense3DModal } from './components/region/Defense3DModal';
+import { Siege3DModal } from './components/region/Siege3DModal';
 import { useGameStore } from './store/gameStore';
 import { useUIStore } from './store/uiStore';
 
@@ -33,6 +40,9 @@ function App() {
   const stepArmies = useGameStore(state => state.stepArmies);
   const stepScoutMissions = useGameStore(state => state.stepScoutMissions);
   const formations = useGameStore(state => state.formations);
+  const activeSiegeBattle = useGameStore(state => state.activeSiegeBattle);
+  const resolveSiege3D = useGameStore(state => state.resolveSiege3D);
+  const closeSiege3D = useGameStore(state => state.closeSiege3D);
   const activeAmbushBattle = useGameStore(state => state.activeAmbushBattle);
   const resolveAmbush3D = useGameStore(state => state.resolveAmbush3D);
   const activeDefenseBattle = useGameStore(state => state.activeDefenseBattle);
@@ -42,19 +52,29 @@ function App() {
   const retreatAmbushToDefense = useGameStore(state => state.retreatAmbushToDefense);
   const evacuationDaysRemaining = useGameStore(state => state.evacuationDaysRemaining);
   const performEvacuationAction = useGameStore(state => state.performEvacuationAction);
+  const togglePause = useGameStore(state => state.togglePause);
+  const cities = useGameStore(state => state.cities);
 
   // Trạng thái các giao diện "không trên dòng thời gian"
   const activeModal = useUIStore(state => state.activeModal);
+  const setActiveModal = useUIStore(state => state.setActiveModal);
   const placementMode = useUIStore(state => state.placementMode);
   const baseRelocateMode = useUIStore(state => state.baseRelocateMode);
   const selectedStructureModal = useUIStore(state => state.selectedStructureModal);
   const activeForgeModalStructureId = useUIStore(state => state.activeForgeModalStructureId);
   const isMilitaryBookOpen = useUIStore(state => state.isMilitaryBookOpen);
+  const setMilitaryBookOpen = useUIStore(state => state.setMilitaryBookOpen);
+  const toggleMilitaryBook = useUIStore(state => state.toggleMilitaryBook);
   const activeRegion3D = useUIStore(state => state.activeRegion3D);
+  const setActiveRegion3D = useUIStore(state => state.setActiveRegion3D);
+  const set3DBuildPaletteOpen = useUIStore(state => state.set3DBuildPaletteOpen);
+  const selectCity = useUIStore(state => state.selectCity);
+  const showMainMenu = useUIStore(state => state.showMainMenu);
 
   // Tự động ngưng thời gian khi mở các chế độ toàn màn hình không xem bản đồ
-  // (xây dựng ô lưới, di dời căn cứ, xem danh tướng toàn màn hình, sa bàn 32x32)
+  // (menu chính, xây dựng ô lưới, di dời căn cứ, xem danh tướng toàn màn hình, sa bàn)
   const isOutOfTime = Boolean(
+    showMainMenu ||
     placementMode ||
     baseRelocateMode ||
     activeModal === 'generals' ||
@@ -133,6 +153,66 @@ function App() {
     return () => clearInterval(armyInterval);
   }, [isPaused, timeMode, isWarMode, canhHour, stepArmies, stepScoutMissions]);
 
+  // Phím tắt điều khiển nhanh: Space (Ngưng/Chạy), Esc (Đóng bảng), B (Căn cứ 3D), M (Quân Thư)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (showMainMenu) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        if (pendingMingRaid || activeSiegeBattle || activeAmbushBattle || activeDefenseBattle) return;
+        e.preventDefault();
+        togglePause();
+      } else if (e.key === 'Escape') {
+        if (activeModal) {
+          setActiveModal(null);
+        } else if (isMilitaryBookOpen) {
+          setMilitaryBookOpen(false);
+        } else if (useUIStore.getState().is3DBuildPaletteOpen) {
+          set3DBuildPaletteOpen(false);
+        } else if (useUIStore.getState().selectedCityId) {
+          selectCity(null);
+        }
+      } else if (e.key === 'b' || e.key === 'B') {
+        if (pendingMingRaid || activeSiegeBattle || activeAmbushBattle || activeDefenseBattle) return;
+        if (activeRegion3D) {
+          setActiveRegion3D(null);
+        } else {
+          const base =
+            cities.find(c => c.id === 'lam_son' && c.faction === 'lam_son') ||
+            cities.find(c => c.faction === 'lam_son' && (c.hasBase || c.type === 'camp')) ||
+            cities[0];
+          if (base) setActiveRegion3D({ cityId: base.id, mode: 'base_build' });
+        }
+      } else if (e.key === 'm' || e.key === 'M') {
+        toggleMilitaryBook();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    showMainMenu,
+    pendingMingRaid,
+    activeSiegeBattle,
+    activeAmbushBattle,
+    activeDefenseBattle,
+    activeModal,
+    isMilitaryBookOpen,
+    activeRegion3D,
+    cities,
+    togglePause,
+    setActiveModal,
+    setMilitaryBookOpen,
+    set3DBuildPaletteOpen,
+    selectCity,
+    setActiveRegion3D,
+    toggleMilitaryBook,
+  ]);
+
   return (
     <div className="w-screen h-screen overflow-hidden relative bg-stone-950 select-none">
       <WorldMap />
@@ -140,9 +220,14 @@ function App() {
       <TimelineWheelScrubber />
       <LeftPanel />
       {activeRegion3D && <LeftCommandDock />}
+      <QuestTrackerHUD />
       <Suspense fallback={null}>
         <GeneralsModal />
       </Suspense>
+      <ArmyOverviewPanel />
+      <ArmyRosterModal />
+      <MarketModal />
+      <ScoutOverviewModal />
       <FarmsOverviewModal />
       <ForgesOverviewModal />
       {isMilitaryBookOpen && <MilitaryBookPanel />}
@@ -150,6 +235,7 @@ function App() {
       <ParchmentConfirmModal />
       <RefugeeIntakeModal />
       <EndgameModal />
+      <MainMenuOverlay />
       <Region3DOverlay />
       {evacuationDaysRemaining > 0 && (
         <div className="pointer-events-auto fixed bottom-16 left-1/2 -translate-x-1/2 z-[2600] font-serif text-[#261304] filter drop-shadow-[0_14px_28px_rgba(0,0,0,0.75)]">
@@ -272,6 +358,13 @@ function App() {
             </div>
           </div>
         </div>
+      )}
+      {activeSiegeBattle && (
+        <Siege3DModal
+          initialState={activeSiegeBattle}
+          onComplete={resolveSiege3D}
+          onClose={closeSiege3D}
+        />
       )}
       {activeAmbushBattle && (
         <Ambush3DModal

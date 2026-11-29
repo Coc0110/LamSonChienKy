@@ -1,13 +1,17 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Volume2, VolumeX, Eye } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
+import { sounds } from '../../utils/soundEffects';
 import { TimeSpeedControls } from './topbar/TimeSpeedControls';
 import { TroopsDropdown } from './topbar/TroopsDropdown';
 import { SuppliesDropdown } from './topbar/SuppliesDropdown';
+import { GameSaveMenu } from './topbar/GameSaveMenu';
 
 export const TopBar: React.FC = React.memo(() => {
   const food = useGameStore(state => state.resources.food);
   const gold = useGameStore(state => state.resources.gold);
+  const suspicion = useGameStore(state => state.suspicion);
   const timeMode = useGameStore(state => state.timeMode);
   const setTimeMode = useGameStore(state => state.setTimeMode);
   const previousActiveTimeMode = useGameStore(state => state.previousActiveTimeMode);
@@ -19,6 +23,14 @@ export const TopBar: React.FC = React.memo(() => {
   const toggleMilitaryBook = useUIStore(state => state.toggleMilitaryBook);
   const militaryNotices = useGameStore(state => state.militaryNotices || []);
   const unreadNoticesCount = militaryNotices.filter(n => !n.read).length;
+  const [soundOn, setSoundOn] = useState<boolean>(sounds.enabled);
+
+  const handleToggleSound = () => {
+    const next = !soundOn;
+    sounds.setEnabled(next);
+    setSoundOn(next);
+    if (next) sounds.playClick();
+  };
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -48,16 +60,16 @@ export const TopBar: React.FC = React.memo(() => {
         />
 
         {/* Toàn bộ chữ và số nằm ở vùng giấy sáng sạch phía trên */}
-        <div className="relative z-10 w-full px-3 md:px-5 flex items-center justify-between pb-2 md:pb-2.5 text-xs md:text-sm font-serif font-bold text-[#2a1708]">
+        <div className="relative z-10 w-full px-2 2xl:px-4 flex items-center justify-between gap-1.5 pb-2 md:pb-2.5 text-[11px] 2xl:text-xs font-serif font-bold text-[#2a1708]">
           
-          {/* CỤM THỜI GIAN & ĐỔI CHẾ ĐỘ: VỆT MỰC PHỦ LÊN TOÀN BỘ Ô NÀY (TỪ NÚT ĐỔI CHẾ ĐỘ ĐẾN HẾT Ô NGÀY THÁNG) */}
-          <div className={`relative flex items-center shrink-0 ml-1 md:ml-3 ${
+          {/* CỤM THỜI GIAN & ĐỔI CHẾ ĐỘ */}
+          <div className={`relative flex items-center shrink-0 ml-0.5 ${
             (timeMode === 'hour' || (timeMode === 'pause' && previousActiveTimeMode === 'hour'))
-              ? 'w-[405px] md:w-[420px]'
-              : 'w-[295px] md:w-[305px]'
-          } h-[44px] px-2 select-none transition-all duration-300`}>
-            {/* VỆT MỰC BỀ DÀY LỚN GẤP ĐÔI, PHỦ KÉO DÀI SANG TRÁI HÀO PHÓNG */}
-            <div className="absolute -left-14 -right-6 -inset-y-2 pointer-events-none z-0 overflow-hidden">
+              ? 'w-[288px] 2xl:w-[348px]'
+              : 'w-[222px] 2xl:w-[264px]'
+          } h-[40px] px-1 select-none transition-all duration-300`}>
+            {/* VỆT MỰC */}
+            <div className="absolute -left-12 -right-4 -inset-y-2 pointer-events-none z-0 overflow-hidden">
               <img
                 src={
                   timeMode === 'pause'
@@ -71,21 +83,21 @@ export const TopBar: React.FC = React.memo(() => {
               />
             </div>
 
-            {/* CỤM NÚT ĐỔI CHẾ ĐỘ: NỀN VỆT MỰC ĐEN THỦY MẶC THAY CHO Ô NỀN MÀU */}
-            <div className="relative z-10 w-[104px] shrink-0 flex items-center justify-start gap-1 p-0">
+            {/* CỤM NÚT ĐỔI CHẾ ĐỘ */}
+            <div className="relative z-10 w-[88px] shrink-0 flex items-center justify-start gap-1 p-0">
               {timeMode === 'pause' ? (
                 <button
                   type="button"
                   onClick={() => togglePause()}
-                  className="relative w-[100px] h-[28px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
-                  title="Dòng thời gian đang Tạm Ngưng · Nhấp để tiếp tục chạy"
+                  className="relative w-[84px] h-[26px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
+                  title="Dòng thời gian đang Tạm Ngưng · Nhấp để tiếp tục chạy (Phím Space)"
                 >
                   <img
                     src="/ink_stroke_1.png"
                     alt="Vết mực đen"
                     className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
                   />
-                  <span className="relative z-10 font-serif font-black text-xs md:text-sm text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                  <span className="relative z-10 font-serif font-black text-xs text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
                     Ngưng
                   </span>
                 </button>
@@ -94,7 +106,7 @@ export const TopBar: React.FC = React.memo(() => {
                   <button
                     type="button"
                     onClick={() => setTimeMode('day')}
-                    className="relative w-[48px] h-[28px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
+                    className="relative w-[42px] h-[26px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
                     title="Chế độ Ngày (1 ngày / giây)"
                   >
                     {timeMode === 'day' && (
@@ -104,7 +116,7 @@ export const TopBar: React.FC = React.memo(() => {
                         className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
                       />
                     )}
-                    <span className={`relative z-10 font-serif font-black text-xs md:text-sm ${
+                    <span className={`relative z-10 font-serif font-black text-xs ${
                       timeMode === 'day'
                         ? 'text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]'
                         : 'text-[#fef2d6]/75 hover:text-white'
@@ -115,8 +127,8 @@ export const TopBar: React.FC = React.memo(() => {
                   <button
                     type="button"
                     onClick={() => setTimeMode('hour')}
-                    className="relative w-[48px] h-[28px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
-                    title="Chế độ Giờ (1 canh giờ / giây)"
+                    className="relative w-[42px] h-[26px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
+                    title="Chế độ Giờ (1 canh giờ / 5 giây)"
                   >
                     {timeMode === 'hour' && (
                       <img
@@ -125,7 +137,7 @@ export const TopBar: React.FC = React.memo(() => {
                         className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
                       />
                     )}
-                    <span className={`relative z-10 font-serif font-black text-xs md:text-sm ${
+                    <span className={`relative z-10 font-serif font-black text-xs ${
                       timeMode === 'hour'
                         ? 'text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]'
                         : 'text-[#fef2d6]/75 hover:text-white'
@@ -137,63 +149,76 @@ export const TopBar: React.FC = React.memo(() => {
               )}
             </div>
 
-            {/* Phân cách mờ thanh mảnh cố định trên nền vệt mực */}
-            <div className="w-px h-5 bg-white/25 shrink-0 self-center mx-1.5 z-10" />
+            {/* Phân cách mờ thanh mảnh */}
+            <div className="w-px h-5 bg-white/25 shrink-0 self-center mx-1 z-10" />
 
             {/* KHỐI THỜI GIAN */}
             <TimeSpeedControls />
           </div>
 
           {/* DÃY CHỈ SỐ QUÂN LƯƠNG & TÀI NGUYÊN QUỐC GIA PHÍA BÊN PHẢI */}
-          <div className="flex items-center gap-2 md:gap-3.5 mr-2 md:mr-4 overflow-x-auto no-scrollbar whitespace-nowrap py-0.5">
+          <div className="flex items-center gap-1 2xl:gap-2.5 mr-0.5 py-0.5 whitespace-nowrap">
             {/* QUÂN LỰC DROPDOWN */}
             <TroopsDropdown />
 
-            {/* Phân cách */}
-            <div className="w-px h-6 bg-[#8c6b44]/40 shrink-0 self-center" />
+            <div className="w-px h-5 bg-[#8c6b44]/35 shrink-0 self-center" />
 
             {/* QUÂN LƯƠNG */}
-            <div className="flex items-center gap-1.5 shrink-0 self-center" title="Quân lương dự trữ">
+            <div className="flex items-center gap-1 shrink-0 self-center" title="Quân lương dự trữ">
               <img 
                 src="/icons/food.png" 
                 alt="Lương" 
-                className="w-8 h-8 object-contain filter drop-shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
+                className="w-5 h-5 2xl:w-7 2xl:h-7 object-contain filter drop-shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
               />
               <span className={food <= 0 ? "text-[#8a180b] font-black" : ""}>
                 Lương: {Math.floor(food).toLocaleString()}
               </span>
             </div>
 
-            {/* Phân cách */}
-            <div className="w-px h-6 bg-[#8c6b44]/40 shrink-0 self-center" />
+            <div className="w-px h-5 bg-[#8c6b44]/35 shrink-0 self-center" />
 
             {/* KHÍ GIỚI DROPDOWN */}
             <SuppliesDropdown />
 
-            {/* Phân cách */}
-            <div className="w-px h-6 bg-[#8c6b44]/40 shrink-0 self-center" />
+            <div className="w-px h-5 bg-[#8c6b44]/35 shrink-0 self-center" />
 
             {/* VÀNG (NGÂN KHỐ) */}
-            <div className="flex items-center gap-1.5 shrink-0 self-center" title="Ngân quỹ vàng">
+            <div className="flex items-center gap-1 shrink-0 self-center" title="Ngân quỹ vàng">
               <img 
                 src="/icons/gold.png" 
                 alt="Ngân khố" 
-                className="w-7 h-7 object-contain translate-y-[3px] filter drop-shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
+                className="w-5 h-5 2xl:w-6 2xl:h-6 object-contain translate-y-[1px] filter drop-shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
               />
-              <span className="leading-none">Ngân khố: {Math.floor(gold).toLocaleString()}</span>
+              <span className="leading-none">Vàng: {Math.floor(gold).toLocaleString()}</span>
             </div>
 
-            {/* Phân cách */}
-            <div className="w-px h-6 bg-[#8c6b44]/40 shrink-0 self-center" />
+            <div className="w-px h-5 bg-[#8c6b44]/35 shrink-0 self-center" />
 
-            {/* QUÂN THƯ (TOGGLE PANE Ở PHÍA TRÊN CÙNG BÊN PHẢI) */}
+            {/* CHỈ SỐ NGHI NGỜ */}
+            <div
+              className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] font-serif font-bold shrink-0 self-center ${
+                suspicion >= 85
+                  ? 'bg-[#8c2d19]/20 border-[#8c2d19] text-[#8a180b] animate-pulse'
+                  : suspicion >= 60
+                  ? 'bg-amber-600/15 border-amber-700/60 text-amber-900'
+                  : 'bg-black/[0.04] border-[#8c6b44]/35 text-[#3a220f]'
+              }`}
+              title="Độ nghi ngờ của quân Minh (đạt 100% giặc sẽ xuất binh đánh căn cứ)"
+            >
+              <Eye size={12} />
+              <span>{Math.round(suspicion)}%</span>
+            </div>
+
+            <div className="w-px h-5 bg-[#8c6b44]/35 shrink-0 self-center" />
+
+            {/* QUÂN THƯ */}
             <button
               type="button"
               onClick={() => toggleMilitaryBook()}
-              className={`relative flex items-center gap-1.5 px-3 py-1 rounded transition-all cursor-pointer ${
+              className={`relative flex items-center gap-1 px-1.5 py-1 rounded transition-all cursor-pointer shrink-0 ${
                 isMilitaryBookOpen ? 'scale-105' : 'hover:bg-black/[0.06] active:scale-95'
               }`}
-              title="Quân Thư & Tin Báo Quân Cơ (Nhấp để bật/tắt)"
+              title="Quân Thư & Tin Báo Quân Cơ (Nhấp để bật/tắt · Phím M)"
             >
               {isMilitaryBookOpen && (
                 <img
@@ -202,7 +227,7 @@ export const TopBar: React.FC = React.memo(() => {
                   className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
                 />
               )}
-              <div className="relative z-10 w-6 h-6 flex items-center justify-center">
+              <div className="relative z-10 w-5 h-5 flex items-center justify-center">
                 <img
                   src="/icons/scroll.png"
                   alt="Quân Thư"
@@ -214,13 +239,26 @@ export const TopBar: React.FC = React.memo(() => {
                   </span>
                 )}
               </div>
-              <span className={`relative z-10 font-serif font-black text-xs md:text-sm leading-none ${
+              <span className={`relative z-10 font-serif font-black text-[11px] 2xl:text-xs leading-none ${
                 isMilitaryBookOpen
                   ? 'text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]'
                   : 'text-[#2a1708]'
               }`}>
                 Quân Thư
               </span>
+            </button>
+
+            {/* LƯU TRỮ & MENU */}
+            <GameSaveMenu />
+
+            {/* BẬT/TẮT ÂM THANH */}
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              className="p-1 rounded hover:bg-black/[0.08] text-[#5c3e23] hover:text-[#261304] transition cursor-pointer shrink-0"
+              title={soundOn ? 'Tắt âm thanh hiệu ứng' : 'Bật âm thanh hiệu ứng'}
+            >
+              {soundOn ? <Volume2 size={15} /> : <VolumeX size={15} className="opacity-60" />}
             </button>
           </div>
 

@@ -24,7 +24,7 @@ export const ParchmentToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed top-[84px] right-4 z-[2900] flex flex-col gap-2 pointer-events-none max-w-sm w-full select-none">
+    <div className="fixed top-[84px] left-1/2 -translate-x-1/2 z-[2850] flex flex-col gap-2 pointer-events-none max-w-sm w-full px-3 select-none">
       {toasts.map((toast) => (
         <div
           key={toast.id}

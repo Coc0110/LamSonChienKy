@@ -43,7 +43,7 @@ export const Siege3DModal: React.FC<Siege3DModalProps> = ({
   const isEnded = battle.status === 'victory' || battle.status === 'defeat';
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#dbe6d5] font-serif">
+    <div className="fixed inset-0 z-[2650] bg-[#dbe6d5] font-serif">
       <Region3DCanvas
         layout={battle.layout}
         isEnemy
@@ -130,7 +130,7 @@ export const Siege3DModal: React.FC<Siege3DModalProps> = ({
           </div>
         </div>
       ) : (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 select-none">
+        <div className="fixed inset-0 z-[2660] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 select-none">
           <div className="relative w-full max-w-md text-center text-[#261304] filter drop-shadow-[0_20px_40px_rgba(0,0,0,0.85)]">
             <img
               src="/parchment_torn_panel.png"

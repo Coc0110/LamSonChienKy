@@ -18,6 +18,8 @@ import { createDefenseBattle } from '../../utils/defenseCombatEngine';
 import { useUIStore } from '../uiStore';
 import { notify } from '../dialogStore';
 import { INITIAL_CITIES } from '../../data/mapData';
+import { PRE_UPRISING_QUESTS } from '../../data/quests';
+import { sounds } from '../../utils/soundEffects';
 
 export interface BaseAutomationConfig {
   dayNightLock: 'auto' | 'day' | 'night';
@@ -69,6 +71,14 @@ export interface PendingMingRaid {
   enemyTroops: number;
 }
 
+export interface CampaignStats {
+  raidsRepelled: number;
+  siegesAttempted: number;
+  citiesCaptured: number;
+  buildingsConstructed: number;
+  questsClaimed: number;
+}
+
 export interface UprisingResult {
   rank: 'S' | 'A' | 'B' | 'C';
   title: string;
@@ -78,6 +88,8 @@ export interface UprisingResult {
   food: number;
   weapons: number;
   scoutedCount: number;
+  citiesCaptured: number;
+  raidsRepelled: number;
   dateStr: string;
 }
 
@@ -158,6 +170,9 @@ export interface RegionSlice {
   lowMoraleDays: number;
   defeatReason: string | null;
   uprisingResult: UprisingResult | null;
+  claimedQuestIds: string[];
+  campaignStats: CampaignStats;
+  claimQuestReward: (questId: string) => { success: boolean; message: string };
   chooseMingRaidResponse: (choice: 'ambush' | 'defense' | 'evacuate') => void;
   retreatAmbushToDefense: () => void;
   performEvacuationAction: (action: 'forage' | 'skirmish' | 'rest') => { success: boolean; message: string };
@@ -257,6 +272,14 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
   lowMoraleDays: 0,
   defeatReason: null,
   uprisingResult: null,
+  claimedQuestIds: [],
+  campaignStats: {
+    raidsRepelled: 0,
+    siegesAttempted: 0,
+    citiesCaptured: 0,
+    buildingsConstructed: 0,
+    questsClaimed: 0,
+  },
   defenseFormationIds: {},
   foragedInventory: [],
   watchtowerLastForageDay: {},
@@ -365,7 +388,12 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
           buildings: [...layout.buildings, newBuilding],
         },
       },
+      campaignStats: {
+        ...s.campaignStats,
+        buildingsConstructed: (s.campaignStats?.buildingsConstructed ?? 0) + 1,
+      },
     }));
+    sounds.playClick();
 
     return {
       success: true,
@@ -732,15 +760,23 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const layout = state.getOrCreateRegionLayout(targetCityId);
     const battle = createSiegeBattle(targetCityId, city.name, formation, layout, city.troops);
     state.enterAutoPause();
+    sounds.playDrum();
     set({ activeSiegeBattle: battle });
   },
 
   resolveSiege3D: (finalState) => {
     const state = get();
     const isVictory = finalState.status === 'victory';
+    const capturedCity = isVictory && finalState.mainHallDestroyed;
+    const aliveSiegeSoldiers = finalState.units
+      .filter((u) => u.faction === 'lam_son' && u.hp > 0)
+      .reduce((sum, u) => sum + u.soldiers, 0);
+    const undeployedPool = Object.values(finalState.deployPool).reduce((sum, n) => sum + (n || 0), 0);
+    const survivingTotal = aliveSiegeSoldiers + undeployedPool;
+
     const nextCities = state.cities.map((c) => {
       if (c.id !== finalState.targetCityId) return c;
-      if (isVictory && finalState.mainHallDestroyed) {
+      if (capturedCity) {
         return {
           ...c,
           faction: 'lam_son' as const,
@@ -757,6 +793,15 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     set((s) => ({
       activeSiegeBattle: null,
       cities: nextCities,
+      formations: s.formations.map((f) => {
+        if (f.id !== finalState.formationId) return f;
+        return {
+          ...f,
+          totalTroops: survivingTotal,
+          status: isVictory ? ('stationed' as const) : ('retreating' as const),
+          engagedTargetCityId: null,
+        };
+      }),
       regionLayouts: {
         ...s.regionLayouts,
         [finalState.targetCityId]: finalState.layout,
@@ -767,11 +812,18 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         weapons: s.resources.weapons + finalState.lootWeapons,
         gold: s.resources.gold + finalState.lootGold,
       },
+      campaignStats: {
+        ...s.campaignStats,
+        siegesAttempted: (s.campaignStats?.siegesAttempted ?? 0) + 1,
+        citiesCaptured: (s.campaignStats?.citiesCaptured ?? 0) + (capturedCity ? 1 : 0),
+      },
     }));
 
-    if (isVictory && finalState.mainHallDestroyed) {
+    if (capturedCity) {
+      sounds.playGong();
       notify.success(`Chiếm lĩnh thành công ${finalState.targetCityName}! Thu được ${finalState.lootFood} lương, ${finalState.lootGold} vàng.`);
     } else if (isVictory) {
+      sounds.playGong();
       notify.success(`Đánh phá ${finalState.targetCityName} (${finalState.destructionPercent}%)! Cướp được ${finalState.lootFood} lương, ${finalState.lootGold} vàng.`);
     } else {
       notify.warning(`Đợt công thành ${finalState.targetCityName} thất bại.`);
@@ -813,8 +865,13 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     if (finalState.status === 'defeat') {
       notify.error(`Đạo quân bị đánh tan trong ổ phục kích tại ${finalState.districtName}!`);
     } else {
+      sounds.playGong();
       set((s) => ({
         suspicionRateMultiplier: Number((s.suspicionRateMultiplier + 0.35).toFixed(2)),
+        campaignStats: {
+          ...s.campaignStats,
+          raidsRepelled: (s.campaignStats?.raidsRepelled ?? 0) + 1,
+        },
       }));
       notify.success(`Đã đánh lui quân Minh tại ${finalState.districtName}! (Tốc độ nghi ngờ về sau tăng nhanh hơn)`);
     }
@@ -958,13 +1015,17 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     }
 
     const scoutedCount = Object.keys(state.scoutedRegionIds ?? {}).length;
+    const citiesCaptured = state.campaignStats?.citiesCaptured ?? 0;
+    const raidsRepelled = state.campaignStats?.raidsRepelled ?? 0;
     const score =
       troops * 2 +
       eliteTroops * 5 +
       Math.round(food / 10) +
       weapons * 2 +
       scoutedCount * 40 +
-      morale * 3;
+      morale * 3 +
+      citiesCaptured * 300 +
+      raidsRepelled * 120;
 
     let rank: UprisingResult['rank'] = 'C';
     let title = 'Khởi Nghĩa Gian Nan';
@@ -988,9 +1049,12 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       food: Math.round(food),
       weapons: Math.round(weapons),
       scoutedCount,
+      citiesCaptured,
+      raidsRepelled,
       dateStr: `${state.day}/${state.month}/${state.year}`,
     };
 
+    sounds.playGong();
     set({
       uprisingResult: result,
       gameStatus: 'victory',
@@ -1085,6 +1149,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       return;
     }
 
+    sounds.playGong();
     set((s) => ({
       activeDefenseBattle: null,
       suspicionRateMultiplier: Number((s.suspicionRateMultiplier + 0.35).toFixed(2)),
@@ -1092,9 +1157,49 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         ...s.regionLayouts,
         [finalState.cityId]: finalState.layout,
       },
+      campaignStats: {
+        ...s.campaignStats,
+        raidsRepelled: (s.campaignStats?.raidsRepelled ?? 0) + 1,
+      },
     }));
     notify.success(`Đã đẩy lùi quân Minh, giữ vững căn cứ ${finalState.cityName}! (Lưu ý: Độ nghi ngờ về sau sẽ tăng nhanh hơn)`);
     state.exitAutoPause();
+  },
+
+  claimQuestReward: (questId) => {
+    const state = get();
+    if (state.claimedQuestIds?.includes(questId)) {
+      return { success: false, message: 'Nhiệm vụ này đã nhận thưởng rồi!' };
+    }
+    const quest = PRE_UPRISING_QUESTS.find((q) => q.id === questId);
+    if (!quest) {
+      return { success: false, message: 'Không tìm thấy nhiệm vụ!' };
+    }
+    const activeRegion3D = useUIStore.getState().activeRegion3D;
+    if (!quest.checkCompleted(state, activeRegion3D)) {
+      return { success: false, message: 'Chưa hoàn thành điều kiện nhiệm vụ!' };
+    }
+
+    const r = quest.reward;
+    sounds.playGong();
+    set((s) => ({
+      claimedQuestIds: [...(s.claimedQuestIds ?? []), questId],
+      campaignStats: {
+        ...s.campaignStats,
+        questsClaimed: (s.campaignStats?.questsClaimed ?? 0) + 1,
+      },
+      resources: {
+        ...s.resources,
+        gold: s.resources.gold + (r.gold ?? 0),
+        food: s.resources.food + (r.food ?? 0),
+        wood: (s.resources.wood ?? 0) + (r.wood ?? 0),
+        ironOre: (s.resources.ironOre ?? 0) + (r.ironOre ?? 0),
+        morale: Math.min(100, Math.max(0, s.resources.morale + (r.morale ?? 0))),
+      },
+      suspicion: Math.min(100, Math.max(0, s.suspicion + (r.suspicionDelta ?? 0))),
+    }));
+    notify.success(`Hoàn thành "${quest.title}"! Nhận: ${quest.rewardText}`);
+    return { success: true, message: `Đã nhận thưởng: ${quest.rewardText}` };
   },
 
   completeTerrainClearing: (cityId, key, kind) => {

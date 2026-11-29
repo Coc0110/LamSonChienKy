@@ -1830,7 +1830,6 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
             }
             if (nearMing) {
               finalStatus = 'stationed';
-              engagedTargetCityId = nearMing.id;
               const siegeTargetId = nearMing.id;
               const siegeFormId = form.id;
               queueMicrotask(() => get().startSiege3D(siegeTargetId, siegeFormId));

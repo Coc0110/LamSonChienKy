@@ -87,7 +87,7 @@ export const ArmyRosterModal: React.FC = React.memo(() => {
 
   if (!formation) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 select-none">
+      <div className="fixed inset-0 z-[2550] flex items-center justify-center bg-black/60 select-none">
         <div className="relative p-6 font-serif text-[#261304] bg-[#e8d4a8] rounded border border-[#8c6b44]">
           Chưa có đạo quân nào. Hãy lập đạo quân mới trong Bảng Binh Lực.
           <button className="ml-4 underline cursor-pointer" onClick={() => setActiveModal('army')}>Quay lại</button>
@@ -173,7 +173,7 @@ export const ArmyRosterModal: React.FC = React.memo(() => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 pt-20 bg-black/60 select-none">
+    <div className="fixed inset-0 z-[2550] flex items-center justify-center p-3 md:p-6 pt-20 bg-black/60 select-none">
       <div className="relative w-full max-w-6xl max-h-full flex flex-col">
         <img
           src="/parchment_torn_horizontal.png"

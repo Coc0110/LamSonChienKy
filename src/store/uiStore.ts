@@ -42,6 +42,7 @@ interface UIState {
   is3DBuildPaletteOpen: boolean;
   isTimelineWheelOpen: boolean;
   isBattleTesterOpen: boolean;
+  showMainMenu: boolean;
   activeDropdown: 'troops' | 'weapons' | null;
 
   // Trạng thái Tấm Lưới Địa Hình & Sơn Địa Hình
@@ -73,6 +74,7 @@ interface UIState {
   setMilitaryBookOpen: (open: boolean) => void;
   setBattleTesterOpen: (open: boolean) => void;
   toggleBattleTester: () => void;
+  setShowMainMenu: (show: boolean) => void;
   toggleTimelineWheel: () => void;
   setTimelineWheelOpen: (open: boolean) => void;
   toggleBuildPaper: () => void;
@@ -105,6 +107,7 @@ export const useUIStore = create<UIState>((set) => ({
   is3DBuildPaletteOpen: false,
   isTimelineWheelOpen: false,
   isBattleTesterOpen: false,
+  showMainMenu: true,
   activeDropdown: null,
 
   showGrid: false,            // Mặc định ẩn lưới, chỉ hiện khi xây dựng, sửa map hoặc hành quân
@@ -187,6 +190,7 @@ export const useUIStore = create<UIState>((set) => ({
   })),
   toggleBattleTester: () => set((state) => ({ isBattleTesterOpen: !state.isBattleTesterOpen })),
   setBattleTesterOpen: (open) => set({ isBattleTesterOpen: open }),
+  setShowMainMenu: (show) => set({ showMainMenu: show }),
   toggleTimelineWheel: () => set((state) => ({ isTimelineWheelOpen: !state.isTimelineWheelOpen })),
   setTimelineWheelOpen: (open) => set({ isTimelineWheelOpen: open }),
   toggleBuildPaper: () => set((state) => {

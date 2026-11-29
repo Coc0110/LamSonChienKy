@@ -1,6 +1,7 @@
 import React from 'react';
-import { Trophy, Skull, RotateCcw, Play, Save, History } from 'lucide-react';
+import { Trophy, Skull, RotateCcw, Play, Save, History, Home } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
+import { useUIStore } from '../../store/uiStore';
 
 export const EndgameModal: React.FC = () => {
   const gameStatus = useGameStore(state => state.gameStatus);
@@ -11,6 +12,7 @@ export const EndgameModal: React.FC = () => {
   const loadCheckpoint = useGameStore(state => state.loadCheckpoint);
   const uprisingResult = useGameStore(state => state.uprisingResult);
   const defeatReason = useGameStore(state => state.defeatReason);
+  const setShowMainMenu = useUIStore(state => state.setShowMainMenu);
 
   if (gameStatus === 'playing') return null;
 
@@ -50,10 +52,13 @@ export const EndgameModal: React.FC = () => {
           {isVictory && uprisingResult && (
             <div className="mb-4 w-full max-w-md rounded-lg border border-[#8c6b44]/40 bg-black/[0.04] px-4 py-2.5 text-xs text-[#261304]">
               <p className="font-black text-sm text-[#8c2d19] mb-1">
-                {uprisingResult.title} ({uprisingResult.dateStr})
+                {uprisingResult.title} ({uprisingResult.dateStr}) · Điểm: {uprisingResult.score.toLocaleString()}
               </p>
               <p className="font-semibold">
-                Quân số: {uprisingResult.troops} (Tinh nhuệ: {uprisingResult.eliteTroops}) · Lương: {uprisingResult.food.toLocaleString()} · Khí giới: {uprisingResult.weapons} · Huyện đã do thám: {uprisingResult.scoutedCount}
+                Quân số: {uprisingResult.troops} (Tinh nhuệ: {uprisingResult.eliteTroops}) · Lương: {uprisingResult.food.toLocaleString()} · Khí giới: {uprisingResult.weapons}
+              </p>
+              <p className="font-semibold text-[#6e380e] mt-0.5">
+                Huyện do thám: {uprisingResult.scoutedCount} · Đẩy lùi giặc: {uprisingResult.raidsRepelled ?? 0} trận · Hạ thành: {uprisingResult.citiesCaptured ?? 0} thành
               </p>
             </div>
           )}
@@ -139,6 +144,24 @@ export const EndgameModal: React.FC = () => {
               <RotateCcw className="w-4 h-4 relative z-10 text-[#fef08a]" />
               <span className="relative z-10 text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
                 Khởi nghĩa lại từ đầu
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setGameStatus('playing');
+                setShowMainMenu(true);
+              }}
+              className="relative group w-full sm:w-auto px-6 py-2.5 font-serif font-bold text-sm transition-transform hover:scale-105 active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <img
+                src="/ink_stroke_brown.png"
+                alt=""
+                className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)] group-hover:brightness-125"
+              />
+              <Home className="w-4 h-4 relative z-10 text-[#fef08a]" />
+              <span className="relative z-10 text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                Về Menu Chính
               </span>
             </button>
           </div>

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Save, FolderDown, RotateCcw, ChevronDown, Archive } from 'lucide-react';
+import { Save, FolderDown, RotateCcw, ChevronDown, Archive, Home } from 'lucide-react';
 import { useGameStore } from '../../../store/gameStore';
+import { useUIStore } from '../../../store/uiStore';
 import { notify } from '../../../store/dialogStore';
 
 export const GameSaveMenu: React.FC = () => {
@@ -11,6 +12,7 @@ export const GameSaveMenu: React.FC = () => {
   const loadGame = useGameStore(state => state.loadGame);
   const resetGame = useGameStore(state => state.resetGame);
   const lastSavedAt = useGameStore(state => state.lastSavedAt);
+  const setShowMainMenu = useUIStore(state => state.setShowMainMenu);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -42,13 +44,14 @@ export const GameSaveMenu: React.FC = () => {
     <div className="relative shrink-0" ref={menuRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className={`relative px-2 py-1 rounded transition-all flex items-center gap-1 text-xs font-serif font-black uppercase tracking-wider cursor-pointer ${
+        className={`relative px-1.5 py-1 rounded transition-all flex items-center gap-1 text-[11px] 2xl:text-xs font-serif font-black uppercase tracking-wide cursor-pointer ${
           isOpen ? 'bg-[#8c2d19] text-[#fceddc] shadow-sm' : 'hover:bg-black/[0.06] text-[#6b2512]'
         }`}
         title="Quân cơ lưu bút: Lưu hoặc Tải lại tiến trình game"
       >
         <Archive size={13} />
-        <span>LƯU TRỮ</span>
+        <span className="hidden 2xl:inline">LƯU TRỮ</span>
+        <span className="2xl:hidden">Lưu</span>
         <ChevronDown size={11} className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
       </button>
 
@@ -102,6 +105,22 @@ export const GameSaveMenu: React.FC = () => {
                 />
                 <FolderDown size={13} className="relative z-10 text-[#fef08a]" />
                 <span className="relative z-10 text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">Đọc Bản Lưu (Load Game)</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setIsOpen(false);
+                  setShowMainMenu(true);
+                }}
+                className="relative group w-full px-3 py-1.5 font-bold flex items-center gap-2 transition-transform hover:scale-[1.02] active:scale-95 text-left cursor-pointer"
+              >
+                <img
+                  src="/ink_stroke_brown.png"
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-fill pointer-events-none opacity-90 group-hover:brightness-110"
+                />
+                <Home size={13} className="relative z-10 text-[#fef08a]" />
+                <span className="relative z-10 text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">Về Menu Chính</span>
               </button>
 
               <button

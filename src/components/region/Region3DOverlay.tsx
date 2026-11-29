@@ -194,7 +194,7 @@ export const Region3DOverlay: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-[#dbe6d5]">
+    <div className="fixed inset-0 z-[2300] bg-[#dbe6d5]">
       <Region3DCanvas
         layout={layout}
         cityCoord={city ? { x: city.x, y: city.y } : undefined}

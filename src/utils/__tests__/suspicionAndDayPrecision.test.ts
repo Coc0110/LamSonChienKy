@@ -53,14 +53,14 @@ const afterDayStruct = useGameStore.getState().structures.find(st => st.id === '
 const strVal = String(afterDayStruct.buildDaysRemaining);
 assert(!strVal.includes('00000'), `Floating-point drift detected after Canh->Day tick: ${strVal}`);
 
-// 2. Suspicion 100% triggers world-map Ming expedition instead of old battle modal
-const tayDoBefore = useGameStore.getState().cities.find(c => c.id === 'tay_do')!.troops;
+// 2. Suspicion 100% triggers pendingMingRaid modal & pauses cleanly instead of old BattleResultModal
 useGameStore.setState(s => ({
   suspicion: 99.95,
   timeMode: 'day',
   isWarMode: false,
   isBattleModalOpen: false,
   currentBattle: null,
+  pendingMingRaid: null,
   isPaused: false,
   cities: s.cities.map(c =>
     c.id === 'lam_son' && c.population
@@ -72,48 +72,14 @@ useGameStore.setState(s => ({
 useGameStore.getState().tick();
 const afterSusp = useGameStore.getState();
 assert(afterSusp.isBattleModalOpen === false && afterSusp.currentBattle === null, 'Suspicion 100% must NOT open old BattleResultModal');
-assert(afterSusp.suspicion === 35, `Expected suspicion reset to 35 after dispatch, got ${afterSusp.suspicion}`);
-assert(afterSusp.timeMode === 'hour' && afterSusp.isWarMode === true, 'Expected switch to War Mode (hour)');
+assert(afterSusp.suspicion === 35, `Expected suspicion reset to 35 after raid trigger, got ${afterSusp.suspicion}`);
+assert(afterSusp.isPaused === true, 'Expected game paused when pendingMingRaid triggers');
+assert(Boolean(afterSusp.pendingMingRaid) && afterSusp.pendingMingRaid!.enemyTroops >= 80, 'Expected pendingMingRaid created with enemyTroops');
 
-const spawnedMingExp = afterSusp.formations.find(f => f.faction === 'ming' && f.armyRole === 'ming_expedition');
-const spawnedMingConvoy = afterSusp.formations.find(f => f.faction === 'ming' && f.armyRole === 'ming_convoy');
-assert(!!spawnedMingExp && spawnedMingExp.status === 'marching', 'Expected Ming expedition spawned & marching on world map');
-assert(!!spawnedMingConvoy && spawnedMingConvoy.status === 'marching', 'Expected Ming supply convoy spawned from Tây Đô');
-
-const tayDoAfterDispatch = afterSusp.cities.find(c => c.id === 'tay_do')!.troops;
-assert(
-  tayDoAfterDispatch === tayDoBefore - spawnedMingExp!.totalTroops - spawnedMingConvoy!.totalTroops,
-  'Expected Tây Đô garrison reduced by expedition + convoy troops'
-);
-
-// 3. Unopposed Ming expedition reaching Lam Sơn plunders & withdraws cleanly (no frozen army)
-const lamSonCity = afterSusp.cities.find(c => c.id === 'lam_son')!;
-useGameStore.setState(s => ({
-  formations: s.formations
-    .filter(f => (f.faction ?? 'lam_son') !== 'lam_son') // Temporarily remove all Lam Sơn armies so base is undefended
-    .map(f =>
-      f.id === spawnedMingExp!.id
-        ? {
-            ...f,
-            status: 'stationed' as const,
-            marchOrder: null,
-            mapPosition: { x: lamSonCity.x, y: lamSonCity.y, col: 445, row: 506 },
-          }
-        : f.id === spawnedMingConvoy!.id
-        ? { ...f, status: 'stationed' as const, marchOrder: null }
-        : f
-    ),
-}));
-
-useGameStore.getState().stepArmies(1 / 12);
-const afterUnopposed = useGameStore.getState();
-assert(
-  !afterUnopposed.formations.some(f => f.id === spawnedMingExp!.id),
-  'Unopposed Ming expedition should plunder and withdraw instead of idling at Lam Sơn'
-);
-assert(
-  afterUnopposed.cities.find(c => c.id === 'tay_do')!.troops === tayDoBefore,
-  'Returned unopposed expedition and convoy troops should rejoin Tây Đô garrison'
-);
+// 3. Choosing 'defense' opens 3D Defense battle cleanly
+useGameStore.getState().chooseMingRaidResponse('defense');
+const afterChoose = useGameStore.getState();
+assert(afterChoose.pendingMingRaid === null, 'pendingMingRaid should clear after response');
+assert(Boolean(afterChoose.activeDefenseBattle) && afterChoose.activeDefenseBattle!.status === 'fighting', 'Expected 3D defense battle started');
 
 console.log('suspicionAndDayPrecision tests passed!');

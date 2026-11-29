@@ -2,7 +2,9 @@ import type { StateCreator } from 'zustand';
 import type { GameStore } from './types';
 import type { General, TacticalFormation } from '../../types';
 import { ensureFormationRosterAndLayers } from '../../utils/armyCompositionUtils';
+import { generateEnemyCityLayout, generateLamSonStarterLayout } from '../../utils/regionLayoutGenerator';
 import { notify } from '../dialogStore';
+import { useUIStore } from '../uiStore';
 import { START_DAY, START_MONTH, START_YEAR, INITIAL_CITIES, INITIAL_CONNECTIONS, INITIAL_STRUCTURES } from '../../data/mapData';
 import { INITIAL_GENERALS } from '../../data/generalsData';
 import { FORMATION_ROWS, FORMATION_COLS } from './armySlice';
@@ -10,6 +12,31 @@ import { FORMATION_ROWS, FORMATION_COLS } from './armySlice';
 export const SAVE_GAME_STORAGE_KEY = 'lam_son_save_game_state_v1';
 export const CHECKPOINTS_STORAGE_KEY = 'lam_son_checkpoints_v1';
 const MAX_CHECKPOINTS = 3;
+
+export interface SavedGameMeta {
+  day: number;
+  month: number;
+  year: number;
+  savedAt: string;
+}
+
+export function getSavedGameMeta(): SavedGameMeta | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(SAVE_GAME_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.day !== 'number') return null;
+    return {
+      day: parsed.day,
+      month: parsed.month ?? START_MONTH,
+      year: parsed.year ?? START_YEAR,
+      savedAt: parsed.savedAt || '',
+    };
+  } catch {
+    return null;
+  }
+}
 
 export type GameStatus = 'playing' | 'victory' | 'defeat';
 
@@ -80,6 +107,14 @@ const buildSavePayload = (state: GameStore) => ({
   foragedInventory: state.foragedInventory || [],
   watchtowerLastForageDay: state.watchtowerLastForageDay || {},
   lastAuctionMonthKey: state.lastAuctionMonthKey ?? null,
+  claimedQuestIds: state.claimedQuestIds || [],
+  campaignStats: state.campaignStats || {
+    raidsRepelled: 0,
+    siegesAttempted: 0,
+    citiesCaptured: 0,
+    buildingsConstructed: 0,
+    questsClaimed: 0,
+  },
   militaryNotices: state.militaryNotices,
   pendingRefugees: state.pendingRefugees || [],
   gameStatus: state.gameStatus,
@@ -133,6 +168,18 @@ const buildRestoredState = (saveData: any, currentState: GameStore): Partial<Gam
   foragedInventory: saveData.foragedInventory || [],
   watchtowerLastForageDay: saveData.watchtowerLastForageDay || {},
   lastAuctionMonthKey: saveData.lastAuctionMonthKey ?? null,
+  claimedQuestIds: Array.isArray(saveData.claimedQuestIds) ? saveData.claimedQuestIds : [],
+  campaignStats: saveData.campaignStats || {
+    raidsRepelled: 0,
+    siegesAttempted: 0,
+    citiesCaptured: 0,
+    buildingsConstructed: 0,
+    questsClaimed: 0,
+  },
+  pendingMingRaid: null,
+  activeSiegeBattle: null,
+  activeAmbushBattle: null,
+  activeDefenseBattle: null,
   militaryNotices: saveData.militaryNotices || [],
   pendingRefugees: saveData.pendingRefugees || [],
   activeRefugeeModal: null,
@@ -257,6 +304,23 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       // Ignore
     }
 
+    const freshLayouts: GameStore['regionLayouts'] = {};
+    for (const city of INITIAL_CITIES) {
+      freshLayouts[city.id] =
+        city.faction === 'lam_son' || city.hasBase
+          ? generateLamSonStarterLayout(city.id)
+          : generateEnemyCityLayout(city);
+    }
+
+    const ui = useUIStore.getState();
+    ui.setActiveModal(null);
+    ui.setActiveRegion3D(null);
+    ui.setMarchDrawMode(null);
+    ui.setPlacementMode(null);
+    ui.setBaseRelocateMode(null);
+    ui.set3DBuildPaletteOpen(false);
+    ui.setMilitaryBookOpen(false);
+
     set({
       day: START_DAY,
       month: START_MONTH,
@@ -266,12 +330,16 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       previousActiveTimeMode: 'hour',
       isWarMode: false,
       isPaused: true,
+      hasUprising: false,
       gameSpeed: 1,
       resources: {
         troops: 70,
         horses: 0,
         elephants: 0,
         food: 3500,
+        wood: 180,
+        ironOre: 60,
+        eliteTroops: 0,
         weapons: 150,
         swords: 52,
         bows: 38,
@@ -284,6 +352,7 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       connections: INITIAL_CONNECTIONS,
       structures: INITIAL_STRUCTURES,
       generals: INITIAL_GENERALS,
+      regionLayouts: freshLayouts,
       recruitmentNotice: null,
       militaryNotices: [],
       pendingRefugees: [],
@@ -299,13 +368,35 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       bushNextSpawnDay: {},
       scoutedRegionIds: {},
       activeWatchtowerScouts: {},
+      activeNormalHunt: {},
+      activeRareHunt: {},
+      watchtowerLastRareHuntDay: {},
+      suspicionRateMultiplier: 1,
+      evacuationDaysRemaining: 0,
+      evacuationLastActionDay: -1,
+      zeroFoodDays: 0,
+      lowMoraleDays: 0,
+      defeatReason: null,
+      uprisingResult: null,
+      pendingMingRaid: null,
+      activeSiegeBattle: null,
+      activeAmbushBattle: null,
+      activeDefenseBattle: null,
+      claimedQuestIds: [],
+      campaignStats: {
+        raidsRepelled: 0,
+        siegesAttempted: 0,
+        citiesCaptured: 0,
+        buildingsConstructed: 0,
+        questsClaimed: 0,
+      },
       defenseFormationIds: {},
       foragedInventory: [],
       watchtowerLastForageDay: {},
       lastAuctionMonthKey: null,
       checkpoints: [],
       formations: [
-        {
+        ensureFormationRosterAndLayers({
           id: 'formation_tien_phong_1',
           name: 'Tiên Phong Doanh Lam Sơn',
           cityId: 'lam_son',
@@ -322,7 +413,7 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
           totalFoodCarried: 0,
           assignedGeneralIds: [],
           marchOrder: null,
-        },
+        }),
       ],
       activeFormationId: null,
       gameStatus: 'playing',

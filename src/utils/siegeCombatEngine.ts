@@ -65,25 +65,29 @@ export function createSiegeBattle(
   const units: RegionCombatUnit[] = [];
   const gs = enemyLayout.gridSize || 32;
   const center = gs / 2;
-  const garrisonCount = Math.min(8, Math.max(2, Math.floor(enemyTroops / 150)));
+  const troopScale = Math.max(1.3, Math.min(3.2, enemyTroops / 1000));
+  const garrisonCount = Math.min(14, Math.max(6, Math.round(enemyTroops / 250)));
   for (let i = 0; i < garrisonCount; i++) {
-    const kind: UnitKind = i % 3 === 0 ? 'archer' : i % 2 === 0 ? 'spearman' : 'swordsman';
+    const kind: UnitKind = i % 4 === 0 ? 'cavalry' : i % 3 === 0 ? 'archer' : i % 2 === 0 ? 'spearman' : 'swordsman';
     const st = UNIT_STATS[kind];
     const angle = (i / garrisonCount) * Math.PI * 2;
+    const radius = i % 2 === 0 ? 5.2 : 8.4;
+    const scaledHp = Math.round(st.hp * troopScale);
+    const scaledSoldiers = Math.round(st.groupSize * Math.min(2.5, troopScale));
     units.push({
       id: `ming_garrison_${i}`,
       faction: 'ming',
       unitType: kind,
-      x: center + Math.cos(angle) * 5.2,
-      z: center + Math.sin(angle) * 5.2,
-      hp: st.hp,
-      maxHp: st.hp,
-      atk: st.atk,
+      x: center + Math.cos(angle) * radius,
+      z: center + Math.sin(angle) * radius,
+      hp: scaledHp,
+      maxHp: scaledHp,
+      atk: Math.round(st.atk * (0.9 + troopScale * 0.25)),
       range: st.range,
       speed: st.speed * 0.85,
       attackCooldown: 0,
-      soldiers: st.groupSize,
-      maxSoldiers: st.groupSize,
+      soldiers: scaledSoldiers,
+      maxSoldiers: scaledSoldiers,
     });
   }
 
@@ -105,7 +109,7 @@ export function createSiegeBattle(
   };
 }
 
-export function isValidSiegeDeployCell(col: number, row: number, gridSize = 24): boolean {
+export function isValidSiegeDeployCell(col: number, row: number, gridSize = 32): boolean {
   return col < 2 || col >= gridSize - 2 || row < 2 || row >= gridSize - 2;
 }
 
@@ -171,10 +175,10 @@ export function stepSiegeBattle(state: SiegeBattleState, dt: number): SiegeBattl
 
     if (b.type === 'watchtower') {
       const target = units.find(
-        (u) => u.faction === 'lam_son' && u.hp > 0 && Math.hypot(u.x - bc.x, u.z - bc.z) <= 6.2
+        (u) => u.faction === 'lam_son' && u.hp > 0 && Math.hypot(u.x - bc.x, u.z - bc.z) <= 7.0
       );
       if (target) {
-        const dmg = (20 + b.level * 12) * dt;
+        const dmg = (34 + b.level * 18) * dt;
         target.hp = Math.max(0, target.hp - dmg);
         target.soldiers = Math.ceil((target.hp / Math.max(1, target.maxHp)) * target.maxSoldiers);
       }
@@ -230,9 +234,9 @@ export function stepSiegeBattle(state: SiegeBattleState, dt: number): SiegeBattl
       let targetB: BaseBuilding | null = null;
       let bestDist = Infinity;
       const nonWalls = buildings.filter(
-        (b) => b.status !== 'destroyed' && b.type !== 'wall' && b.type !== 'spike_trap'
+        (b) => b.status !== 'destroyed' && b.type !== 'wall' && b.type !== 'spike_trap' && b.type !== 'road'
       );
-      const pool = nonWalls.length > 0 ? nonWalls : buildings.filter((b) => b.status !== 'destroyed' && b.type !== 'spike_trap');
+      const pool = nonWalls.length > 0 ? nonWalls : buildings.filter((b) => b.status !== 'destroyed' && b.type !== 'spike_trap' && b.type !== 'road');
 
       for (const b of pool) {
         const bc = buildingCenter(b);
@@ -297,7 +301,7 @@ export function stepSiegeBattle(state: SiegeBattleState, dt: number): SiegeBattl
     }
   }
 
-  const keyBuildings = buildings.filter((b) => b.type !== 'wall' && b.type !== 'spike_trap');
+  const keyBuildings = buildings.filter((b) => b.type !== 'wall' && b.type !== 'spike_trap' && b.type !== 'road');
   const destroyedCount = keyBuildings.filter((b) => b.status === 'destroyed').length;
   const destructionPercent =
     keyBuildings.length > 0 ? Math.round((destroyedCount / keyBuildings.length) * 100) : 100;

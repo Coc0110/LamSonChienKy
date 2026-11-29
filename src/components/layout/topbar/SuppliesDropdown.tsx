@@ -55,7 +55,7 @@ export const SuppliesDropdown: React.FC = React.memo(() => {
           e.stopPropagation();
           toggleDropdown('weapons');
         }}
-        className={`relative px-1.5 py-0.5 rounded flex items-center gap-1.5 transition-all cursor-pointer ${
+        className={`relative px-1 py-0.5 rounded flex items-center gap-1 transition-all cursor-pointer ${
           isOpen ? 'scale-105' : 'hover:bg-black/[0.04] active:scale-95'
         }`}
         title="Bấm để mở tờ giấy chi tiết kho khí giới"
@@ -64,7 +64,7 @@ export const SuppliesDropdown: React.FC = React.memo(() => {
           <img 
             src="/icons/weapon_crossed.png" 
             alt="Khí giới" 
-            className="w-8 h-8 object-contain relative z-10 filter drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
+            className="w-6 h-6 2xl:w-7 2xl:h-7 object-contain relative z-10 filter drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
           />
         )}
         {isOpen ? (
