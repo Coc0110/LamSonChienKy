@@ -46,21 +46,18 @@ export const PRE_UPRISING_QUESTS: PreUprisingQuest[] = [
   {
     id: 'q2_economy_base',
     order: 2,
-    title: 'Ngụ Binh Ư Nông',
-    description: 'Xây thêm 1 Đồn Điền (hoặc nâng cấp Đồn Điền / Kho Lương lên Cấp 2) để bảo đảm lương thảo dài lâu.',
-    hint: 'Trong Bản Doanh 3D, bấm "Xây Dựng" hoặc chọn Đồn Điền / Kho Lương để nâng cấp.',
+    title: 'Lập Doanh Khai Khẩn',
+    description: 'Sửa chữa Kho Lương, Kho Bạc, lập Nhà Chính Cấp 1 rồi xây Đồn Điền hoặc Lò Rèn đầu tiên.',
+    hint: 'Sửa 2 kho trong Bản Doanh 3D -> nâng Nhà Chính lên Cấp 1 -> mở Xây Dựng để dựng Đồn Điền hoặc Lò Rèn.',
     rewardText: '+180 Lương · +40 Gỗ',
     reward: { food: 180, wood: 40 },
     actionType: 'open_build_palette',
     checkCompleted: (state) => {
       const buildings = getLamSonBuildings(state);
+      const mainHall = buildings.find((b) => b.type === 'main_hall');
       const farms = buildings.filter((b) => b.type === 'farm');
-      const storages = buildings.filter((b) => b.type === 'food_storage');
-      return (
-        farms.length >= 2 ||
-        farms.some((b) => b.level >= 2) ||
-        storages.some((b) => b.level >= 2)
-      );
+      const forges = buildings.filter((b) => b.type === 'forge');
+      return (mainHall?.level ?? 0) >= 1 && (farms.length >= 1 || forges.length >= 1);
     },
   },
   {

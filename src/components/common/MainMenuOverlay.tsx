@@ -8,6 +8,8 @@ import { sounds } from '../../utils/soundEffects';
 export const MainMenuOverlay: React.FC = () => {
   const showMainMenu = useUIStore((s) => s.showMainMenu);
   const setShowMainMenu = useUIStore((s) => s.setShowMainMenu);
+  const setShowIntroCinematic = useUIStore((s) => s.setShowIntroCinematic);
+  const setTutorialDismissed = useUIStore((s) => s.setTutorialDismissed);
 
   const resetGame = useGameStore((s) => s.resetGame);
   const loadGame = useGameStore((s) => s.loadGame);
@@ -25,7 +27,9 @@ export const MainMenuOverlay: React.FC = () => {
   const handleNewCampaign = () => {
     sounds.playDrum();
     resetGame();
+    setTutorialDismissed(false);
     setShowMainMenu(false);
+    setShowIntroCinematic(true);
   };
 
   const handleContinueSave = () => {

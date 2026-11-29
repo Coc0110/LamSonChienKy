@@ -41,6 +41,8 @@ interface UIState {
   is3DBuildPaletteOpen: boolean;
   isTimelineWheelOpen: boolean;
   showMainMenu: boolean;
+  showIntroCinematic: boolean;
+  tutorialDismissed: boolean;
   activeDropdown: 'troops' | 'weapons' | null;
 
   // Trạng thái Tấm Lưới Địa Hình & Sơn Địa Hình
@@ -71,6 +73,8 @@ interface UIState {
   toggleMilitaryBook: () => void;
   setMilitaryBookOpen: (open: boolean) => void;
   setShowMainMenu: (show: boolean) => void;
+  setShowIntroCinematic: (show: boolean) => void;
+  setTutorialDismissed: (dismissed: boolean) => void;
   toggleTimelineWheel: () => void;
   setTimelineWheelOpen: (open: boolean) => void;
   toggleDropdown: (dropdown: 'troops' | 'weapons') => void;
@@ -100,6 +104,8 @@ export const useUIStore = create<UIState>((set) => ({
   is3DBuildPaletteOpen: false,
   isTimelineWheelOpen: false,
   showMainMenu: true,
+  showIntroCinematic: false,
+  tutorialDismissed: false,
   activeDropdown: null,
 
   showGrid: false,            // Mặc định ẩn lưới, chỉ hiện khi xây dựng, sửa map hoặc hành quân
@@ -178,6 +184,8 @@ export const useUIStore = create<UIState>((set) => ({
     ...(open ? { activeModal: null, placementMode: null, baseRelocateMode: null } : {}),
   })),
   setShowMainMenu: (show) => set({ showMainMenu: show }),
+  setShowIntroCinematic: (show) => set({ showIntroCinematic: show }),
+  setTutorialDismissed: (dismissed) => set({ tutorialDismissed: dismissed }),
   toggleTimelineWheel: () => set((state) => ({ isTimelineWheelOpen: !state.isTimelineWheelOpen })),
   setTimelineWheelOpen: (open) => set({ isTimelineWheelOpen: open }),
   toggleDropdown: (dropdown) => set((state) => ({

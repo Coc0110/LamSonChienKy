@@ -684,7 +684,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
           const totalDays =
             b.status === 'building'
               ? BASE_BUILDING_CATALOG[b.type].buildDays
-              : getUpgradeCost(b.type, b.level).days;
+              : getUpgradeCost(b.type, Math.max(0, b.level)).days;
           const daysLeft = Math.max(0, b.buildDaysRemaining ?? totalDays);
           const progress = totalDays > 0 ? Math.max(0.08, Math.min(1, 1 - daysLeft / totalDays)) : 0.9;
           const box = new THREE.Box3().setFromObject(group);
@@ -784,6 +784,45 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
           barFill.position.set(cx, 2.41, cz);
           barFill.lookAt(camera.position);
           buildingsGroup.add(barFill);
+        }
+
+        // Biển nổi chỉ dẫn trên công trình cần sửa chữa hoặc Nhà Chính cấp 0
+        const badgeText = !enemy && b.status === 'active'
+          ? (b.hp < b.maxHp ? '⚠ Cần Sửa Chữa' : b.type === 'main_hall' && b.level === 0 ? '★ Nâng Cấp Lv.1' : null)
+          : null;
+        if (badgeText) {
+          const badgeCanvas = document.createElement('canvas');
+          badgeCanvas.width = 256;
+          badgeCanvas.height = 64;
+          const bCtx = badgeCanvas.getContext('2d');
+          if (bCtx) {
+            bCtx.clearRect(0, 0, 256, 64);
+            bCtx.fillStyle = b.hp < b.maxHp ? 'rgba(140, 45, 25, 0.92)' : 'rgba(180, 110, 14, 0.94)';
+            bCtx.strokeStyle = '#fde68a';
+            bCtx.lineWidth = 4;
+            bCtx.beginPath();
+            bCtx.roundRect(6, 8, 244, 48, 12);
+            bCtx.fill();
+            bCtx.stroke();
+            bCtx.fillStyle = '#fffbeb';
+            bCtx.font = 'bold 24px serif';
+            bCtx.textAlign = 'center';
+            bCtx.textBaseline = 'middle';
+            bCtx.fillText(badgeText, 128, 34);
+          }
+          const badgeTex = new THREE.CanvasTexture(badgeCanvas);
+          badgeTex.colorSpace = THREE.SRGBColorSpace;
+          const badgeMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(2.35, 0.58),
+            new THREE.MeshBasicMaterial({ map: badgeTex, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+          );
+          const badgeY = elevY + (b.type === 'main_hall' ? 3.55 : 2.95);
+          badgeMesh.position.set(cx, badgeY, cz);
+          badgeMesh.userData.baseY = badgeY;
+          badgeMesh.userData.bobPhase = b.col + b.row;
+          badgeMesh.lookAt(camera.position);
+          buildingsGroup.add(badgeMesh);
+          animatedBillboards.push(badgeMesh);
         }
 
         if (selId && b.id === selId) {
@@ -1429,6 +1468,10 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       }
 
       for (const bb of animatedBillboards) {
+        if (typeof bb.userData.baseY === 'number') {
+          const ph = (bb.userData.bobPhase as number | undefined) ?? 0;
+          bb.position.y = bb.userData.baseY + Math.sin(t * 2.4 + ph) * 0.12;
+        }
         bb.lookAt(camera.position);
       }
 

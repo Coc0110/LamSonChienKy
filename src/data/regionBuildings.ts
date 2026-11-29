@@ -40,7 +40,9 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     requiredMainHallLevel: 1,
     description: 'Nhà sàn gỗ lớn mái tranh, treo cờ lệnh "Lê", có trống cái và giá binh khí trước sân.',
     effectLabel: (lvl) =>
-      lvl >= 4
+      lvl <= 0
+        ? 'Tư gia Chúa công — Cần nâng lên Cấp 1 để lập Đại Bản Doanh & mở khóa xây dựng'
+        : lvl >= 4
         ? 'Mở khóa công trình Lv.4 & Phất Cờ Khởi Nghĩa'
         : `Mở khóa công trình cấp ${lvl}`,
   },
@@ -321,10 +323,16 @@ export interface MainHallUpgradeReq {
   type: BaseBuildingType;
   count: number;
   minLevel: number;
+  requireRepaired?: boolean;
 }
 
 export function getMainHallUpgradeRequirements(nextLevel: number): MainHallUpgradeReq[] {
   switch (nextLevel) {
+    case 1:
+      return [
+        { type: 'food_storage', count: 1, minLevel: 1, requireRepaired: true },
+        { type: 'armory', count: 1, minLevel: 1, requireRepaired: true },
+      ];
     case 2:
       return [
         { type: 'house', count: 2, minLevel: 1 },
@@ -352,13 +360,17 @@ export function getMainHallUpgradeRequirements(nextLevel: number): MainHallUpgra
 }
 
 export function checkMainHallUpgradeRequirements(
-  buildings: Array<{ type: BaseBuildingType; level: number; status: string }>,
+  buildings: Array<{ type: BaseBuildingType; level: number; status: string; hp?: number; maxHp?: number }>,
   nextLevel: number
 ): Array<{ req: MainHallUpgradeReq; current: number; met: boolean }> {
   const reqs = getMainHallUpgradeRequirements(nextLevel);
   return reqs.map((req) => {
     const current = buildings.filter(
-      (b) => b.status !== 'destroyed' && b.type === req.type && b.level >= req.minLevel
+      (b) =>
+        b.status !== 'destroyed' &&
+        b.type === req.type &&
+        b.level >= req.minLevel &&
+        (!req.requireRepaired || (b.hp ?? 1) >= (b.maxHp ?? 1))
     ).length;
     return { req, current, met: current >= req.count };
   });
@@ -379,7 +391,21 @@ export const BUILDING_BUILD_ORDER: BaseBuildingType[] = [
 
 export function getBuildingMaxHp(type: BaseBuildingType, level: number): number {
   const spec = BASE_BUILDING_CATALOG[type];
-  return Math.round(spec.baseHp * (1 + (level - 1) * 0.45));
+  const safeLevel = Math.max(1, level);
+  return Math.round(spec.baseHp * (1 + (safeLevel - 1) * 0.45));
+}
+
+export function getBuildingRepairCost(
+  type: BaseBuildingType,
+  hp: number,
+  maxHp: number
+): { goldCost: number; woodCost: number } {
+  const spec = BASE_BUILDING_CATALOG[type];
+  const missingRatio = Math.max(0.05, (maxHp - hp) / Math.max(1, maxHp));
+  return {
+    goldCost: Math.max(2, Math.ceil(spec.goldCost * 0.5 * missingRatio)),
+    woodCost: Math.max(2, Math.ceil(spec.woodCost * 0.5 * missingRatio)),
+  };
 }
 
 export function getUpgradeCost(
@@ -390,6 +416,7 @@ export function getUpgradeCost(
   const factor = Math.max(1, currentLevel);
   if (type === 'main_hall') {
     const table: Record<number, { gold: number; wood: number; food: number; days: number }> = {
+      0: { gold: 40, wood: 30, food: 0, days: 2 },
       1: { gold: 120, wood: 80, food: 0, days: 8 },
       2: { gold: 260, wood: 180, food: 0, days: 14 },
       3: { gold: 450, wood: 320, food: 0, days: 20 },
@@ -445,7 +472,7 @@ export function getBasePopulationCap(layout: RegionLayout | undefined): number {
       housesCap += b.supervisorGeneralId ? Math.round(base * 1.2) : base;
     }
   }
-  return 200 + mainLevel * 100 + housesCap;
+  return 280 + mainLevel * 80 + housesCap;
 }
 
 export function getBaseStorageCaps(layout: RegionLayout | undefined): { foodCap: number; materialCap: number } {

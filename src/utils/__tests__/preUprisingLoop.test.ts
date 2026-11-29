@@ -124,20 +124,47 @@ assert(afterWin.gameStatus === 'victory', 'Expected gameStatus victory');
 assert(afterWin.uprisingResult?.rank === 'S', `Expected rank S, got ${afterWin.uprisingResult?.rank}`);
 assert(afterWin.uprisingResult?.citiesCaptured === 2 && afterWin.uprisingResult?.raidsRepelled === 4, 'Expected citiesCaptured & raidsRepelled recorded in uprisingResult');
 
-// 6. Day 1 starter refugee wave + 3D House capacity + natural population growth
+// 6. Day 1 starter estate (main_hall Lv.0, 2 houses, damaged food_storage & armory) + repair -> Lv.1 + build farm/forge
 useGameStore.getState().resetGame();
 const day1State = useGameStore.getState();
 assert(day1State.pendingRefugees.length >= 1, 'Day 1 should start with an initial refugee wave outside Lam Son gate');
 const baseLayout = day1State.regionLayouts.lam_son;
+assert(baseLayout.buildings.length === 5, `Starter estate must have 5 buildings, got ${baseLayout.buildings.length}`);
+const starterMainHall = baseLayout.buildings.find((b) => b.type === 'main_hall')!;
+const starterFoodStorage = baseLayout.buildings.find((b) => b.type === 'food_storage')!;
+const starterArmory = baseLayout.buildings.find((b) => b.type === 'armory')!;
+assert(starterMainHall.level === 0, `Starter main_hall must start at Lv.0, got ${starterMainHall.level}`);
+assert(starterFoodStorage.hp < starterFoodStorage.maxHp && starterArmory.hp < starterArmory.maxHp, 'Starter food_storage & armory must start damaged requiring repair');
+assert(useGameStore.getState().upgradeBaseBuilding('lam_son', starterMainHall.id).success === false, 'main_hall Lv.0 upgrade must block until warehouses repaired');
+assert(useGameStore.getState().placeBaseBuilding('lam_son', 'farm', 7, 19).success === false, 'Cannot build farm before main_hall Lv.1');
+
+assert(useGameStore.getState().repairBaseBuilding('lam_son', starterFoodStorage.id).success, 'Repairing starter food_storage must succeed');
+assert(useGameStore.getState().repairBaseBuilding('lam_son', starterArmory.id).success, 'Repairing starter armory must succeed');
+assert(useGameStore.getState().upgradeBaseBuilding('lam_son', starterMainHall.id).success, 'Upgrading main_hall Lv.0 -> Lv.1 must succeed after repairs');
+useGameStore.getState().tickRegionConstruction();
+useGameStore.getState().tickRegionConstruction();
+assert(
+  useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.type === 'main_hall')!.level === 1,
+  'main_hall must reach Lv.1 after 2 days'
+);
+
 const starterCap = getBasePopulationCap(baseLayout);
 const starterCaps = getBaseStorageCaps(baseLayout);
-assert(starterCap > 300, `Expected starter population cap > 300, got ${starterCap}`);
+assert(starterCap >= 360, `Expected starter population cap >= 360, got ${starterCap}`);
 assert(starterCaps.foodCap >= 4500 && starterCaps.materialCap >= 700, 'Expected starter storage caps from food_storage & armory');
 
+// Build starter farm & forge after reaching main_hall Lv.1
+assert(useGameStore.getState().placeBaseBuilding('lam_son', 'forge', 14, 20).success, 'Building forge after Lv.1 must succeed');
+assert(useGameStore.getState().placeBaseBuilding('lam_son', 'farm', 7, 19).success, 'Building farm after Lv.1 must succeed');
+for (let d = 0; d < 4; d++) {
+  useGameStore.getState().tickRegionConstruction();
+}
+
 // Accept initial refugee wave
-const waveId = day1State.pendingRefugees[0].id;
-const idleBeforeRef = day1State.cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers;
-const refRes = day1State.acceptRefugeeWave(waveId, 'full');
+const stateBeforeRef = useGameStore.getState();
+const waveId = stateBeforeRef.pendingRefugees[0].id;
+const idleBeforeRef = stateBeforeRef.cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers;
+const refRes = stateBeforeRef.acceptRefugeeWave(waveId, 'full');
 assert(refRes.success, `Expected acceptRefugeeWave to succeed: ${refRes.message}`);
 assert(
   useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers > idleBeforeRef,
@@ -289,9 +316,21 @@ useGameStore.setState((s) => ({
     ...s.regionLayouts,
     lam_son: {
       ...s.regionLayouts.lam_son,
-      buildings: s.regionLayouts.lam_son.buildings.map((b) =>
-        b.type === 'barracks' ? { ...b, level: 3 } : b
-      ),
+      buildings: [
+        ...s.regionLayouts.lam_son.buildings,
+        {
+          id: 'test_barracks_lv3',
+          type: 'barracks' as const,
+          level: 3,
+          col: 8,
+          row: 13,
+          spanCols: 3,
+          spanRows: 3,
+          hp: 900,
+          maxHp: 900,
+          status: 'active' as const,
+        },
+      ],
     },
   },
 }));

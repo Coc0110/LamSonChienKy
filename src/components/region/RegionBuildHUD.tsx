@@ -34,6 +34,7 @@ import {
   checkMainHallUpgradeRequirements,
   getBaseStorageCaps,
   getBuildableHalfRadius,
+  getBuildingRepairCost,
   getFarmMaxWorkers,
   getForgeOrderSpec,
   getUpgradeCost,
@@ -533,7 +534,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                   {/* Tiêu đề cuộn thư */}
                   <div className="relative z-10 flex flex-col items-center pb-3 border-b border-[#8c6b44]/35 shrink-0">
                     <h3 className="text-lg font-black text-[#4a260a] tracking-wide">
-                      {spec.name} · Cấp {lv}/{spec.maxLevel} ({cityName})
+                      {lv === 0 ? 'Nhà Sàn Chúa Công' : spec.name} · Cấp {lv}/{spec.maxLevel} ({cityName})
                     </h3>
                   </div>
 
@@ -569,7 +570,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                               />
                               <div className="text-xs space-y-1 flex-1">
                                 <div className="font-black text-sm text-[#8c2d19]">
-                                  Đại Bản Doanh Cấp {lv}/{spec.maxLevel}
+                                  {lv === 0 ? 'Tư Gia Chúa Công (Cấp 0)' : `Đại Bản Doanh Cấp ${lv}/${spec.maxLevel}`}
                                 </div>
                                 <div className="text-[#4a260a]">
                                   • Độ bền thành lũy: <strong>{selectedBuilding.hp}/{selectedBuilding.maxHp}</strong>
@@ -606,7 +607,8 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                     }`}
                                   >
                                     <span className="font-bold">
-                                      {BASE_BUILDING_CATALOG[req.type].name} (Lv.{req.minLevel}+)
+                                      {BASE_BUILDING_CATALOG[req.type].name}{' '}
+                                      {req.requireRepaired ? '(Đã sửa chữa)' : `(Lv.${req.minLevel}+)`}
                                     </span>
                                     <span className="flex items-center gap-1 font-black">
                                       {current}/{req.count}
@@ -691,7 +693,9 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                 ? `Đang nâng cấp (còn ${selectedBuilding.buildDaysRemaining} ngày)`
                                 : !allReqsMet
                                 ? 'Chưa đủ điều kiện nâng cấp'
-                                : `Nâng cấp lên Cấp ${lv + 1} (${upgradeCost.gold}V / ${upgradeCost.food}L)`}
+                                : lv === 0
+                                ? `Lập Đại Bản Doanh (Nâng Cấp 1 — ${upgradeCost.gold}V / ${upgradeCost.wood}G)`
+                                : `Nâng cấp lên Cấp ${lv + 1} (${upgradeCost.gold}V / ${upgradeCost.wood}G)`}
                             </button>
                             <button
                               onClick={onStartMoveBuilding}
@@ -2014,14 +2018,21 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                           </div>
                         )}
 
-                      {selectedBuilding.hp < selectedBuilding.maxHp && (
-                        <button
-                          onClick={() => onRepairBuilding(selectedBuilding.id)}
-                          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer shadow"
-                        >
-                          Sửa chữa công trình ({selectedBuilding.hp}/{selectedBuilding.maxHp} HP)
-                        </button>
-                      )}
+                      {selectedBuilding.hp < selectedBuilding.maxHp && (() => {
+                        const repairCost = getBuildingRepairCost(
+                          selectedBuilding.type,
+                          selectedBuilding.hp,
+                          selectedBuilding.maxHp
+                        );
+                        return (
+                          <button
+                            onClick={() => onRepairBuilding(selectedBuilding.id)}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2.5 text-xs font-black text-white hover:bg-emerald-800 cursor-pointer shadow-md ring-2 ring-amber-400/75 animate-pulse"
+                          >
+                            🔧 Sửa chữa công trình ({repairCost.goldCost}V · {repairCost.woodCost}G · {selectedBuilding.hp}/{selectedBuilding.maxHp} HP)
+                          </button>
+                        );
+                      })()}
 
                       <div className="flex gap-2">
                         <button

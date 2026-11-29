@@ -9,7 +9,8 @@ function makeBuilding(
   type: BaseBuildingType,
   col: number,
   row: number,
-  level = 1
+  level = 1,
+  hpRatio = 1
 ): BaseBuilding {
   const spec = BASE_BUILDING_CATALOG[type];
   const maxHp = getBuildingMaxHp(type, level);
@@ -21,7 +22,7 @@ function makeBuilding(
     row,
     spanCols: spec.spanCols,
     spanRows: spec.spanRows,
-    hp: maxHp,
+    hp: hpRatio < 1 ? Math.round(maxHp * hpRatio) : maxHp,
     maxHp,
     status: 'active',
   };
@@ -96,43 +97,20 @@ export function canPlaceOnRegionGrid(
 export function generateLamSonStarterLayout(cityId = 'lam_son'): RegionLayout {
   const buildings: BaseBuilding[] = [];
   let idx = 1;
-  const add = (type: BaseBuildingType, col: number, row: number, level = 1) => {
+  const add = (type: BaseBuildingType, col: number, row: number, level = 1, hpRatio = 1) => {
     const spec = BASE_BUILDING_CATALOG[type];
     if (canPlaceOnRegionGrid(buildings, col, row, spec.spanCols, spec.spanRows)) {
-      buildings.push(makeBuilding(cityId, idx++, type, col, row, level));
+      buildings.push(makeBuilding(cityId, idx++, type, col, row, level, hpRatio));
     }
   };
 
-  // Nhà Chính 5x5 ở trung tâm (13..17, 13..17)
-  add('main_hall', 13, 13, 1);
-
-  // Khu quân sự & hậu cần quanh nhà chính
-  add('barracks', 8, 13, 1);       // 3x3 (8..10, 13..15)
-  add('food_storage', 19, 13, 1);  // 3x3 (19..21, 13..15)
-  add('armory', 19, 17, 1);        // 3x3 (19..21, 17..19)
-  add('farm', 7, 19, 1);           // 5x5 (7..11, 19..23)
-  add('forge', 14, 20, 1);         // 3x3 (14..16, 20..22)
-  add('house', 11, 9, 1);          // 2x2
-  add('house', 15, 9, 1);          // 2x2
-
-  // Chòi canh 2x2
-  add('watchtower', 7, 7, 1);
-  add('watchtower', 22, 22, 1);
-
-  // Tường rào tre/gỗ lim (cột 5..26, hàng 5..26), chừa Cổng Thành 3x1 ở phía Bắc & Nam (14..16)
-  for (let c = 5; c <= 26; c++) {
-    if (c >= 14 && c <= 16) continue;
-    add('wall', c, 5, 1);
-    add('wall', c, 26, 1);
-  }
-  add('gate', 14, 5, 1);
-  add('gate', 14, 26, 1);
-
-  for (let r = 6; r <= 25; r++) {
-    if (r >= 14 && r <= 16) continue;
-    add('wall', 5, r, 1);
-    add('wall', 26, r, 1);
-  }
+  // Bối cảnh khởi đầu tại Tư gia Chúa công Lê Lợi:
+  // Nhà chính cấp 0 (chưa nâng cấp thành Đại Bản Doanh cấp 1), 2 nhà dân, 1 kho lương & 1 kho bạc cần sửa chữa
+  add('main_hall', 13, 13, 0);
+  add('house', 10, 9, 1);
+  add('house', 16, 9, 1);
+  add('food_storage', 19, 13, 1, 0.45);
+  add('armory', 19, 17, 1, 0.45);
 
   return {
     cityId,

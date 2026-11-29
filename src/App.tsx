@@ -14,6 +14,8 @@ import { MarketModal } from './components/layout/panel/MarketModal';
 import { ScoutOverviewModal } from './components/layout/panel/ScoutOverviewModal';
 import { ArmyRosterModal } from './components/army/ArmyRosterModal';
 import { MainMenuOverlay } from './components/common/MainMenuOverlay';
+import { IntroCinematicOverlay } from './components/common/IntroCinematicOverlay';
+import { NewPlayerTutorialOverlay } from './components/common/NewPlayerTutorialOverlay';
 import { QuestTrackerHUD } from './components/common/QuestTrackerHUD';
 import { Region3DOverlay } from './components/region/Region3DOverlay';
 import { Ambush3DModal } from './components/region/Ambush3DModal';
@@ -68,11 +70,13 @@ function App() {
   const set3DBuildPaletteOpen = useUIStore(state => state.set3DBuildPaletteOpen);
   const selectCity = useUIStore(state => state.selectCity);
   const showMainMenu = useUIStore(state => state.showMainMenu);
+  const showIntroCinematic = useUIStore(state => state.showIntroCinematic);
 
   // Tự động ngưng thời gian khi mở các chế độ toàn màn hình không xem bản đồ
-  // (menu chính, xây dựng ô lưới, di dời căn cứ, xem danh tướng toàn màn hình, sa bàn)
+  // (menu chính, đoạn dẫn đầu game, xây dựng ô lưới, di dời căn cứ, xem danh tướng toàn màn hình, sa bàn)
   const isOutOfTime = Boolean(
     showMainMenu ||
+    showIntroCinematic ||
     placementMode ||
     baseRelocateMode ||
     activeModal === 'generals' ||
@@ -154,7 +158,7 @@ function App() {
   // Phím tắt điều khiển nhanh: Space (Ngưng/Chạy), Esc (Đóng bảng), B (Căn cứ 3D), M (Quân Thư)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (showMainMenu) return;
+      if (showMainMenu || showIntroCinematic) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
         return;
@@ -194,6 +198,7 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     showMainMenu,
+    showIntroCinematic,
     pendingMingRaid,
     activeSiegeBattle,
     activeAmbushBattle,
@@ -232,7 +237,9 @@ function App() {
       <RefugeeIntakeModal />
       <EndgameModal />
       <MainMenuOverlay />
+      <IntroCinematicOverlay />
       <Region3DOverlay />
+      <NewPlayerTutorialOverlay />
       {evacuationDaysRemaining > 0 && (
         <div className="pointer-events-auto fixed bottom-16 left-1/2 -translate-x-1/2 z-[2600] font-serif text-[#261304] filter drop-shadow-[0_14px_28px_rgba(0,0,0,0.75)]">
           <div className="relative px-7 py-4">

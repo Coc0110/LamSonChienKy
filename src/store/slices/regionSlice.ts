@@ -14,6 +14,7 @@ import {
   checkMainHallUpgradeRequirements,
   getBaseStorageCaps,
   getBuildingMaxHp,
+  getBuildingRepairCost,
   getFarmMaxWorkers,
   getForgeOrderSpec,
   getUpgradeCost,
@@ -336,7 +337,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const effSpanRows = rotation % 2 === 1 ? spec.spanCols : spec.spanRows;
 
     const mainHall = layout.buildings.find((b) => b.type === 'main_hall' && b.status !== 'destroyed');
-    const mainHallLvl = mainHall?.level ?? 1;
+    const mainHallLvl = mainHall?.level ?? 0;
 
     if (mainHallLvl < spec.requiredMainHallLevel) {
       return {
@@ -453,6 +454,12 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       if (missing.length > 0) {
         const first = missing[0];
         const reqName = BASE_BUILDING_CATALOG[first.req.type].name;
+        if (first.req.requireRepaired) {
+          return {
+            success: false,
+            message: `Chưa đủ điều kiện lên Cấp ${target.level + 1}! Cần sửa chữa nguyên vẹn ${reqName} trước.`,
+          };
+        }
         return {
           success: false,
           message: `Chưa đủ điều kiện lên Cấp ${target.level + 1}! Cần ${first.req.count} ${reqName} (Lv.${first.req.minLevel}+), hiện có ${first.current}.`,
@@ -461,7 +468,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     }
 
     const mainHall = layout.buildings.find((b) => b.type === 'main_hall' && b.status !== 'destroyed');
-    const mainHallLvl = mainHall?.level ?? 1;
+    const mainHallLvl = mainHall?.level ?? 0;
     if (target.type !== 'main_hall' && target.level + 1 > mainHallLvl) {
       return {
         success: false,
@@ -630,9 +637,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     }
 
     const spec = BASE_BUILDING_CATALOG[target.type];
-    const missingRatio = Math.max(0.05, (target.maxHp - target.hp) / Math.max(1, target.maxHp));
-    const goldCost = Math.max(2, Math.ceil(spec.goldCost * 0.5 * missingRatio));
-    const woodCost = Math.max(2, Math.ceil(spec.woodCost * 0.5 * missingRatio));
+    const { goldCost, woodCost } = getBuildingRepairCost(target.type, target.hp, target.maxHp);
 
     if (state.resources.gold < goldCost || (state.resources.wood ?? 0) < woodCost) {
       return {
