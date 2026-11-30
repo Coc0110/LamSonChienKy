@@ -5,6 +5,7 @@ import { useUIStore } from '../../../store/uiStore';
 import { STATUS_LABELS, getFormationMapPos } from '../../../utils/marchPathUtils';
 import { UI_TEXT } from '../../../data/uiText';
 import { ensureFormationRosterAndLayers } from '../../../utils/armyCompositionUtils';
+import { EmptyGeneralCardSlot, GeneralCardTile } from '../../generals/GeneralCardTile';
 
 export const ArmyOverviewPanel: React.FC = React.memo(() => {
   const activeModal = useUIStore(state => state.activeModal);
@@ -133,39 +134,51 @@ export const ArmyOverviewPanel: React.FC = React.memo(() => {
                     </span>
                   </div>
 
-                  {/* Danh sách thông tin báo cáo: mỗi thông tin một dòng, không có icon */}
-                  <ul className="space-y-1.5 text-xs text-[#261304] border-l-2 border-[#8c2d19]/40 pl-3 py-0.5">
-                    <li>
-                      <span className="text-[#6b4423]">{UI_TEXT.armyPanel.commanderLabel} </span>
-                      <strong className="text-[#261304] font-bold">
-                        {commander?.name || UI_TEXT.armyPanel.unassignedCommander}
-                      </strong>
-                    </li>
-                    <li>
-                      <span className="text-[#6b4423]">Binh lực: </span>
-                      <strong className="text-[#b45309] font-bold">
-                        {form.totalTroops.toLocaleString()} quân
-                      </strong>
-                    </li>
-                    <li>
-                      <span className="text-[#6b4423]">Khí giới & Lương: </span>
-                      <strong className="text-[#15803d] font-bold">
-                        {form.totalWeapons} khí / {Math.floor(form.totalFoodCarried)} thạch
-                      </strong>
-                    </li>
-                    <li>
-                      <span className="text-[#6b4423]">Sĩ khí: </span>
-                      <strong className="text-[#8c2d19] font-bold">
-                        {avgMorale}/100
-                      </strong>
-                    </li>
-                    <li>
-                      <span className="text-[#6b4423]">Tiền phong / Hậu phương / Cơ động: </span>
-                      <strong className="text-[#261304] font-bold">
-                        {Math.round(layers.frontlineHp).toLocaleString()} / {Math.round(layers.backlineHp).toLocaleString()} / {Math.round(layers.flankHp).toLocaleString()} HP
-                      </strong>
-                    </li>
-                  </ul>
+                  {/* Thẻ bài chủ tướng & thông tin báo cáo */}
+                  <div className="flex items-center gap-3">
+                    {commander ? (
+                      <GeneralCardTile
+                        general={commander}
+                        size="xs"
+                        badgeText="Chủ tướng"
+                        badgeTone="red"
+                      />
+                    ) : (
+                      <EmptyGeneralCardSlot size="xs" label="Chưa có tướng" />
+                    )}
+                    <ul className="flex-1 space-y-1.5 text-xs text-[#261304] border-l-2 border-[#8c2d19]/40 pl-3 py-0.5">
+                      <li>
+                        <span className="text-[#6b4423]">{UI_TEXT.armyPanel.commanderLabel} </span>
+                        <strong className="text-[#261304] font-bold">
+                          {commander?.name || UI_TEXT.armyPanel.unassignedCommander}
+                        </strong>
+                      </li>
+                      <li>
+                        <span className="text-[#6b4423]">Binh lực: </span>
+                        <strong className="text-[#b45309] font-bold">
+                          {form.totalTroops.toLocaleString()} quân
+                        </strong>
+                      </li>
+                      <li>
+                        <span className="text-[#6b4423]">Khí giới & Lương: </span>
+                        <strong className="text-[#15803d] font-bold">
+                          {form.totalWeapons} khí / {Math.floor(form.totalFoodCarried)} thạch
+                        </strong>
+                      </li>
+                      <li>
+                        <span className="text-[#6b4423]">Sĩ khí: </span>
+                        <strong className="text-[#8c2d19] font-bold">
+                          {avgMorale}/100
+                        </strong>
+                      </li>
+                      <li>
+                        <span className="text-[#6b4423]">Tiền phong / Hậu phương / Cơ động: </span>
+                        <strong className="text-[#261304] font-bold">
+                          {Math.round(layers.frontlineHp).toLocaleString()} / {Math.round(layers.backlineHp).toLocaleString()} / {Math.round(layers.flankHp).toLocaleString()} HP
+                        </strong>
+                      </li>
+                    </ul>
+                  </div>
 
                   {/* Dòng thao tác: Định vị, Sa bàn, Vẽ đường */}
                   <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-[#8c6b44]/20">

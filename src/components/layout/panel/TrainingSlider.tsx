@@ -12,6 +12,7 @@ import {
   rosterTotal,
 } from '../../../utils/armyCompositionUtils';
 import { TROOP_SPECS } from '../../generals/plaque/plaqueConstants';
+import { GeneralCardTile } from '../../generals/GeneralCardTile';
 
 type UnitKey = keyof ArmyRosterCounts;
 
@@ -207,28 +208,41 @@ export const TrainingSlider: React.FC<TrainingSliderProps> = ({
         </button>
       </div>
 
-      {/* 1. Chọn Tướng Phụ Trách */}
-      <div className="space-y-1">
-        <label className="text-xs font-bold text-[#6b4423]">
-          Vị Tướng Phụ Trách Huấn Luyện:
-        </label>
+      {/* 1. Chọn Tướng Phụ Trách (Thẻ bài danh tướng) */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-bold text-[#6b4423]">
+            Vị Tướng Phụ Trách Huấn Luyện:
+          </label>
+          {selectedCoach && (
+            <span className="text-[10px] font-black text-[#8c2d19]">
+              {selectedCoach.name} · TL:{selectedCoach.stats.command} · VN:{selectedCoach.stats.martial}
+            </span>
+          )}
+        </div>
         {generals.length === 0 ? (
           <div className="p-2 rounded bg-[#8c2d19]/10 border border-[#8c2d19]/30 text-xs text-[#8c2d19]">
             Không có tướng lĩnh rảnh rỗi tại căn cứ (toàn bộ tướng đều đang chỉ huy đạo quân).
           </div>
         ) : (
           <>
-            <select
-              value={effectiveGeneralId}
-              onChange={(e) => handleSelectGeneral(e.target.value)}
-              className="w-full bg-[#fdf8f0] border border-[#8c6b44]/40 text-[#261304] rounded px-2.5 py-1.5 text-xs font-serif font-bold focus:outline-none focus:ring-1 focus:ring-[#8c2d19]"
-            >
-              {generals.map(g => (
-                <option key={g.id} value={g.id}>
-                  {g.name} ({g.title}) — {formatGeneralTroopLabels(g)} • Thống {g.stats.command} / Võ {g.stats.martial}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-start gap-2 overflow-x-auto pb-1.5 pt-1 no-scrollbar">
+              {generals.map((g) => {
+                const trainable = getTrainableBranchesForGeneral(g);
+                return (
+                  <GeneralCardTile
+                    key={g.id}
+                    general={g}
+                    size="xs"
+                    selected={g.id === effectiveGeneralId}
+                    badgeText={trainable.length > 0 ? `TL:${g.stats.command}` : 'Không'}
+                    badgeTone={g.id === effectiveGeneralId ? 'red' : trainable.length > 0 ? 'emerald' : 'neutral'}
+                    subLabel={formatGeneralTroopLabels(g)}
+                    onClick={() => handleSelectGeneral(g.id)}
+                  />
+                );
+              })}
+            </div>
             <div className="text-[10px] text-[#6b4423]">
               Thông thạo: <strong>{formatGeneralTroopLabels(selectedCoach)}</strong>
               {getTrainableBranchesForGeneral(selectedCoach).length === 0 && (

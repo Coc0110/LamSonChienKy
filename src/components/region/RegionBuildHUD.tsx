@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useUIStore } from '../../store/uiStore';
 import {
   ArrowUpCircle,
   CheckCircle2,
@@ -21,7 +23,10 @@ import {
   X,
   ZoomOut,
 } from 'lucide-react';
-import type { TacticalFormation } from '../../types';
+import type { General, TacticalFormation } from '../../types';
+import { BronzePlaqueCard } from '../generals/BronzePlaqueCard';
+import { EmptyGeneralCardSlot, GeneralCardTile } from '../generals/GeneralCardTile';
+import { GeneralCardPickerModal } from '../generals/GeneralCardPickerModal';
 import type { BaseBuilding, BaseBuildingType, RegionLayout } from '../../types/region';
 import type {
   BaseAutomationConfig,
@@ -49,7 +54,7 @@ interface RegionBuildHUDProps {
   food: number;
   regularTroopsCount: number;
   eliteTroopsCount: number;
-  generals: Array<{ id: string; name: string; title: string; portraitUrl?: string; stats: { intellect: number; command: number; martial: number } }>;
+  generals: General[];
   onAssignSupervisor: (buildingId: string, generalId: string | null) => void;
   onRepairBuilding: (buildingId: string) => void;
   onPromoteElite: (count: number) => void;
@@ -248,6 +253,8 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   const isScout = mode === 'scout_view';
   const [activeTab, setActiveTab] = useState<BuildTabKey>('facility');
   const [mainHallTab, setMainHallTab] = useState<'info' | 'commands' | 'military' | 'generals'>('info');
+  const [leLoiFlipped, setLeLoiFlipped] = useState(false);
+  const [generalPickerMode, setGeneralPickerMode] = useState<'supervisor' | 'rare_hunt' | null>(null);
   const [generalSearch, setGeneralSearch] = useState<string>('');
   const [storageTab, setStorageTab] = useState<'rack' | 'treasures'>('rack');
   const [watchtowerTab, setWatchtowerTab] = useState<'scout' | 'hunt'>('scout');
@@ -267,6 +274,17 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   const mainLevel = mainHall?.level ?? 1;
   const buildSpan = getBuildableHalfRadius(mainLevel) * 2;
   const currentTabItems = BUILD_TABS.find((t) => t.key === activeTab)?.items ?? [];
+
+  useEffect(() => {
+    if (!selectedBuilding || isMovingBuilding) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (useUIStore.getState().activeModal || useUIStore.getState().isMilitaryBookOpen) return;
+      onClearSelection();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedBuilding, isMovingBuilding, onClearSelection]);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-40 flex flex-col justify-between pt-[84px] pb-4 pl-[104px] pr-4 font-serif">
@@ -456,9 +474,13 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
       )}
 
       {/* Cửa sổ Nhà Chính kiểu Cuộn Thư (2 tab bên phải: Thông tin & Chỉ lệnh) */}
-      {selectedBuilding && !isMovingBuilding && selectedBuilding.type === 'main_hall' && (
-        <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 font-serif">
-          {(() => {
+      {selectedBuilding && !isMovingBuilding && selectedBuilding.type === 'main_hall' &&
+        createPortal(
+          <div
+            onClick={onClearSelection}
+            className="pointer-events-auto fixed inset-0 z-[2520] flex items-center justify-center bg-black/50 p-4 pt-[76px] font-serif"
+          >
+            {(() => {
             const spec = BASE_BUILDING_CATALOG.main_hall;
             const lv = selectedBuilding.level;
             const isMax = lv >= spec.maxLevel;
@@ -544,7 +566,10 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
             ];
 
             return (
-              <div className="relative flex items-stretch">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="relative flex items-stretch"
+              >
                 {/* Thân giấy gió kích thước chuẩn thống nhất */}
                 <div
                   data-building-modal="true"
@@ -588,24 +613,25 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                   {/* Zone 2: Thân nội dung linh hoạt */}
                   <div className="relative z-10 flex-1 min-h-0 overflow-y-auto no-scrollbar py-3 pr-1">
                     {/* TAB 1: THÔNG TIN */}
-                    {mainHallTab === 'info' && (
+                    {mainHallTab === 'info' && (() => {
+                      const leLoi = generals.find((g) => g.id === 'le_loi') || generals[0];
+                      return (
                       <div className="space-y-3">
-                        <div className="grid grid-cols-1 md:grid-cols-[190px_1fr] gap-3">
-                          <div className="rounded-xl border-2 border-[#8c6b44]/50 bg-[#f7eed8]/90 p-2.5 flex flex-col items-center text-center shadow-inner">
-                            <span className="rounded-full bg-[#8c2d19] px-2.5 py-0.5 text-[10px] font-black text-[#fff3db] mb-1.5">
-                              Chủ Tướng · Bình Định Vương
-                            </span>
-                            <div className="w-24 h-24 rounded-lg border-2 border-[#8c6b44]/60 bg-stone-900/10 overflow-hidden shadow">
-                              <img
-                                src={generals.find((g) => g.id === 'le_loi')?.portraitUrl || '/generals/le_loi.png?v=4'}
-                                alt="Lê Lợi"
-                                className="w-full h-full object-cover"
-                              />
-                            </div>
-                            <div className="mt-1.5 text-sm font-black text-[#261304]">Lê Lợi</div>
-                            <div className="text-[10px] font-bold text-[#6e380e]">
-                              Khởi Nghĩa Lam Sơn (1416–1418)
-                            </div>
+                        <div className="grid grid-cols-1 md:grid-cols-[180px_1fr] gap-3 items-center">
+                          <div className="rounded-xl border-2 border-[#8c6b44]/50 bg-[#f7eed8]/90 p-2 flex flex-col items-center text-center shadow-inner">
+                            {leLoi ? (
+                              <div className="scale-[0.82] -my-5">
+                                <BronzePlaqueCard
+                                  general={leLoi}
+                                  size="sm"
+                                  selected={leLoiFlipped}
+                                  flipped={leLoiFlipped}
+                                  onClick={() => setLeLoiFlipped((v) => !v)}
+                                />
+                              </div>
+                            ) : (
+                              <div className="text-xs font-black text-[#261304] py-4">Lê Lợi</div>
+                            )}
                           </div>
 
                           <div className="rounded-xl border border-[#8c6b44]/40 bg-black/[0.04] p-3 flex flex-col justify-center gap-2">
@@ -726,7 +752,8 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                           </div>
                         )}
                       </div>
-                    )}
+                      );
+                    })()}
 
                     {/* TAB 2: CHỈ LỆNH (2×2 lấp đầy khung chuẩn) */}
                     {mainHallTab === 'commands' && (
@@ -789,7 +816,10 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                             Điều Động & Phòng Thủ Căn Cứ ({defenseFormationIds.length} đội thủ)
                           </h4>
                           <button
-                            onClick={onOpenArmyModal}
+                            onClick={() => {
+                              onClearSelection();
+                              onOpenArmyModal();
+                            }}
                             className="flex items-center gap-1.5 rounded-lg bg-[#8c2d19] px-3 py-1.5 text-[11px] font-bold text-[#fff3db] hover:bg-[#6e1e0d] cursor-pointer shadow"
                           >
                             <Swords className="h-3.5 w-3.5" />
@@ -893,42 +923,19 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                               </button>
                             </div>
                           </div>
-                          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 flex-1 min-h-0 overflow-y-auto pr-1 content-start">
+                          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 flex-1 min-h-0 overflow-y-auto pr-1 pt-1.5 justify-items-center content-start">
                             {filteredGens.map((g) => {
                               const supervised = layout.buildings.find((b) => b.supervisorGeneralId === g.id);
                               return (
-                                <div
+                                <GeneralCardTile
                                   key={g.id}
-                                  className="relative rounded-lg border-2 border-[#8c6b44]/55 bg-[#f7eed8] p-1.5 flex flex-col items-center text-center shadow-sm"
-                                >
-                                  <div className="w-full flex items-center justify-between text-[9px] font-black mb-1">
-                                    <span
-                                      className={`rounded px-1 py-0.5 truncate max-w-[68%] ${
-                                        supervised
-                                          ? 'bg-emerald-700 text-white'
-                                          : 'bg-[#8c6b44]/20 text-[#5c3e23]'
-                                      }`}
-                                    >
-                                      {supervised ? BASE_BUILDING_CATALOG[supervised.type].shortName : 'Rảnh'}
-                                    </span>
-                                    <span className="rounded bg-[#8c2d19]/15 px-1 py-0.5 text-[#8c2d19]">
-                                      {g.stats.command}
-                                    </span>
-                                  </div>
-                                  <div className="w-12 h-12 rounded border border-[#8c6b44]/40 bg-stone-900/10 overflow-hidden">
-                                    <img
-                                      src={g.portraitUrl || '/icons/general_token.png'}
-                                      alt={g.name}
-                                      className="w-full h-full object-cover"
-                                    />
-                                  </div>
-                                  <div className="mt-1 text-[10px] font-black text-[#261304] truncate w-full">
-                                    {g.name}
-                                  </div>
-                                  <div className="text-[9px] font-semibold text-[#6e4927]">
-                                    VN:{g.stats.martial} · TR:{g.stats.intellect}
-                                  </div>
-                                </div>
+                                  general={g}
+                                  size="sm"
+                                  badgeText={supervised ? BASE_BUILDING_CATALOG[supervised.type].shortName : 'Rảnh'}
+                                  badgeTone={supervised ? 'emerald' : 'neutral'}
+                                  subLabel={`TL:${g.stats.command} · VN:${g.stats.martial}`}
+                                  onClick={onOpenGeneralsModal}
+                                />
                               );
                             })}
                           </div>
@@ -1027,17 +1034,23 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
               </div>
             );
           })()}
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* Cửa sổ chức năng các công trình khác (cố định kích thước chuẩn thống nhất) */}
-      {selectedBuilding && !isMovingBuilding && selectedBuilding.type !== 'main_hall' && (
-        <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 font-serif">
+      {selectedBuilding && !isMovingBuilding && selectedBuilding.type !== 'main_hall' &&
+        createPortal(
           <div
-            data-building-modal="true"
-            data-building-type={selectedBuilding.type}
-            className={`relative ${BUILDING_MODAL_FRAME_CLASS} flex flex-col min-h-0 px-8 py-6 text-[#261304] filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]`}
+            onClick={onClearSelection}
+            className="pointer-events-auto fixed inset-0 z-[2520] flex items-center justify-center bg-black/50 p-4 pt-[76px] font-serif"
           >
+            <div
+              data-building-modal="true"
+              data-building-type={selectedBuilding.type}
+              onClick={(e) => e.stopPropagation()}
+              className={`relative ${BUILDING_MODAL_FRAME_CLASS} flex flex-col min-h-0 px-8 py-6 text-[#261304] filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]`}
+            >
             <img
               src="/parchment_torn_horizontal.png"
               alt="Giấy gió công trình"
@@ -1149,17 +1162,24 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                         {selectedBuilding.type === 'barracks' && (
                           <div className="grid grid-cols-1 md:grid-cols-[205px_1fr] gap-3 h-full">
                             <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 p-3 flex flex-col justify-between items-center text-center">
-                              <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-[#f7eed8]/75 p-1.5 text-[11px]">
-                                <div className="font-bold text-[#6e4927]">Tướng Giám Sát</div>
-                                <div className="font-black text-[#8c2d19] truncate">
-                                  {supervisor ? supervisor.name : 'Chưa cắt cử'}
-                                </div>
+                              <div className="flex flex-col items-center gap-1">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#6e4927]">
+                                  Tướng Giám Sát
+                                </span>
+                                {supervisor ? (
+                                  <GeneralCardTile
+                                    general={supervisor}
+                                    size="xs"
+                                    onClick={() => setGeneralPickerMode('supervisor')}
+                                  />
+                                ) : (
+                                  <EmptyGeneralCardSlot
+                                    size="xs"
+                                    label="Cắt cử Tướng"
+                                    onClick={() => setGeneralPickerMode('supervisor')}
+                                  />
+                                )}
                               </div>
-                              <img
-                                src={getBuildingIconPath('barracks')}
-                                alt={spec.name}
-                                className="w-20 h-20 object-contain my-2 drop-shadow"
-                              />
                               <div className="space-y-1 w-full">
                                 <span className="inline-block rounded bg-[#8c2d19]/15 px-2.5 py-0.5 text-[10px] font-black text-[#8c2d19]">
                                   Trại Luyện Binh Lv.{lv}
@@ -1237,19 +1257,26 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                           const activeOrder = selectedBuilding.activeForgeOrder;
                           return (
                             <div className="grid grid-cols-1 md:grid-cols-[205px_1fr] gap-3 h-full">
-                              {/* Cột trái: Tướng Giám Sát + Minh họa Lò Rèn */}
+                              {/* Cột trái: Thẻ Bài Tướng Giám Sát + Lò Rèn */}
                               <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 p-3 flex flex-col justify-between items-center text-center">
-                                <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-[#f7eed8]/75 p-1.5 text-[11px]">
-                                  <div className="font-bold text-[#6e4927]">Tướng Giám Sát</div>
-                                  <div className="font-black text-[#8c2d19] truncate">
-                                    {supervisor ? supervisor.name : 'Chưa cắt cử'}
-                                  </div>
+                                <div className="flex flex-col items-center gap-1">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#6e4927]">
+                                    Tướng Giám Sát
+                                  </span>
+                                  {supervisor ? (
+                                    <GeneralCardTile
+                                      general={supervisor}
+                                      size="xs"
+                                      onClick={() => setGeneralPickerMode('supervisor')}
+                                    />
+                                  ) : (
+                                    <EmptyGeneralCardSlot
+                                      size="xs"
+                                      label="Cắt cử Tướng"
+                                      onClick={() => setGeneralPickerMode('supervisor')}
+                                    />
+                                  )}
                                 </div>
-                                <img
-                                  src={getBuildingIconPath('forge')}
-                                  alt="Lò Rèn"
-                                  className="w-20 h-20 object-contain my-2 drop-shadow"
-                                />
                                 <div className="space-y-1 w-full">
                                   <span className="inline-block rounded bg-amber-700/15 px-2.5 py-0.5 text-[10px] font-black text-amber-900">
                                     Thời gian đúc: {forgeSpec.totalDays} ngày{supervisor ? ' (-1 ngày)' : ''}
@@ -1351,17 +1378,24 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                           return (
                             <div className="grid grid-cols-1 md:grid-cols-[205px_1fr] gap-3 h-full">
                               <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 p-3 flex flex-col justify-between items-center text-center">
-                                <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-[#f7eed8]/75 p-1.5 text-[11px]">
-                                  <div className="font-bold text-[#6e4927]">Tướng Giám Sát</div>
-                                  <div className="font-black text-emerald-900 truncate">
-                                    {supervisor ? supervisor.name : 'Chưa cắt cử'}
-                                  </div>
+                                <div className="flex flex-col items-center gap-1">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#6e4927]">
+                                    Tướng Giám Sát
+                                  </span>
+                                  {supervisor ? (
+                                    <GeneralCardTile
+                                      general={supervisor}
+                                      size="xs"
+                                      onClick={() => setGeneralPickerMode('supervisor')}
+                                    />
+                                  ) : (
+                                    <EmptyGeneralCardSlot
+                                      size="xs"
+                                      label="Cắt cử Tướng"
+                                      onClick={() => setGeneralPickerMode('supervisor')}
+                                    />
+                                  )}
                                 </div>
-                                <img
-                                  src={getBuildingIconPath('farm')}
-                                  alt="Đồn Điền"
-                                  className="w-20 h-20 object-contain my-2 drop-shadow"
-                                />
                                 <div className="space-y-1 w-full">
                                   <span className="inline-block rounded bg-emerald-700/15 px-2.5 py-0.5 text-[10px] font-black text-emerald-900">
                                     Đồn Điền Lv.{lv}
@@ -1428,17 +1462,24 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                           return (
                             <div className="grid grid-cols-1 md:grid-cols-[205px_1fr] gap-3 h-full">
                               <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 p-3 flex flex-col justify-between items-center text-center">
-                                <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-[#f7eed8]/75 p-1.5 text-[11px]">
-                                  <div className="font-bold text-[#6e4927]">Tướng Giám Sát</div>
-                                  <div className="font-black text-[#8c2d19] truncate">
-                                    {supervisor ? supervisor.name : 'Chưa cắt cử'}
-                                  </div>
+                                <div className="flex flex-col items-center gap-1">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#6e4927]">
+                                    Tướng Giám Sát
+                                  </span>
+                                  {supervisor ? (
+                                    <GeneralCardTile
+                                      general={supervisor}
+                                      size="xs"
+                                      onClick={() => setGeneralPickerMode('supervisor')}
+                                    />
+                                  ) : (
+                                    <EmptyGeneralCardSlot
+                                      size="xs"
+                                      label="Cắt cử Tướng"
+                                      onClick={() => setGeneralPickerMode('supervisor')}
+                                    />
+                                  )}
                                 </div>
-                                <img
-                                  src={getBuildingIconPath('house')}
-                                  alt="Nhà Dân"
-                                  className="w-20 h-20 object-contain my-2 drop-shadow"
-                                />
                                 <div className="space-y-1 w-full">
                                   <span className="inline-block rounded bg-[#8c6b44]/20 px-2.5 py-0.5 text-[10px] font-black text-[#4a260a]">
                                     Nhà Dân Lv.{lv}
@@ -1664,17 +1705,24 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                             {watchtowerTab === 'scout' ? (
                               <div className="grid grid-cols-1 md:grid-cols-[205px_1fr] gap-3 flex-1 min-h-0">
                                 <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 p-3 flex flex-col justify-between items-center text-center">
-                                  <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-[#f7eed8]/75 p-1.5 text-[11px]">
-                                    <div className="font-bold text-[#6e4927]">Tướng Giám Sát</div>
-                                    <div className="font-black text-[#8c2d19] truncate">
-                                      {supervisor ? supervisor.name : 'Chưa cắt cử'}
-                                    </div>
+                                  <div className="flex flex-col items-center gap-1">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#6e4927]">
+                                      Tướng Giám Sát
+                                    </span>
+                                    {supervisor ? (
+                                      <GeneralCardTile
+                                        general={supervisor}
+                                        size="xs"
+                                        onClick={() => setGeneralPickerMode('supervisor')}
+                                      />
+                                    ) : (
+                                      <EmptyGeneralCardSlot
+                                        size="xs"
+                                        label="Cắt cử Tướng"
+                                        onClick={() => setGeneralPickerMode('supervisor')}
+                                      />
+                                    )}
                                   </div>
-                                  <img
-                                    src={getBuildingIconPath('watchtower')}
-                                    alt="Chòi Canh"
-                                    className="w-20 h-20 object-contain my-2 drop-shadow"
-                                  />
                                   <div className="space-y-1 w-full">
                                     <span className="inline-block rounded bg-emerald-700/15 px-2.5 py-0.5 text-[10px] font-black text-emerald-900">
                                       Chòi Canh Lv.{lv}
@@ -1737,19 +1785,26 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
 
                               return (
                                 <div className="grid grid-cols-1 md:grid-cols-[205px_1fr] gap-3 flex-1 min-h-0">
-                                  {/* Cột trái: Tướng Giám Sát + Minh họa Chòi Canh */}
+                                  {/* Cột trái: Thẻ Bài Tướng Giám Sát + Chòi Canh */}
                                   <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 p-3 flex flex-col justify-between items-center text-center">
-                                    <div className="w-full rounded-lg border border-[#8c6b44]/30 bg-[#f7eed8]/75 p-1.5 text-[11px]">
-                                      <div className="font-bold text-[#6e4927]">Tướng Giám Sát</div>
-                                      <div className="font-black text-[#8c2d19] truncate">
-                                        {supervisor ? supervisor.name : 'Chưa cắt cử'}
-                                      </div>
+                                    <div className="flex flex-col items-center gap-1">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#6e4927]">
+                                        Tướng Giám Sát
+                                      </span>
+                                      {supervisor ? (
+                                        <GeneralCardTile
+                                          general={supervisor}
+                                          size="xs"
+                                          onClick={() => setGeneralPickerMode('supervisor')}
+                                        />
+                                      ) : (
+                                        <EmptyGeneralCardSlot
+                                          size="xs"
+                                          label="Cắt cử Tướng"
+                                          onClick={() => setGeneralPickerMode('supervisor')}
+                                        />
+                                      )}
                                     </div>
-                                    <img
-                                      src={getBuildingIconPath('watchtower')}
-                                      alt="Chòi Canh"
-                                      className="w-20 h-20 object-contain my-2 drop-shadow"
-                                    />
                                     <div className="space-y-1 w-full">
                                       <span className="inline-block rounded bg-emerald-700/15 px-2.5 py-0.5 text-[10px] font-black text-emerald-900">
                                         Chòi Canh Lv.{lv}
@@ -1830,22 +1885,26 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                           </button>
                                         )}
                                       </div>
-                                      {!rareTask && lv >= 4 && rareCooldown === 0 && (
-                                        <select
-                                          value={chosenLeader}
-                                          onChange={(e) => setRareLeaderId(e.target.value)}
-                                          className="w-full rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2 py-1 text-[11px] font-bold text-[#261304]"
-                                        >
-                                          {generals.map((g) => (
-                                            <option key={g.id} value={g.id}>
-                                              {g.name}
-                                              {g.id === selectedBuilding.supervisorGeneralId
-                                                ? ' (Đang giám sát chòi này)'
-                                                : ''}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      )}
+                                      {!rareTask && lv >= 4 && rareCooldown === 0 && (() => {
+                                        const leaderGen = generals.find((g) => g.id === chosenLeader);
+                                        return (
+                                          <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#8c6b44]/20">
+                                            <span className="text-[11px] font-bold text-[#5c3e23]">
+                                              Lĩnh đội:{' '}
+                                              <strong className="text-[#8c2d19]">
+                                                {leaderGen ? leaderGen.name : 'Chưa chọn'}
+                                              </strong>
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() => setGeneralPickerMode('rare_hunt')}
+                                              className="rounded-lg border border-[#8c6b44]/45 bg-[#f7eed8] px-2.5 py-1 text-[11px] font-black text-[#261304] hover:bg-[#f4e4bc] cursor-pointer"
+                                            >
+                                              Chọn Thẻ Tướng
+                                            </button>
+                                          </div>
+                                        );
+                                      })()}
                                     </div>
                                   </div>
                                 </div>
@@ -2317,21 +2376,41 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                         {supportsSupervisor && (
                           <div className="rounded-lg border border-[#8c6b44]/35 bg-black/[0.04] px-3 py-1.5">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-black text-[#5c3e23] shrink-0">
-                                Tướng Giám Sát:
-                              </span>
-                              <select
-                                value={selectedBuilding.supervisorGeneralId || ''}
-                                onChange={(e) => onAssignSupervisor(selectedBuilding.id, e.target.value || null)}
-                                className="flex-1 rounded border border-[#8c6b44]/40 bg-[#f7eed8] px-2 py-1 text-xs font-bold text-[#261304]"
-                              >
-                                <option value="">-- Chưa cắt cử --</option>
-                                {generals.map((g) => (
-                                  <option key={g.id} value={g.id}>
-                                    {g.name} (TL:{g.stats.command} · VN:{g.stats.martial} · TR:{g.stats.intellect})
-                                  </option>
-                                ))}
-                              </select>
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-black text-[#5c3e23] shrink-0">
+                                  Tướng Giám Sát:
+                                </span>
+                                {supervisor ? (
+                                  <span className="text-xs font-black text-[#8c2d19] truncate">
+                                    {supervisor.name}{' '}
+                                    <span className="font-semibold text-[#5c3e23]">
+                                      (TL:{supervisor.stats.command} · VN:{supervisor.stats.martial} · TR:{supervisor.stats.intellect})
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="text-xs italic text-[#6e4927]">
+                                    Chưa cắt cử
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {supervisor && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onAssignSupervisor(selectedBuilding.id, null)}
+                                    className="rounded-md border border-[#8c2d19]/35 bg-[#8c2d19]/10 px-2 py-1 text-[11px] font-bold text-[#8c2d19] hover:bg-[#8c2d19]/20 cursor-pointer"
+                                  >
+                                    Bỏ
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setGeneralPickerMode('supervisor')}
+                                  className="rounded-md border border-[#8c6b44]/50 bg-[#f7eed8] px-2.5 py-1 text-[11px] font-black text-[#261304] hover:bg-[#f4e4bc] cursor-pointer shadow-xs"
+                                >
+                                  {supervisor ? 'Đổi Thẻ Tướng' : 'Chọn Thẻ Tướng'}
+                                </button>
+                              </div>
                             </div>
                           </div>
                         )}
@@ -2391,8 +2470,9 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
               );
             })()}
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* Giao diện Xây dựng: Thẻ phân loại giấy gió bên trái + Thẻ bài công trình giấy gió phía dưới */}
       {!isScout && isBuildPaletteOpen && (
@@ -2531,6 +2611,41 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
             <span className="relative z-10">Đóng</span>
           </button>
         </div>
+      )}
+      {selectedBuilding && generalPickerMode !== null && (
+        <GeneralCardPickerModal
+          isOpen
+          title={
+            generalPickerMode === 'supervisor'
+              ? `Cắt Cử Tướng Giám Sát · ${BASE_BUILDING_CATALOG[selectedBuilding.type].name}`
+              : 'Chọn Danh Tướng Lĩnh Đội Săn Bảo Vật'
+          }
+          subtitle="Nhấn vào thẻ bài danh tướng để chỉ định"
+          selectedGeneralId={
+            generalPickerMode === 'supervisor'
+              ? selectedBuilding.supervisorGeneralId ?? null
+              : rareLeaderId || selectedBuilding.supervisorGeneralId || generals[0]?.id || null
+          }
+          allowClear={generalPickerMode === 'supervisor'}
+          clearLabel="Bỏ cắt cử"
+          options={generals.map((g) => {
+            const supervised = layout.buildings.find((b) => b.supervisorGeneralId === g.id);
+            return {
+              general: g,
+              badgeText: supervised ? BASE_BUILDING_CATALOG[supervised.type].shortName : 'Rảnh',
+              badgeTone: supervised ? ('emerald' as const) : ('neutral' as const),
+              subLabel: `TL:${g.stats.command} · VN:${g.stats.martial} · TR:${g.stats.intellect}`,
+            };
+          })}
+          onSelect={(generalId) => {
+            if (generalPickerMode === 'supervisor') {
+              onAssignSupervisor(selectedBuilding.id, generalId);
+            } else if (generalId) {
+              setRareLeaderId(generalId);
+            }
+          }}
+          onClose={() => setGeneralPickerMode(null)}
+        />
       )}
     </div>
   );

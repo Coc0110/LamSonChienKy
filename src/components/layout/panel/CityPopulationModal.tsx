@@ -6,6 +6,7 @@ import type { ArmyRosterCounts } from '../../../types/armyFormation';
 import { TrainingSlider } from './TrainingSlider';
 import { UI_TEXT } from '../../../data/uiText';
 import { formatRemainingDays } from '../../../utils/formatters';
+import { EmptyGeneralCardSlot, GeneralCardTile } from '../../generals/GeneralCardTile';
 
 interface CityPopulationModalProps {
   city: CityNode;
@@ -184,16 +185,28 @@ export const CityPopulationModal: React.FC<CityPopulationModalProps> = ({
               </span>
             </div>
 
-            <ul className="space-y-1 text-xs text-[#261304] border-l-2 border-[#8c2d19]/40 pl-3 py-0.5">
-              <li>
-                <span className="text-[#6b4423]">Tân binh thao luyện: </span>
-                <strong className="font-bold text-[#b45309]">{training.traineesCount} tráng đinh</strong>
-              </li>
-              <li>
-                <span className="text-[#6b4423]">Vị tướng phụ trách: </span>
-                <strong className="text-[#261304] font-bold">{trainingGeneral?.name || 'Chưa chỉ định'}</strong>
-              </li>
-            </ul>
+            <div className="flex items-center gap-3 pt-1">
+              {trainingGeneral ? (
+                <GeneralCardTile
+                  general={trainingGeneral}
+                  size="xs"
+                  badgeText="Huấn luyện"
+                  badgeTone="red"
+                />
+              ) : (
+                <EmptyGeneralCardSlot size="xs" label="Chưa chỉ định" />
+              )}
+              <ul className="flex-1 space-y-1 text-xs text-[#261304] border-l-2 border-[#8c2d19]/40 pl-3 py-0.5">
+                <li>
+                  <span className="text-[#6b4423]">Tân binh thao luyện: </span>
+                  <strong className="font-bold text-[#b45309]">{training.traineesCount} tráng đinh</strong>
+                </li>
+                <li>
+                  <span className="text-[#6b4423]">Vị tướng phụ trách: </span>
+                  <strong className="text-[#261304] font-bold">{trainingGeneral?.name || 'Chưa chỉ định'}</strong>
+                </li>
+              </ul>
+            </div>
 
             {/* Thanh tiến độ */}
             <div className="w-full h-2 rounded-full bg-stone-900/20 overflow-hidden">

@@ -3,6 +3,8 @@ import { X, Minus, Plus } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { notify } from '../../store/dialogStore';
+import { EmptyGeneralCardSlot, GeneralCardTile } from '../generals/GeneralCardTile';
+import { GeneralCardPickerModal } from '../generals/GeneralCardPickerModal';
 import { TACTICAL_UNIT_CONFIGS } from '../../types/armyFormation';
 import type { ArmyRosterCounts } from '../../types/armyFormation';
 import {
@@ -81,6 +83,7 @@ export const ArmyRosterModal: React.FC = React.memo(() => {
 
   // Bản nháp gắn với biên chế đã lưu: đổi đạo quân / lưu xong thì tự trở về biên chế đã lưu
   const [draftState, setDraftState] = useState<{ base: ArmyRosterCounts; value: ArmyRosterCounts }>({ base: saved, value: saved });
+  const [isCommanderPickerOpen, setIsCommanderPickerOpen] = useState(false);
   const draft = draftState.base === saved ? draftState.value : saved;
 
   if (!isOpen) return null;
@@ -202,39 +205,39 @@ export const ArmyRosterModal: React.FC = React.memo(() => {
                 ))}
               </select>
 
-              <div className="p-2 rounded border border-[#8c6b44]/30 bg-black/[0.04] space-y-1">
-                <div className="font-bold text-[#8c2d19] uppercase tracking-wider">Ban Chỉ Huy ({staff.length}/3)</div>
-                {staff.length === 0 && <div className="italic text-[#704d2e]">Chưa bổ nhiệm tướng.</div>}
-                {staff.map(g => (
-                  <div key={g.id} className="flex items-center justify-between gap-1">
-                    <button
-                      onClick={() => setFormationCommander(formation.id, g.id)}
-                      className="text-left cursor-pointer hover:underline"
-                      title="Đặt làm Chủ tướng"
-                    >
-                      {g.id === formation.commanderGeneralId ? '★ ' : ''}{g.name}
-                      <span className="text-[#6b4423]"> (TL {g.stats.command} · VN {g.stats.martial} · ML {g.stats.intellect})</span>
-                    </button>
-                    <button
-                      onClick={() => removeGeneralFromFormation(formation.id, g.id)}
-                      className="text-[#8c2d19] cursor-pointer"
-                      title="Miễn nhiệm"
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                ))}
-                {staff.length < 3 && candidates.length > 0 && (
-                  <select
-                    value=""
-                    onChange={e => handleAssign(e.target.value)}
-                    className="w-full mt-1 p-1 rounded border border-[#8c6b44]/40 bg-[#f4e4bc]"
-                  >
-                    <option value="">+ Bổ nhiệm tướng…</option>
-                    {candidates.map(g => (
-                      <option key={g.id} value={g.id}>{g.name}</option>
-                    ))}
-                  </select>
+              <div className="p-2.5 rounded border border-[#8c6b44]/30 bg-black/[0.04] space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="font-bold text-[#8c2d19] uppercase tracking-wider">Ban Chỉ Huy ({staff.length}/3)</div>
+                  <span className="text-[10px] text-[#6b4423]">Nhấn thẻ đặt Chủ tướng</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 justify-items-center pt-0.5">
+                  {staff.map(g => {
+                    const isCommander = g.id === formation.commanderGeneralId;
+                    return (
+                      <GeneralCardTile
+                        key={g.id}
+                        general={g}
+                        size="xs"
+                        selected={isCommander}
+                        badgeText={isCommander ? '★ Chủ tướng' : 'Phó tướng'}
+                        badgeTone={isCommander ? 'red' : 'neutral'}
+                        subLabel={`TL:${g.stats.command}`}
+                        onClick={() => setFormationCommander(formation.id, g.id)}
+                        onRemove={() => removeGeneralFromFormation(formation.id, g.id)}
+                        removeTitle="Miễn nhiệm"
+                      />
+                    );
+                  })}
+                  {staff.length < 3 && candidates.length > 0 && (
+                    <EmptyGeneralCardSlot
+                      size="xs"
+                      label="Bổ nhiệm"
+                      onClick={() => setIsCommanderPickerOpen(true)}
+                    />
+                  )}
+                </div>
+                {staff.length === 0 && (
+                  <div className="italic text-[#704d2e] text-center">Chưa bổ nhiệm tướng.</div>
                 )}
               </div>
 
@@ -345,6 +348,22 @@ export const ArmyRosterModal: React.FC = React.memo(() => {
           </div>
         </div>
       </div>
+
+      <GeneralCardPickerModal
+        isOpen={isCommanderPickerOpen}
+        title={`Bổ Nhiệm Ban Chỉ Huy · ${formation.name}`}
+        subtitle="Chọn thẻ bài danh tướng tham gia ban chỉ huy đạo quân"
+        options={candidates.map(g => ({
+          general: g,
+          badgeText: `TL:${g.stats.command}`,
+          badgeTone: 'amber' as const,
+          subLabel: `TL:${g.stats.command} · VN:${g.stats.martial} · ML:${g.stats.intellect}`,
+        }))}
+        onSelect={generalId => {
+          if (generalId) handleAssign(generalId);
+        }}
+        onClose={() => setIsCommanderPickerOpen(false)}
+      />
     </div>
   );
 });
