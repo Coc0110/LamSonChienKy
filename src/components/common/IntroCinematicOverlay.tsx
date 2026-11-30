@@ -128,6 +128,7 @@ const IntroCinematicContent: React.FC = () => {
 
   const [stage, setStage] = useState<'dai_cao' | 'lung_nhai'>('dai_cao');
   const [lineIndex, setLineIndex] = useState(0);
+  const [prevImage, setPrevImage] = useState(POEM_STEPS[0].image);
   const [revealedChars, setRevealedChars] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(() => sounds.enabled);
 
@@ -184,6 +185,7 @@ const IntroCinematicContent: React.FC = () => {
 
   const advancePoemStep = useCallback(() => {
     if (lineIndex < POEM_STEPS.length - 1) {
+      setPrevImage(POEM_STEPS[lineIndex].image);
       setRevealedChars(0);
       setLineIndex((i) => i + 1);
     } else {
@@ -405,7 +407,6 @@ const IntroCinematicContent: React.FC = () => {
     (s) => s.stanzaIndex === currentStep.stanzaIndex && s.globalIdx <= lineIndex
   );
 
-  const uniqueBackgroundImages = Array.from(new Set(POEM_STEPS.map((s) => s.image)));
   const activeCenterIndex = ((Math.round(visualPos) % 18) + 18) % 18;
   const highlightedGeneralIdx = slammedCount > 0 ? slammedCount - 1 : -1;
 
@@ -419,6 +420,10 @@ const IntroCinematicContent: React.FC = () => {
         @keyframes kenBurnsSlow {
           0% { transform: scale(1) translate3d(0, 0, 0); }
           100% { transform: scale(1.08) translate3d(-1.2%, -0.8%, 0); }
+        }
+        @keyframes sceneFadeIn {
+          0% { opacity: 0; }
+          100% { opacity: 1; }
         }
         @keyframes cardSlamIn {
           0% {
@@ -480,27 +485,24 @@ const IntroCinematicContent: React.FC = () => {
           onClick={handlePoemScreenClick}
           className="relative h-full w-full cursor-pointer"
         >
-          {/* Lớp tranh nền khớp keyword từng câu thơ với crossfade mượt */}
+          {/* Lớp tranh nền khớp keyword từng câu thơ (giữ nền trước phía sau để không bao giờ lộ nền đen) */}
           <div className="absolute inset-0">
-            {uniqueBackgroundImages.map((imgSrc) => {
-              const active = imgSrc === currentStep.image;
-              return (
-                <img
-                  key={imgSrc}
-                  src={imgSrc}
-                  alt={currentStep.text}
-                  className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
-                    active ? 'opacity-100' : 'opacity-0'
-                  }`}
-                  style={
-                    active
-                      ? { animation: 'kenBurnsSlow 14s ease-in-out infinite alternate' }
-                      : undefined
-                  }
-                  draggable={false}
-                />
-              );
-            })}
+            <img
+              src={prevImage}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover"
+              draggable={false}
+            />
+            <img
+              key={currentStep.image}
+              src={currentStep.image}
+              alt={currentStep.text}
+              className="absolute inset-0 h-full w-full object-cover"
+              style={{
+                animation: 'sceneFadeIn 0.55s ease-out forwards, kenBurnsSlow 14s ease-in-out infinite alternate',
+              }}
+              draggable={false}
+            />
             <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/35 to-black/85" />
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_32%,rgba(0,0,0,0.72)_100%)]" />
           </div>
@@ -533,7 +535,7 @@ const IntroCinematicContent: React.FC = () => {
                         <span className="inline-block w-0.5 h-6 ml-1 bg-amber-300 align-middle animate-pulse" />
                       )}
                     </p>
-                    {step.stanzaBreakAfter && doneLine && step.text.slice(-3) !== '...' && (
+                    {step.stanzaBreakAfter && step.text.slice(-3) !== '...' && (
                       <div className="text-xl md:text-2xl font-black tracking-[0.45em] text-amber-200/85 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                         ...
                       </div>
@@ -666,7 +668,7 @@ const IntroCinematicContent: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/25 pb-2 mb-2.5">
                 <div className="flex items-center gap-2.5">
                   <img
-                    src="/generals/le_loi.png"
+                    src={orderedGenerals[0]?.portraitUrl || '/generals/le_loi.png'}
                     alt="Phụ đạo Lê Lợi"
                     className="h-9 w-9 rounded-lg border border-amber-400/60 object-cover"
                   />
