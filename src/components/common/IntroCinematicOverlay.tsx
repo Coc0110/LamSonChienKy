@@ -108,16 +108,25 @@ function buildStanzaSpeechPlan(stanzaIndex: number): {
   spans: StanzaSpeechSpan[];
 } {
   const indices = STANZA_LINE_INDICES[stanzaIndex] ?? [];
-  const rawSegments = indices.map((gi) => {
+  const rawSegments = indices.map((gi, localIdx) => {
     const step = POEM_STEPS[gi];
     const leadPrefix = step.lead ? `${step.lead} ` : '';
-    return { gi, leadPrefix, text: step.text, full: leadPrefix + step.text };
+    const full = leadPrefix + step.text;
+    const isLast = localIdx === indices.length - 1;
+    const sep = isLast
+      ? /[.!?]$/.test(step.text.trim())
+        ? ''
+        : '.'
+      : /[,!?:.]$/.test(step.text.trim())
+      ? ' '
+      : ', ';
+    return { gi, leadPrefix, text: step.text, full, sep };
   });
 
   const spans: StanzaSpeechSpan[] = rawSegments.map((seg, localIdx) => {
     const startChar = rawSegments
       .slice(0, localIdx)
-      .reduce((sum, prev) => sum + prev.full.length + 1, 0);
+      .reduce((sum, prev) => sum + prev.full.length + prev.sep.length, 0);
     return {
       globalIdx: seg.gi,
       startChar,
@@ -127,7 +136,7 @@ function buildStanzaSpeechPlan(stanzaIndex: number): {
   });
 
   return {
-    fullText: rawSegments.map((s) => s.full).join('\n'),
+    fullText: rawSegments.map((s) => s.full + s.sep).join(''),
     spans,
   };
 }
@@ -206,12 +215,14 @@ const IntroCinematicContent: React.FC = () => {
   const [stage, setStage] = useState<'dai_cao' | 'history_context' | 'lung_nhai'>('dai_cao');
   const [voiceEnabled, setVoiceEnabled] = useState(() => sounds.enabled);
 
-  // Stage 1: Bình Ngô Đại Cáo (từng khổ đọc liền mạch, chuyển ảnh mượt mờ dần -> hiện dần)
+  // Stage 1: Bình Ngô Đại Cáo (nhịp "," giữa các câu, nhịp "." giữa các khổ, chuyển ảnh hòa tan đồng thời)
   const [lineIndex, setLineIndex] = useState(0);
   const [revealedChars, setRevealedChars] = useState(0);
   const [isPoemFinished, setIsPoemFinished] = useState(false);
-  const [displayedImage, setDisplayedImage] = useState(POEM_STEPS[0].image);
-  const [imageFadingOut, setImageFadingOut] = useState(false);
+  const [imagePair, setImagePair] = useState<{ active: string; outgoing: string | null }>({
+    active: POEM_STEPS[0].image,
+    outgoing: null,
+  });
 
   // Stage 2: Tóm tắt bối cảnh lịch sử (màn hình đen, hiển thị trọn đoạn với hiệu ứng mờ -> hiện)
   const [historyIndex, setHistoryIndex] = useState(0);
@@ -314,21 +325,27 @@ const IntroCinematicContent: React.FC = () => {
     setActiveRegion3D({ cityId: base?.id || 'lam_son', mode: 'base_build' });
   }, [cities, setShowIntroCinematic, setActiveRegion3D]);
 
-  // Chuyển ảnh tuần tự: ảnh cũ mờ dần về tối rồi ảnh mới rõ dần lên
+  // Chuyển ảnh đồng thời chậm rãi: ảnh cũ mờ dần và ảnh mới hiện lên cùng lúc (1.15s)
+  const activePoemImage = imagePair.active;
   useEffect(() => {
-    if (stage !== 'dai_cao' || targetPoemImage === displayedImage) return;
-    const tFadeOut = window.setTimeout(() => setImageFadingOut(true), 0);
-    const tSwap = window.setTimeout(() => {
-      setDisplayedImage(targetPoemImage);
-      setImageFadingOut(false);
-    }, 360);
+    if (stage !== 'dai_cao' || targetPoemImage === activePoemImage) return;
+    const tStart = window.setTimeout(() => {
+      setImagePair((prev) =>
+        prev.active === targetPoemImage
+          ? prev
+          : { active: targetPoemImage, outgoing: prev.active }
+      );
+    }, 0);
+    const tClear = window.setTimeout(() => {
+      setImagePair((prev) => ({ ...prev, outgoing: null }));
+    }, 1200);
     return () => {
-      window.clearTimeout(tFadeOut);
-      window.clearTimeout(tSwap);
+      window.clearTimeout(tStart);
+      window.clearTimeout(tClear);
     };
-  }, [stage, targetPoemImage, displayedImage]);
+  }, [stage, targetPoemImage, activePoemImage]);
 
-  // Stage 1: Đọc liền mạch nguyên khổ thơ (không ngắt giọng giữa các câu cùng khổ)
+  // Stage 1: Đọc nguyên khổ thơ (ngắt nhẹ dấu "," giữa các câu trong khổ, ngắt dấu "." giữa các khổ)
   useEffect(() => {
     if (stage !== 'dai_cao' || isPoemFinished) return;
 
@@ -338,7 +355,7 @@ const IntroCinematicContent: React.FC = () => {
     minStanzaCharRef.current = matchingSpan ? matchingSpan.startChar : 0;
 
     const startTime = Date.now();
-    const charsPerSec = voiceEnabled ? 15.6 : 18.5;
+    const charsPerSec = voiceEnabled ? 14.2 : 16.5;
 
     const applyProgress = (charPos: number) => {
       const clamped = Math.max(minStanzaCharRef.current, Math.min(fullText.length, charPos));
@@ -389,9 +406,9 @@ const IntroCinematicContent: React.FC = () => {
 
     const cancelSpeak = speakIntroStanza(fullText, {
       enabled: voiceEnabled,
-      rate: 0.96,
+      rate: 0.9,
       pitch: 0.9,
-      pauseAfterMs: 1450,
+      pauseAfterMs: 750,
       onBoundary: (charIdx) => applyProgress(charIdx + 2),
       onEnd: finishStanza,
     });
@@ -656,6 +673,14 @@ const IntroCinematicContent: React.FC = () => {
           0% { transform: scale(1) translate3d(0, 0, 0); }
           100% { transform: scale(1.08) translate3d(-1.2%, -0.8%, 0); }
         }
+        @keyframes slowFadeOut {
+          0% { opacity: 1; }
+          100% { opacity: 0; }
+        }
+        @keyframes slowFadeIn {
+          0% { opacity: 0; }
+          100% { opacity: 1; }
+        }
         @keyframes cardSlamIn {
           0% {
             transform: translate3d(0, -180px, 300px) scale(1.9) rotate(-6deg);
@@ -719,14 +744,26 @@ const IntroCinematicContent: React.FC = () => {
           className={`relative h-full w-full ${!isPoemFinished ? 'cursor-pointer' : ''}`}
         >
           <div className="absolute inset-0 bg-black">
+            {imagePair.outgoing && (
+              <img
+                key={`out_${imagePair.outgoing}_${imagePair.active}`}
+                src={imagePair.outgoing}
+                alt=""
+                className="absolute inset-0 h-full w-full object-cover"
+                style={{ animation: 'slowFadeOut 1.15s ease-in-out forwards' }}
+                draggable={false}
+              />
+            )}
             <img
-              key={displayedImage}
-              src={displayedImage}
+              key={`in_${imagePair.active}`}
+              src={imagePair.active}
               alt={isPoemFinished ? 'Toàn cảnh khởi nghĩa Lam Sơn' : currentStep.text}
-              className={`absolute inset-0 h-full w-full object-cover transition-opacity ease-in-out ${
-                imageFadingOut ? 'opacity-0 duration-300' : 'opacity-100 duration-500'
-              }`}
-              style={{ animation: 'kenBurnsSlow 15s ease-in-out infinite alternate' }}
+              className="absolute inset-0 h-full w-full object-cover"
+              style={{
+                animation: imagePair.outgoing
+                  ? 'slowFadeIn 1.15s ease-in-out forwards, kenBurnsSlow 15s ease-in-out infinite alternate'
+                  : 'kenBurnsSlow 15s ease-in-out infinite alternate',
+              }}
               draggable={false}
             />
             <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/48 to-black/15" />
