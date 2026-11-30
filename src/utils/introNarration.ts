@@ -106,6 +106,9 @@ export function speakIntroStanza(
     const viVoice = pickVietnameseVoice(voices);
     if (viVoice) utterance.voice = viVoice;
 
+    const speakStartedAt = Date.now();
+    const minRealisticSpeechMs = Math.max(900, Math.min(10000, cleanText.length * 24));
+
     if (options?.onBoundary) {
       utterance.onboundary = (event) => {
         if (!cancelled && typeof event.charIndex === 'number') {
@@ -114,11 +117,28 @@ export function speakIntroStanza(
       };
     }
 
-    utterance.onend = () => triggerEnd(true);
-    utterance.onerror = () => triggerEnd(false);
+    utterance.onend = () => {
+      const elapsed = Date.now() - speakStartedAt;
+      if (elapsed < minRealisticSpeechMs) {
+        // Trình duyệt không đọc thực sự (vd: thiếu gói giọng vi-VN), giữ fallbackTimer chạy đúng nhịp đọc
+        return;
+      }
+      triggerEnd(true);
+    };
+    utterance.onerror = () => {
+      // Giữ nguyên fallbackTimer (hoặc chuyển sang nhịp đọc im lặng nếu timer đang là watchdog dài)
+      if (!cancelled && !handledEnd && options?.onEnd && typeof window !== 'undefined') {
+        clearTimers();
+        const remaining = Math.max(400, mutedReadingMs - (Date.now() - speakStartedAt));
+        fallbackTimer = window.setTimeout(() => triggerEnd(false), remaining);
+      }
+    };
 
     if (typeof window !== 'undefined' && options?.onEnd) {
-      fallbackTimer = window.setTimeout(() => triggerEnd(false), speechWatchdogMs);
+      fallbackTimer = window.setTimeout(
+        () => triggerEnd(false),
+        viVoice ? speechWatchdogMs : mutedReadingMs
+      );
     }
 
     window.speechSynthesis.speak(utterance);

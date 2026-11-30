@@ -33,7 +33,7 @@ const POEM_STEPS: PoemLineStep[] = [
   },
   {
     stanzaIndex: 0,
-    text: 'Bọn gian tà còn bán nước cầu vinh...',
+    text: 'Bọn gian tà còn bán nước cầu vinh',
     image: '/intro/line_04_traitors.jpg',
     stanzaBreakAfter: true,
   },
@@ -86,6 +86,51 @@ const POEM_STEPS: PoemLineStep[] = [
     image: '/intro/line_13_drawn_sword.jpg',
   },
 ];
+
+const POEM_SUMMARY_IMAGE = '/intro/intro_poem_summary.jpg';
+
+const STANZA_LINE_INDICES: number[][] = [0, 1, 2, 3].map((stIdx) =>
+  POEM_STEPS.reduce<number[]>((acc, s, i) => {
+    if (s.stanzaIndex === stIdx) acc.push(i);
+    return acc;
+  }, [])
+);
+
+interface StanzaSpeechSpan {
+  globalIdx: number;
+  startChar: number;
+  textStartChar: number;
+  endChar: number;
+}
+
+function buildStanzaSpeechPlan(stanzaIndex: number): {
+  fullText: string;
+  spans: StanzaSpeechSpan[];
+} {
+  const indices = STANZA_LINE_INDICES[stanzaIndex] ?? [];
+  const rawSegments = indices.map((gi) => {
+    const step = POEM_STEPS[gi];
+    const leadPrefix = step.lead ? `${step.lead} ` : '';
+    return { gi, leadPrefix, text: step.text, full: leadPrefix + step.text };
+  });
+
+  const spans: StanzaSpeechSpan[] = rawSegments.map((seg, localIdx) => {
+    const startChar = rawSegments
+      .slice(0, localIdx)
+      .reduce((sum, prev) => sum + prev.full.length + 1, 0);
+    return {
+      globalIdx: seg.gi,
+      startChar,
+      textStartChar: startChar + seg.leadPrefix.length,
+      endChar: startChar + seg.full.length,
+    };
+  });
+
+  return {
+    fullText: rawSegments.map((s) => s.full).join('\n'),
+    spans,
+  };
+}
 
 interface HistorySlide {
   eraLabel: string;
@@ -161,15 +206,16 @@ const IntroCinematicContent: React.FC = () => {
   const [stage, setStage] = useState<'dai_cao' | 'history_context' | 'lung_nhai'>('dai_cao');
   const [voiceEnabled, setVoiceEnabled] = useState(() => sounds.enabled);
 
-  // Stage 1: Bình Ngô Đại Cáo
+  // Stage 1: Bình Ngô Đại Cáo (từng khổ đọc liền mạch, chuyển ảnh mượt mờ dần -> hiện dần)
   const [lineIndex, setLineIndex] = useState(0);
-  const [prevImage, setPrevImage] = useState(POEM_STEPS[0].image);
   const [revealedChars, setRevealedChars] = useState(0);
   const [isPoemFinished, setIsPoemFinished] = useState(false);
+  const [displayedImage, setDisplayedImage] = useState(POEM_STEPS[0].image);
+  const [imageFadingOut, setImageFadingOut] = useState(false);
 
-  // Stage 2: Tóm tắt bối cảnh lịch sử (màn hình đen, bắt buộc click từng đoạn, không thể skip)
+  // Stage 2: Tóm tắt bối cảnh lịch sử (màn hình đen, hiển thị trọn đoạn với hiệu ứng mờ -> hiện)
   const [historyIndex, setHistoryIndex] = useState(0);
-  const [historyChars, setHistoryChars] = useState(0);
+  const [historyVisible, setHistoryVisible] = useState(true);
 
   // Stage 3: Hội Thề Lũng Nhai
   const [oathPart, setOathPart] = useState<0 | 1>(0);
@@ -180,14 +226,44 @@ const IntroCinematicContent: React.FC = () => {
   const [flippedId, setFlippedId] = useState<string | null>(null);
   const [isSwearingSeal, setIsSwearingSeal] = useState(false);
 
+  const lineIndexRef = useRef(0);
+  const minStanzaCharRef = useRef(0);
   const slammedCountRef = useRef(0);
   const targetPosRef = useRef(0);
+  const historyLockRef = useRef(false);
   const draggingRef = useRef<{
     active: boolean;
     startX: number;
     startTarget: number;
     moved: boolean;
   }>({ active: false, startX: 0, startTarget: 0, moved: false });
+
+  useEffect(() => {
+    lineIndexRef.current = lineIndex;
+  }, [lineIndex]);
+
+  useEffect(() => {
+    targetPosRef.current = targetPos;
+  }, [targetPos]);
+
+  useEffect(() => {
+    slammedCountRef.current = slammedCount;
+  }, [slammedCount]);
+
+  // Preload toàn bộ tranh Stage 1 + tranh tổng kết + tranh Lũng Nhai để chuyển cảnh không bị giật
+  useEffect(() => {
+    const urls = [
+      ...new Set([
+        ...POEM_STEPS.map((s) => s.image),
+        POEM_SUMMARY_IMAGE,
+        '/intro/intro_lung_nhai_hilltop.jpg',
+      ]),
+    ];
+    urls.forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+  }, []);
 
   const orderedGenerals = useMemo(() => {
     const byId = new Map(generals.map((g) => [g.id, g]));
@@ -207,7 +283,6 @@ const IntroCinematicContent: React.FC = () => {
     return picked.slice(0, 18);
   }, [generals]);
 
-  // Tính sẵn vị trí ký tự chính xác của từng danh tướng trong đoạn tấu cáo phần 1
   const oathPart1Data = useMemo(() => {
     const segments = orderedGenerals.map((g, i) =>
       i === 0 ? `${g.name} đứng đầu, với ` : i < orderedGenerals.length - 1 ? `${g.name}, ` : g.name
@@ -224,13 +299,10 @@ const IntroCinematicContent: React.FC = () => {
   }, [orderedGenerals]);
 
   const currentStep = POEM_STEPS[lineIndex] ?? POEM_STEPS[0];
-  const currentStepSpeakText = currentStep.lead
-    ? `${currentStep.lead} ${currentStep.text}`
-    : currentStep.text;
+  const activeStanzaIndex = currentStep.stanzaIndex;
   const isCurrentLineRevealed = revealedChars >= currentStep.text.length;
-
+  const targetPoemImage = isPoemFinished ? POEM_SUMMARY_IMAGE : currentStep.image;
   const currentHistory = HISTORY_SLIDES[historyIndex] ?? HISTORY_SLIDES[0];
-  const isCurrentHistoryRevealed = historyChars >= currentHistory.text.length;
 
   const enterLamSon3DBase = useCallback(() => {
     stopIntroNarration();
@@ -242,71 +314,95 @@ const IntroCinematicContent: React.FC = () => {
     setActiveRegion3D({ cityId: base?.id || 'lam_son', mode: 'base_build' });
   }, [cities, setShowIntroCinematic, setActiveRegion3D]);
 
-  const advancePoemStep = useCallback(() => {
-    if (lineIndex < POEM_STEPS.length - 1) {
-      setPrevImage(POEM_STEPS[lineIndex].image);
-      setRevealedChars(0);
-      setLineIndex((i) => i + 1);
-    } else {
-      setRevealedChars(POEM_STEPS[POEM_STEPS.length - 1].text.length);
-      setIsPoemFinished(true);
-    }
-  }, [lineIndex]);
+  // Chuyển ảnh tuần tự: ảnh cũ mờ dần về tối rồi ảnh mới rõ dần lên
+  useEffect(() => {
+    if (stage !== 'dai_cao' || targetPoemImage === displayedImage) return;
+    const tFadeOut = window.setTimeout(() => setImageFadingOut(true), 0);
+    const tSwap = window.setTimeout(() => {
+      setDisplayedImage(targetPoemImage);
+      setImageFadingOut(false);
+    }, 360);
+    return () => {
+      window.clearTimeout(tFadeOut);
+      window.clearTimeout(tSwap);
+    };
+  }, [stage, targetPoemImage, displayedImage]);
 
-  // Stage 1: Typewriter từng câu thơ
+  // Stage 1: Đọc liền mạch nguyên khổ thơ (không ngắt giọng giữa các câu cùng khổ)
   useEffect(() => {
     if (stage !== 'dai_cao' || isPoemFinished) return;
-    const stepLen = currentStep.text.length;
-    const id = window.setInterval(() => {
-      setRevealedChars((prev) => {
-        if (prev >= stepLen) {
-          window.clearInterval(id);
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, 28);
-    return () => window.clearInterval(id);
-  }, [stage, isPoemFinished, lineIndex, currentStep.text.length]);
 
-  // Stage 1: Đọc lời thơ liên mạch giữa các câu trong đoạn, nghỉ lâu hơn giữa các đoạn
-  useEffect(() => {
-    if (stage !== 'dai_cao' || isPoemFinished) return;
-    const pauseMs = currentStep.stanzaBreakAfter ? 1450 : 120;
-    const cancelSpeak = speakIntroStanza(currentStepSpeakText, {
+    const { fullText, spans } = buildStanzaSpeechPlan(activeStanzaIndex);
+    const currentIdxAtStart = lineIndexRef.current;
+    const matchingSpan = spans.find((sp) => sp.globalIdx === currentIdxAtStart);
+    minStanzaCharRef.current = matchingSpan ? matchingSpan.startChar : 0;
+
+    const startTime = Date.now();
+    const charsPerSec = voiceEnabled ? 15.6 : 18.5;
+
+    const applyProgress = (charPos: number) => {
+      const clamped = Math.max(minStanzaCharRef.current, Math.min(fullText.length, charPos));
+      minStanzaCharRef.current = clamped;
+
+      const activeSpan =
+        spans.find((sp) => clamped <= sp.endChar) ?? spans[spans.length - 1];
+      if (!activeSpan) return;
+
+      const stepObj = POEM_STEPS[activeSpan.globalIdx];
+      const charsInLine = Math.max(
+        0,
+        Math.min(stepObj.text.length, clamped - activeSpan.textStartChar)
+      );
+
+      if (activeSpan.globalIdx > lineIndexRef.current) {
+        lineIndexRef.current = activeSpan.globalIdx;
+        setLineIndex(activeSpan.globalIdx);
+      }
+      if (activeSpan.globalIdx >= lineIndexRef.current) {
+        setRevealedChars(charsInLine);
+      }
+    };
+
+    const clockId = window.setInterval(() => {
+      const elapsedSec = (Date.now() - startTime) / 1000;
+      const simulated = (matchingSpan ? matchingSpan.startChar : 0) + Math.floor(elapsedSec * charsPerSec);
+      applyProgress(simulated);
+    }, 36);
+
+    const finishStanza = () => {
+      const lastSpan = spans[spans.length - 1];
+      if (lastSpan) {
+        lineIndexRef.current = lastSpan.globalIdx;
+        setLineIndex(lastSpan.globalIdx);
+        setRevealedChars(POEM_STEPS[lastSpan.globalIdx].text.length);
+      }
+      if (activeStanzaIndex < STANZA_LINE_INDICES.length - 1) {
+        const nextFirstIdx = STANZA_LINE_INDICES[activeStanzaIndex + 1][0];
+        minStanzaCharRef.current = 0;
+        lineIndexRef.current = nextFirstIdx;
+        setLineIndex(nextFirstIdx);
+        setRevealedChars(0);
+      } else {
+        setIsPoemFinished(true);
+      }
+    };
+
+    const cancelSpeak = speakIntroStanza(fullText, {
       enabled: voiceEnabled,
-      rate: 0.94,
+      rate: 0.96,
       pitch: 0.9,
-      pauseAfterMs: pauseMs,
-      onEnd: advancePoemStep,
+      pauseAfterMs: 1450,
+      onBoundary: (charIdx) => applyProgress(charIdx + 2),
+      onEnd: finishStanza,
     });
-    return () => cancelSpeak();
-  }, [
-    stage,
-    isPoemFinished,
-    lineIndex,
-    currentStepSpeakText,
-    currentStep.stanzaBreakAfter,
-    voiceEnabled,
-    advancePoemStep,
-  ]);
 
-  // Stage 2: Typewriter & giọng đọc từng mốc lịch sử (không tự chuyển — bắt buộc người chơi click)
-  useEffect(() => {
-    if (stage !== 'history_context') return;
-    const targetLen = currentHistory.text.length;
-    const id = window.setInterval(() => {
-      setHistoryChars((prev) => {
-        if (prev >= targetLen) {
-          window.clearInterval(id);
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, 22);
-    return () => window.clearInterval(id);
-  }, [stage, historyIndex, currentHistory.text.length]);
+    return () => {
+      window.clearInterval(clockId);
+      cancelSpeak();
+    };
+  }, [stage, isPoemFinished, activeStanzaIndex, voiceEnabled]);
 
+  // Stage 2: Giọng đọc từng mốc lịch sử (chỉ đọc, không tự chuyển cảnh)
   useEffect(() => {
     if (stage !== 'history_context') return;
     const cancelSpeak = speakIntroStanza(currentHistory.text, {
@@ -316,14 +412,6 @@ const IntroCinematicContent: React.FC = () => {
     });
     return () => cancelSpeak();
   }, [stage, historyIndex, currentHistory.text, voiceEnabled]);
-
-  useEffect(() => {
-    targetPosRef.current = targetPos;
-  }, [targetPos]);
-
-  useEffect(() => {
-    slammedCountRef.current = slammedCount;
-  }, [slammedCount]);
 
   // Stage 3: Vòng lặp lò xo rAF mượt mà cho vòng xoay 18 thẻ đồng
   useEffect(() => {
@@ -349,7 +437,16 @@ const IntroCinematicContent: React.FC = () => {
     const startTime = Date.now();
     let maxCharProgress = 0;
     let rotateTimer: number | null = null;
+    let ringReadyTimer: number | null = null;
     let completedAllCards = false;
+    let speechCompleted = false;
+    let ringCompleted = false;
+
+    const tryAdvanceToPart2 = () => {
+      if (speechCompleted && ringCompleted) {
+        setOathPart(1);
+      }
+    };
 
     const syncSlamsUpTo = (charPos: number) => {
       if (charPos > maxCharProgress) maxCharProgress = charPos;
@@ -369,12 +466,16 @@ const IntroCinematicContent: React.FC = () => {
         completedAllCards = true;
         rotateTimer = window.setTimeout(() => {
           setLastSlammedIdx(null);
-          setTargetPos(18); // Xoay vòng đưa Lê Lợi từ bên phải về chính giữa khi sang phần kết
+          setTargetPos(18);
+          ringReadyTimer = window.setTimeout(() => {
+            ringCompleted = true;
+            tryAdvanceToPart2();
+          }, 900);
         }, 1200);
       }
     };
 
-    const charsPerSec = voiceEnabled ? 14.5 : 17.5;
+    const charsPerSec = voiceEnabled ? 15.0 : 17.5;
     const clockId = window.setInterval(() => {
       const elapsedSec = (Date.now() - startTime) / 1000;
       syncSlamsUpTo(Math.floor(elapsedSec * charsPerSec));
@@ -387,14 +488,15 @@ const IntroCinematicContent: React.FC = () => {
       pauseAfterMs: 900,
       onBoundary: (charIdx) => syncSlamsUpTo(charIdx + 2),
       onEnd: () => {
-        syncSlamsUpTo(fullText.length);
-        setOathPart(1);
+        speechCompleted = true;
+        tryAdvanceToPart2();
       },
     });
 
     return () => {
       window.clearInterval(clockId);
       if (rotateTimer !== null) window.clearTimeout(rotateTimer);
+      if (ringReadyTimer !== null) window.clearTimeout(ringReadyTimer);
       cancelSpeak();
     };
   }, [stage, oathPart, oathPart1Data, orderedGenerals.length, voiceEnabled]);
@@ -425,38 +527,60 @@ const IntroCinematicContent: React.FC = () => {
 
   const handlePoemScreenClick = () => {
     if (stage !== 'dai_cao' || isPoemFinished) return;
+    const { spans } = buildStanzaSpeechPlan(activeStanzaIndex);
+    const curSpan = spans.find((sp) => sp.globalIdx === lineIndex);
+
     if (!isCurrentLineRevealed) {
+      if (curSpan) minStanzaCharRef.current = Math.max(minStanzaCharRef.current, curSpan.endChar);
       setRevealedChars(currentStep.text.length);
       return;
     }
+
     sounds.playPaper();
-    advancePoemStep();
+    if (lineIndex < POEM_STEPS.length - 1) {
+      const nextStep = POEM_STEPS[lineIndex + 1];
+      if (nextStep.stanzaIndex === activeStanzaIndex) {
+        const nextSpan = spans.find((sp) => sp.globalIdx === lineIndex + 1);
+        if (nextSpan) minStanzaCharRef.current = Math.max(minStanzaCharRef.current, nextSpan.startChar);
+      } else {
+        minStanzaCharRef.current = 0;
+      }
+      lineIndexRef.current = lineIndex + 1;
+      setLineIndex(lineIndex + 1);
+      setRevealedChars(0);
+    } else {
+      setIsPoemFinished(true);
+    }
   };
 
   const handleEnterHistoryContext = (e: React.MouseEvent) => {
     e.stopPropagation();
     stopIntroNarration();
     sounds.playPaper();
+    historyLockRef.current = false;
     setHistoryIndex(0);
-    setHistoryChars(0);
+    setHistoryVisible(true);
     setStage('history_context');
   };
 
   const handleHistoryScreenClick = () => {
-    if (stage !== 'history_context') return;
-    if (!isCurrentHistoryRevealed) {
-      setHistoryChars(currentHistory.text.length);
-      return;
-    }
+    if (stage !== 'history_context' || historyLockRef.current) return;
+    historyLockRef.current = true;
     sounds.playPaper();
-    if (historyIndex < HISTORY_SLIDES.length - 1) {
-      setHistoryChars(0);
-      setHistoryIndex((idx) => idx + 1);
-    } else {
-      stopIntroNarration();
-      sounds.playDrum();
-      setStage('lung_nhai');
-    }
+    setHistoryVisible(false);
+
+    window.setTimeout(() => {
+      if (historyIndex < HISTORY_SLIDES.length - 1) {
+        setHistoryIndex((idx) => idx + 1);
+        setHistoryVisible(true);
+        historyLockRef.current = false;
+      } else {
+        stopIntroNarration();
+        sounds.playDrum();
+        historyLockRef.current = false;
+        setStage('lung_nhai');
+      }
+    }, 360);
   };
 
   const handleFastForwardOath = () => {
@@ -517,7 +641,7 @@ const IntroCinematicContent: React.FC = () => {
     setTargetPos((p) => Math.round(p + (delta > 0 ? 1 : -1)));
   };
 
-  const accumulatedSteps = POEM_STEPS.slice(0, lineIndex + 1);
+  const accumulatedSteps = POEM_STEPS.slice(0, (isPoemFinished ? POEM_STEPS.length - 1 : lineIndex) + 1);
   const activeCenterIndex = ((Math.round(visualPos) % 18) + 18) % 18;
   const highlightedGeneralIdx = slammedCount > 0 ? slammedCount - 1 : -1;
 
@@ -531,10 +655,6 @@ const IntroCinematicContent: React.FC = () => {
         @keyframes kenBurnsSlow {
           0% { transform: scale(1) translate3d(0, 0, 0); }
           100% { transform: scale(1.08) translate3d(-1.2%, -0.8%, 0); }
-        }
-        @keyframes sceneFadeIn {
-          0% { opacity: 0; }
-          100% { opacity: 1; }
         }
         @keyframes cardSlamIn {
           0% {
@@ -591,36 +711,29 @@ const IntroCinematicContent: React.FC = () => {
       </div>
 
       {/* ==================================================================== */}
-      {/* GIAI ĐOẠN 1: ĐẠI CÁO BÌNH NGÔ (CĂN TRÁI, HIỂN THỊ TRỌN TRÍCH ĐOẠN)   */}
+      {/* GIAI ĐOẠN 1: ĐẠI CÁO BÌNH NGÔ (CĂN TRÁI, MỜ DẦN -> RÕ DẦN THEO CÂU)   */}
       {/* ==================================================================== */}
       {stage === 'dai_cao' && (
         <div
           onClick={handlePoemScreenClick}
           className={`relative h-full w-full ${!isPoemFinished ? 'cursor-pointer' : ''}`}
         >
-          <div className="absolute inset-0">
+          <div className="absolute inset-0 bg-black">
             <img
-              src={prevImage}
-              alt=""
-              className="absolute inset-0 h-full w-full object-cover"
+              key={displayedImage}
+              src={displayedImage}
+              alt={isPoemFinished ? 'Toàn cảnh khởi nghĩa Lam Sơn' : currentStep.text}
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity ease-in-out ${
+                imageFadingOut ? 'opacity-0 duration-300' : 'opacity-100 duration-500'
+              }`}
+              style={{ animation: 'kenBurnsSlow 15s ease-in-out infinite alternate' }}
               draggable={false}
             />
-            <img
-              key={currentStep.image}
-              src={currentStep.image}
-              alt={currentStep.text}
-              className="absolute inset-0 h-full w-full object-cover"
-              style={{
-                animation:
-                  'sceneFadeIn 0.55s ease-out forwards, kenBurnsSlow 14s ease-in-out infinite alternate',
-              }}
-              draggable={false}
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/50 to-black/20" />
+            <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/48 to-black/15" />
             <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/65" />
           </div>
 
-          <div className="relative z-20 flex h-full w-full flex-col items-start justify-center pl-8 md:pl-14 pr-6 py-10">
+          <div className="relative z-20 flex h-full w-full flex-col items-start justify-center pl-8 md:pl-14 pr-6 py-8">
             <div className="max-w-2xl text-left space-y-0.5">
               {accumulatedSteps.map((step, idx) => {
                 const isCurrent = idx === lineIndex && !isPoemFinished;
@@ -637,7 +750,7 @@ const IntroCinematicContent: React.FC = () => {
                       </div>
                     )}
                     <p
-                      className={`leading-[1.4] tracking-wide drop-shadow-[0_2px_10px_rgba(0,0,0,0.98)] transition-colors duration-300 ${
+                      className={`leading-[1.38] tracking-wide drop-shadow-[0_2px_10px_rgba(0,0,0,0.98)] transition-colors duration-300 ${
                         isCurrent
                           ? 'text-[15px] md:text-[18px] font-black text-amber-50'
                           : 'text-[14px] md:text-[16px] font-semibold text-amber-100/85'
@@ -648,7 +761,7 @@ const IntroCinematicContent: React.FC = () => {
                         <span className="inline-block w-0.5 h-4 ml-1 bg-amber-300 align-middle animate-pulse" />
                       )}
                     </p>
-                    {step.stanzaBreakAfter && step.text.slice(-3) !== '...' && (
+                    {step.stanzaBreakAfter && (
                       <div className="pb-1 text-sm md:text-base font-black tracking-[0.35em] text-amber-300/85 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
                         ...
                       </div>
@@ -686,29 +799,30 @@ const IntroCinematicContent: React.FC = () => {
       )}
 
       {/* ==================================================================== */}
-      {/* GIAI ĐOẠN 2: MÀN HÌNH ĐEN — TÓM TẮT BỐI CẢNH LỊCH SỬ (BẮT BUỘC CLICK)*/}
+      {/* GIAI ĐOẠN 2: MÀN HÌNH ĐEN — BỐI CẢNH LỊCH SỬ (MỜ ĐI -> HIỆN RÕ LÊN)  */}
       {/* ==================================================================== */}
       {stage === 'history_context' && (
         <div
           onClick={handleHistoryScreenClick}
           className="relative flex h-full w-full flex-col items-center justify-center bg-black px-8 md:px-16 text-center cursor-pointer"
         >
-          <div className="max-w-3xl space-y-5">
+          <div
+            className={`max-w-3xl space-y-5 transition-all ease-out ${
+              historyVisible
+                ? 'opacity-100 translate-y-0 duration-700'
+                : 'opacity-0 -translate-y-2 duration-300'
+            }`}
+          >
             <div className="text-xs md:text-sm font-black uppercase tracking-[0.28em] text-amber-400/90">
               {currentHistory.eraLabel}
             </div>
 
-            <p className="min-h-[120px] text-lg md:text-2xl font-bold leading-relaxed tracking-wide text-amber-50">
-              {currentHistory.text.slice(0, historyChars)}
-              {!isCurrentHistoryRevealed && (
-                <span className="inline-block w-0.5 h-6 ml-1 bg-amber-300 align-middle animate-pulse" />
-              )}
+            <p className="min-h-[110px] text-lg md:text-2xl font-bold leading-relaxed tracking-wide text-amber-50">
+              {currentHistory.text}
             </p>
 
             <div className="pt-4 text-xs font-semibold uppercase tracking-[0.2em] text-amber-200/70 animate-pulse">
-              {!isCurrentHistoryRevealed
-                ? 'Nhấn chuột để hiện trọn câu'
-                : historyIndex < HISTORY_SLIDES.length - 1
+              {historyIndex < HISTORY_SLIDES.length - 1
                 ? `Nhấn chuột để tiếp tục (${historyIndex + 1}/${HISTORY_SLIDES.length})`
                 : `Nhấn chuột để bước vào Hội Thề Lũng Nhai (${historyIndex + 1}/${HISTORY_SLIDES.length})`}
             </div>
@@ -741,7 +855,6 @@ const IntroCinematicContent: React.FC = () => {
             </h2>
           </div>
 
-          {/* Vùng trung tâm: 18 thẻ đồng cỡ lớn (md) bay đập vào giữa & xếp thành vòng tròn */}
           <div
             className={`relative z-20 flex-1 flex items-center justify-center overflow-hidden ${
               canDragRing ? 'cursor-grab active:cursor-grabbing' : ''
@@ -757,7 +870,6 @@ const IntroCinematicContent: React.FC = () => {
               {orderedGenerals.map((g, idx) => {
                 if (idx >= slammedCount) return null;
 
-                // Luôn dùng modulo vòng tròn từ đầu để Lê Lợi chạy tự nhiên từ bên phải vào từ lúc thẻ 14..18
                 const diff = mod18SignedDiff(idx, visualPos);
                 if (Math.abs(diff) > 5.2) return null;
 
@@ -817,7 +929,6 @@ const IntroCinematicContent: React.FC = () => {
             )}
           </div>
 
-          {/* Hộp thoại tấu cáo phía dưới màn hình */}
           <div className="relative z-30 mx-auto mb-3.5 w-[calc(100%-2rem)] max-w-4xl">
             <div
               onClick={oathPart === 0 ? handleFastForwardOath : undefined}
