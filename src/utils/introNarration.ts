@@ -39,6 +39,7 @@ export function speakIntroStanza(
     pauseAfterMs?: number;
     fallbackDurationMs?: number;
     onBoundary?: (charIndex: number) => void;
+    onPauseStart?: () => void;
     onEnd?: () => void;
   }
 ): () => void {
@@ -76,7 +77,9 @@ export function speakIntroStanza(
     if (handledEnd || cancelled || !options?.onEnd) return;
     handledEnd = true;
     clearTimers();
-    if (withPause && pauseAfterMs > 0 && typeof window !== 'undefined') {
+    const shouldPause = (withPause || Boolean(options?.onPauseStart)) && pauseAfterMs > 0;
+    if (shouldPause && typeof window !== 'undefined') {
+      options?.onPauseStart?.();
       postPauseTimer = window.setTimeout(() => {
         if (!cancelled) options.onEnd?.();
       }, pauseAfterMs);

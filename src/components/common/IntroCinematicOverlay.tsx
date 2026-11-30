@@ -215,13 +215,21 @@ const IntroCinematicContent: React.FC = () => {
   const [stage, setStage] = useState<'dai_cao' | 'history_context' | 'lung_nhai'>('dai_cao');
   const [voiceEnabled, setVoiceEnabled] = useState(() => sounds.enabled);
 
-  // Stage 1: Bình Ngô Đại Cáo (nhịp "," giữa các câu, nhịp "." giữa các khổ, chuyển ảnh hòa tan đồng thời)
+  // Stage 1: Bình Ngô Đại Cáo (nhịp "," giữa các câu, khoảng nghỉ mờ về nền đen giữa các khổ)
   const [lineIndex, setLineIndex] = useState(0);
   const [revealedChars, setRevealedChars] = useState(0);
   const [isPoemFinished, setIsPoemFinished] = useState(false);
-  const [imagePair, setImagePair] = useState<{ active: string; outgoing: string | null }>({
+  const [isInterStanzaDip, setIsInterStanzaDip] = useState(false);
+  const [imagePair, setImagePair] = useState<{
+    active: string | null;
+    outgoing: string | null;
+    fadeDurationMs: number;
+    fadeIn: boolean;
+  }>({
     active: POEM_STEPS[0].image,
     outgoing: null,
+    fadeDurationMs: 1150,
+    fadeIn: true,
   });
 
   // Stage 2: Tóm tắt bối cảnh lịch sử (màn hình đen, hiển thị trọn đoạn với hiệu ứng mờ -> hiện)
@@ -238,6 +246,7 @@ const IntroCinematicContent: React.FC = () => {
   const [isSwearingSeal, setIsSwearingSeal] = useState(false);
 
   const lineIndexRef = useRef(0);
+  const lastStanzaRef = useRef(0);
   const minStanzaCharRef = useRef(0);
   const slammedCountRef = useRef(0);
   const targetPosRef = useRef(0);
@@ -325,15 +334,60 @@ const IntroCinematicContent: React.FC = () => {
     setActiveRegion3D({ cityId: base?.id || 'lam_son', mode: 'base_build' });
   }, [cities, setShowIntroCinematic, setActiveRegion3D]);
 
-  // Chuyển ảnh đồng thời chậm rãi: ảnh cũ mờ dần và ảnh mới hiện lên cùng lúc (1.15s)
+  // Chuyển ảnh: mờ về nền đen giữa các khổ, hòa tan đồng thời chậm rãi trong cùng khổ
   const activePoemImage = imagePair.active;
   useEffect(() => {
-    if (stage !== 'dai_cao' || targetPoemImage === activePoemImage) return;
+    if (stage !== 'dai_cao' || isInterStanzaDip || targetPoemImage === activePoemImage) return;
+    const targetStanza = isPoemFinished ? -1 : currentStep.stanzaIndex;
+    const isStanzaJump = targetStanza !== lastStanzaRef.current;
+
+    if (activePoemImage === null) {
+      lastStanzaRef.current = targetStanza;
+      const tShow = window.setTimeout(() => {
+        setImagePair({
+          active: targetPoemImage,
+          outgoing: null,
+          fadeDurationMs: 1150,
+          fadeIn: true,
+        });
+      }, 0);
+      return () => window.clearTimeout(tShow);
+    }
+
+    if (isStanzaJump) {
+      lastStanzaRef.current = targetStanza;
+      const tDip = window.setTimeout(() => {
+        setImagePair((prev) => ({
+          active: null,
+          outgoing: prev.active,
+          fadeDurationMs: 450,
+          fadeIn: false,
+        }));
+      }, 0);
+      const tRise = window.setTimeout(() => {
+        setImagePair({
+          active: targetPoemImage,
+          outgoing: null,
+          fadeDurationMs: 1150,
+          fadeIn: true,
+        });
+      }, 480);
+      return () => {
+        window.clearTimeout(tDip);
+        window.clearTimeout(tRise);
+      };
+    }
+
     const tStart = window.setTimeout(() => {
       setImagePair((prev) =>
         prev.active === targetPoemImage
           ? prev
-          : { active: targetPoemImage, outgoing: prev.active }
+          : {
+              active: targetPoemImage,
+              outgoing: prev.active,
+              fadeDurationMs: 1150,
+              fadeIn: true,
+            }
       );
     }, 0);
     const tClear = window.setTimeout(() => {
@@ -343,9 +397,9 @@ const IntroCinematicContent: React.FC = () => {
       window.clearTimeout(tStart);
       window.clearTimeout(tClear);
     };
-  }, [stage, targetPoemImage, activePoemImage]);
+  }, [stage, isInterStanzaDip, targetPoemImage, activePoemImage, isPoemFinished, currentStep.stanzaIndex]);
 
-  // Stage 1: Đọc nguyên khổ thơ (ngắt nhẹ dấu "," giữa các câu trong khổ, ngắt dấu "." giữa các khổ)
+  // Stage 1: Đọc nguyên khổ thơ (ngắt nhẹ dấu "," giữa các câu trong khổ, mờ về nền đen trong lúc nghỉ giữa khổ)
   useEffect(() => {
     if (stage !== 'dai_cao' || isPoemFinished) return;
 
@@ -387,6 +441,7 @@ const IntroCinematicContent: React.FC = () => {
     }, 36);
 
     const finishStanza = () => {
+      setIsInterStanzaDip(false);
       const lastSpan = spans[spans.length - 1];
       if (lastSpan) {
         lineIndexRef.current = lastSpan.globalIdx;
@@ -408,8 +463,21 @@ const IntroCinematicContent: React.FC = () => {
       enabled: voiceEnabled,
       rate: 0.9,
       pitch: 0.9,
-      pauseAfterMs: 750,
+      pauseAfterMs: 850,
       onBoundary: (charIdx) => applyProgress(charIdx + 2),
+      onPauseStart: () => {
+        setIsInterStanzaDip(true);
+        setImagePair((prev) =>
+          prev.active
+            ? {
+                active: null,
+                outgoing: prev.active,
+                fadeDurationMs: 780,
+                fadeIn: false,
+              }
+            : prev
+        );
+      },
       onEnd: finishStanza,
     });
 
@@ -544,6 +612,7 @@ const IntroCinematicContent: React.FC = () => {
 
   const handlePoemScreenClick = () => {
     if (stage !== 'dai_cao' || isPoemFinished) return;
+    setIsInterStanzaDip(false);
     const { spans } = buildStanzaSpeechPlan(activeStanzaIndex);
     const curSpan = spans.find((sp) => sp.globalIdx === lineIndex);
 
@@ -746,26 +815,30 @@ const IntroCinematicContent: React.FC = () => {
           <div className="absolute inset-0 bg-black">
             {imagePair.outgoing && (
               <img
-                key={`out_${imagePair.outgoing}_${imagePair.active}`}
+                key={`out_${imagePair.outgoing}_${imagePair.active ?? 'black'}`}
                 src={imagePair.outgoing}
                 alt=""
                 className="absolute inset-0 h-full w-full object-cover"
-                style={{ animation: 'slowFadeOut 1.15s ease-in-out forwards' }}
+                style={{
+                  animation: `slowFadeOut ${imagePair.fadeDurationMs}ms ease-in-out forwards`,
+                }}
                 draggable={false}
               />
             )}
-            <img
-              key={`in_${imagePair.active}`}
-              src={imagePair.active}
-              alt={isPoemFinished ? 'Toàn cảnh khởi nghĩa Lam Sơn' : currentStep.text}
-              className="absolute inset-0 h-full w-full object-cover"
-              style={{
-                animation: imagePair.outgoing
-                  ? 'slowFadeIn 1.15s ease-in-out forwards, kenBurnsSlow 15s ease-in-out infinite alternate'
-                  : 'kenBurnsSlow 15s ease-in-out infinite alternate',
-              }}
-              draggable={false}
-            />
+            {imagePair.active && (
+              <img
+                key={`in_${imagePair.active}`}
+                src={imagePair.active}
+                alt={isPoemFinished ? 'Toàn cảnh khởi nghĩa Lam Sơn' : currentStep.text}
+                className="absolute inset-0 h-full w-full object-cover"
+                style={{
+                  animation: imagePair.fadeIn
+                    ? `slowFadeIn ${imagePair.fadeDurationMs}ms ease-in-out forwards, kenBurnsSlow 15s ease-in-out infinite alternate`
+                    : 'kenBurnsSlow 15s ease-in-out infinite alternate',
+                }}
+                draggable={false}
+              />
+            )}
             <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/48 to-black/15" />
             <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/65" />
           </div>
@@ -871,13 +944,16 @@ const IntroCinematicContent: React.FC = () => {
       {/* GIAI ĐOẠN 3: HỘI THỀ LŨNG NHAI — THẺ LỚN ĐẬP ĐÚNG NHỊP & VÒNG TRÒN   */}
       {/* ==================================================================== */}
       {stage === 'lung_nhai' && (
-        <div className="relative flex h-full w-full flex-col justify-between">
-          <div className="absolute inset-0">
+        <div className="relative flex h-full w-full flex-col justify-between bg-black">
+          <div className="absolute inset-0 bg-black">
             <img
               src="/intro/intro_lung_nhai_hilltop.jpg"
               alt="Hội Thề Lũng Nhai trên đỉnh đồi bố cáo thiên địa"
               className="h-full w-full object-cover"
-              style={{ animation: 'kenBurnsSlow 18s ease-in-out infinite alternate' }}
+              style={{
+                animation:
+                  'slowFadeIn 1.3s ease-in-out forwards, kenBurnsSlow 18s ease-in-out infinite alternate',
+              }}
               draggable={false}
             />
             <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/25 to-black/90" />
