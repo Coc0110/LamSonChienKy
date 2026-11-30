@@ -2,7 +2,8 @@ import { sounds } from './soundEffects';
 
 /**
  * Điều khiển giọng đọc dẫn truyện tiếng Việt qua Web Speech API (window.speechSynthesis),
- * tự động fallback an toàn nếu trình duyệt không hỗ trợ hoặc người dùng tắt âm thanh.
+ * tự động fallback bằng bộ đếm thời gian để chuyển nhịp mượt mà ngay cả khi tắt tiếng
+ * hoặc khi trình duyệt không hỗ trợ SpeechSynthesis.
  */
 
 function pickVietnameseVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
@@ -23,7 +24,11 @@ export function stopIntroNarration(): void {
 }
 
 export function isSpeechNarrationAvailable(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  return (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined'
+  );
 }
 
 export function speakIntroStanza(
@@ -32,37 +37,64 @@ export function speakIntroStanza(
     enabled?: boolean;
     rate?: number;
     pitch?: number;
+    pauseAfterMs?: number;
+    fallbackDurationMs?: number;
     onEnd?: () => void;
   }
 ): () => void {
   const enabled = options?.enabled ?? sounds.enabled;
+  const pauseAfterMs = options?.pauseAfterMs ?? 650;
   let cancelled = false;
+  let handledEnd = false;
   let fallbackTimer: number | null = null;
+  let postPauseTimer: number | null = null;
 
   stopIntroNarration();
 
-  const estimatedMs = Math.max(3800, Math.min(13000, text.length * 72 + 1200));
+  const cleanText = text.replace(/\n+/g, ', ').replace(/\.\.\./g, '. ').trim();
+  const mutedReadingMs =
+    options?.fallbackDurationMs ??
+    Math.max(2400, Math.min(18000, cleanText.length * 52 + 1100));
+  const speechWatchdogMs =
+    options?.fallbackDurationMs ??
+    Math.max(3200, Math.min(32000, cleanText.length * 78 + 1800));
 
-  const scheduleFallback = () => {
-    if (typeof window === 'undefined' || !options?.onEnd) return;
-    if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
-    fallbackTimer = window.setTimeout(() => {
-      if (!cancelled) options.onEnd?.();
-    }, estimatedMs);
+  const clearTimers = () => {
+    if (typeof window === 'undefined') return;
+    if (fallbackTimer !== null) {
+      window.clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
+    if (postPauseTimer !== null) {
+      window.clearTimeout(postPauseTimer);
+      postPauseTimer = null;
+    }
+  };
+
+  const triggerEnd = (withPause: boolean) => {
+    if (handledEnd || cancelled || !options?.onEnd) return;
+    handledEnd = true;
+    clearTimers();
+    if (withPause && pauseAfterMs > 0 && typeof window !== 'undefined') {
+      postPauseTimer = window.setTimeout(() => {
+        if (!cancelled) options.onEnd?.();
+      }, pauseAfterMs);
+    } else {
+      options.onEnd();
+    }
   };
 
   if (!enabled || !isSpeechNarrationAvailable()) {
-    scheduleFallback();
+    if (typeof window !== 'undefined' && options?.onEnd) {
+      fallbackTimer = window.setTimeout(() => triggerEnd(false), mutedReadingMs);
+    }
     return () => {
       cancelled = true;
-      if (fallbackTimer !== null && typeof window !== 'undefined') {
-        window.clearTimeout(fallbackTimer);
-      }
+      clearTimers();
     };
   }
 
   try {
-    const cleanText = text.replace(/\n+/g, ', ').replace(/\.\.\./g, '. ').trim();
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = 'vi-VN';
     utterance.rate = options?.rate ?? 0.88;
@@ -73,32 +105,23 @@ export function speakIntroStanza(
     const viVoice = pickVietnameseVoice(voices);
     if (viVoice) utterance.voice = viVoice;
 
-    let handledEnd = false;
-    const finish = () => {
-      if (handledEnd || cancelled) return;
-      handledEnd = true;
-      if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
-      options?.onEnd?.();
-    };
+    utterance.onend = () => triggerEnd(true);
+    utterance.onerror = () => triggerEnd(false);
 
-    utterance.onend = finish;
-    utterance.onerror = finish;
-
-    // Phòng trường hợp trình duyệt headless không bắn onend của SpeechSynthesis
     if (typeof window !== 'undefined' && options?.onEnd) {
-      fallbackTimer = window.setTimeout(finish, estimatedMs + 2500);
+      fallbackTimer = window.setTimeout(() => triggerEnd(false), speechWatchdogMs);
     }
 
     window.speechSynthesis.speak(utterance);
   } catch {
-    scheduleFallback();
+    if (typeof window !== 'undefined' && options?.onEnd) {
+      fallbackTimer = window.setTimeout(() => triggerEnd(false), mutedReadingMs);
+    }
   }
 
   return () => {
     cancelled = true;
-    if (fallbackTimer !== null && typeof window !== 'undefined') {
-      window.clearTimeout(fallbackTimer);
-    }
+    clearTimers();
     stopIntroNarration();
   };
 }
