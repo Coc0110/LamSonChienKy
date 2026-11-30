@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SkipForward, Volume2, VolumeX, GripHorizontal } from 'lucide-react';
+import { ChevronRight, GripHorizontal, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { BronzePlaqueCard } from '../generals/BronzePlaqueCard';
@@ -87,6 +87,38 @@ const POEM_STEPS: PoemLineStep[] = [
   },
 ];
 
+interface HistorySlide {
+  eraLabel: string;
+  text: string;
+}
+
+const HISTORY_SLIDES: HistorySlide[] = [
+  {
+    eraLabel: '1400 · NHÀ HỒ KHỞI LẬP',
+    text: 'Năm 1400, Hồ Quý Ly soán ngôi nhà Trần, lập ra nhà Hồ, cải quốc hiệu thành Đại Ngu.',
+  },
+  {
+    eraLabel: '1400 – 1406 · LÒNG DÂN BẤT MÃN',
+    text: 'Nhưng vì soán ngôi không danh chính ngôn thuận, lại tiến hành nhiều cải cách làm thay đổi sâu rộng hệ thống chính trị và xã hội, động chạm đến lợi ích của nhiều tầng lớp — khiến lòng dân bất mãn, triều chính lung lay.',
+  },
+  {
+    eraLabel: '1406 – 1407 · GIẶC MINH XÂM LƯỢC',
+    text: 'Mượn cớ "Phù Trần diệt Hồ", năm 1406 nhà Minh xua hàng chục vạn quân tràn sang xâm lược. Mất đi chỗ dựa lòng dân, quân nhà Hồ nhanh chóng thất bại; cha con Hồ Quý Ly bị bắt giải về phương Bắc.',
+  },
+  {
+    eraLabel: '1407 – 1415 · ÁCH ĐÔ HỘ HÀ KHẮC',
+    text: 'Giặc Minh đổi nước ta thành quận Giao Chỉ, thi hành chính sách đồng hóa và bóc lột tàn bạo: đốt phá văn hiến, vơ vét của cải, bắt dân đắp thành xây lũy. Các cuộc khởi nghĩa Hậu Trần nối tiếp nổ ra nhưng đều bị dìm trong bể máu.',
+  },
+  {
+    eraLabel: 'THANH HÓA · HÀO TRƯỞNG LAM SƠN',
+    text: 'Giữa cảnh nước mất nhà tan, tại vùng rừng núi Lam Sơn đất Thanh Hóa, phụ đạo Lê Lợi dốc hết gia sản chiêu hiền đãi sĩ, bí mật nuôi quân ngay trong tư gia, nuôi chí lớn đánh đuổi ngoại xâm.',
+  },
+  {
+    eraLabel: 'MÙA XUÂN BÍNH THÂN · 1416',
+    text: 'Năm 1416, trên đỉnh đồi Lũng Nhai, phụ đạo Lê Lợi cùng mười bảy bậc anh hùng hào kiệt đã lập đàn tế cáo thiên địa, cắt máu ăn thề — khai mở Hội Thề Lũng Nhai lịch sử.',
+  },
+];
+
 const LUNG_NHAI_ORDER = [
   'le_loi',
   'le_lai',
@@ -126,13 +158,20 @@ const IntroCinematicContent: React.FC = () => {
   const generals = useGameStore((s) => s.generals);
   const cities = useGameStore((s) => s.cities);
 
-  const [stage, setStage] = useState<'dai_cao' | 'lung_nhai'>('dai_cao');
+  const [stage, setStage] = useState<'dai_cao' | 'history_context' | 'lung_nhai'>('dai_cao');
+  const [voiceEnabled, setVoiceEnabled] = useState(() => sounds.enabled);
+
+  // Stage 1: Bình Ngô Đại Cáo
   const [lineIndex, setLineIndex] = useState(0);
   const [prevImage, setPrevImage] = useState(POEM_STEPS[0].image);
   const [revealedChars, setRevealedChars] = useState(0);
-  const [voiceEnabled, setVoiceEnabled] = useState(() => sounds.enabled);
+  const [isPoemFinished, setIsPoemFinished] = useState(false);
 
-  // Stage 2: Hội Thề Lũng Nhai states
+  // Stage 2: Tóm tắt bối cảnh lịch sử (màn hình đen, bắt buộc click từng đoạn, không thể skip)
+  const [historyIndex, setHistoryIndex] = useState(0);
+  const [historyChars, setHistoryChars] = useState(0);
+
+  // Stage 3: Hội Thề Lũng Nhai
   const [oathPart, setOathPart] = useState<0 | 1>(0);
   const [slammedCount, setSlammedCount] = useState(0);
   const [lastSlammedIdx, setLastSlammedIdx] = useState<number | null>(null);
@@ -141,6 +180,7 @@ const IntroCinematicContent: React.FC = () => {
   const [flippedId, setFlippedId] = useState<string | null>(null);
   const [isSwearingSeal, setIsSwearingSeal] = useState(false);
 
+  const slammedCountRef = useRef(0);
   const targetPosRef = useRef(0);
   const draggingRef = useRef<{
     active: boolean;
@@ -167,11 +207,30 @@ const IntroCinematicContent: React.FC = () => {
     return picked.slice(0, 18);
   }, [generals]);
 
+  // Tính sẵn vị trí ký tự chính xác của từng danh tướng trong đoạn tấu cáo phần 1
+  const oathPart1Data = useMemo(() => {
+    const segments = orderedGenerals.map((g, i) =>
+      i === 0 ? `${g.name} đứng đầu, với ` : i < orderedGenerals.length - 1 ? `${g.name}, ` : g.name
+    );
+    const offsets = segments.map((_, idx) =>
+      segments
+        .slice(0, idx)
+        .reduce((sum, prevSeg) => sum + prevSeg.length, OATH_PART1_PREFIX.length)
+    );
+    return {
+      fullText: OATH_PART1_PREFIX + segments.join('') + OATH_PART1_SUFFIX,
+      nameOffsets: offsets,
+    };
+  }, [orderedGenerals]);
+
   const currentStep = POEM_STEPS[lineIndex] ?? POEM_STEPS[0];
   const currentStepSpeakText = currentStep.lead
     ? `${currentStep.lead} ${currentStep.text}`
     : currentStep.text;
   const isCurrentLineRevealed = revealedChars >= currentStep.text.length;
+
+  const currentHistory = HISTORY_SLIDES[historyIndex] ?? HISTORY_SLIDES[0];
+  const isCurrentHistoryRevealed = historyChars >= currentHistory.text.length;
 
   const enterLamSon3DBase = useCallback(() => {
     stopIntroNarration();
@@ -189,15 +248,14 @@ const IntroCinematicContent: React.FC = () => {
       setRevealedChars(0);
       setLineIndex((i) => i + 1);
     } else {
-      stopIntroNarration();
-      sounds.playDrum();
-      setStage('lung_nhai');
+      setRevealedChars(POEM_STEPS[POEM_STEPS.length - 1].text.length);
+      setIsPoemFinished(true);
     }
   }, [lineIndex]);
 
-  // Typewriter reveal for current poem line
+  // Stage 1: Typewriter từng câu thơ
   useEffect(() => {
-    if (stage !== 'dai_cao') return;
+    if (stage !== 'dai_cao' || isPoemFinished) return;
     const stepLen = currentStep.text.length;
     const id = window.setInterval(() => {
       setRevealedChars((prev) => {
@@ -207,28 +265,67 @@ const IntroCinematicContent: React.FC = () => {
         }
         return prev + 1;
       });
-    }, 32);
+    }, 28);
     return () => window.clearInterval(id);
-  }, [stage, lineIndex, currentStep.text.length]);
+  }, [stage, isPoemFinished, lineIndex, currentStep.text.length]);
 
-  // Voice narration + auto-advance for each line of Bình Ngô Đại Cáo
+  // Stage 1: Đọc lời thơ liên mạch giữa các câu trong đoạn, nghỉ lâu hơn giữa các đoạn
   useEffect(() => {
-    if (stage !== 'dai_cao') return;
+    if (stage !== 'dai_cao' || isPoemFinished) return;
+    const pauseMs = currentStep.stanzaBreakAfter ? 1450 : 120;
     const cancelSpeak = speakIntroStanza(currentStepSpeakText, {
       enabled: voiceEnabled,
-      rate: 0.9,
+      rate: 0.94,
       pitch: 0.9,
-      pauseAfterMs: 650,
+      pauseAfterMs: pauseMs,
       onEnd: advancePoemStep,
     });
     return () => cancelSpeak();
-  }, [stage, lineIndex, currentStepSpeakText, voiceEnabled, advancePoemStep]);
+  }, [
+    stage,
+    isPoemFinished,
+    lineIndex,
+    currentStepSpeakText,
+    currentStep.stanzaBreakAfter,
+    voiceEnabled,
+    advancePoemStep,
+  ]);
 
-  // Sync targetPosRef & smooth rAF carousel spring
+  // Stage 2: Typewriter & giọng đọc từng mốc lịch sử (không tự chuyển — bắt buộc người chơi click)
+  useEffect(() => {
+    if (stage !== 'history_context') return;
+    const targetLen = currentHistory.text.length;
+    const id = window.setInterval(() => {
+      setHistoryChars((prev) => {
+        if (prev >= targetLen) {
+          window.clearInterval(id);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 22);
+    return () => window.clearInterval(id);
+  }, [stage, historyIndex, currentHistory.text.length]);
+
+  useEffect(() => {
+    if (stage !== 'history_context') return;
+    const cancelSpeak = speakIntroStanza(currentHistory.text, {
+      enabled: voiceEnabled,
+      rate: 0.92,
+      pitch: 0.9,
+    });
+    return () => cancelSpeak();
+  }, [stage, historyIndex, currentHistory.text, voiceEnabled]);
+
   useEffect(() => {
     targetPosRef.current = targetPos;
   }, [targetPos]);
 
+  useEffect(() => {
+    slammedCountRef.current = slammedCount;
+  }, [slammedCount]);
+
+  // Stage 3: Vòng lặp lò xo rAF mượt mà cho vòng xoay 18 thẻ đồng
   useEffect(() => {
     if (stage !== 'lung_nhai') return;
     let rafId = 0;
@@ -244,69 +341,65 @@ const IntroCinematicContent: React.FC = () => {
     return () => window.cancelAnimationFrame(rafId);
   }, [stage]);
 
-  // Stage 2 Part 1: Narration + sequential 18 bronze card slams
+  // Stage 3 Phần 1: Thẻ đồng đập đúng nhịp khi giọng đọc nhắc tới từng tên tướng; đọc hết đoạn mới sang Phần 2
   useEffect(() => {
     if (stage !== 'lung_nhai' || oathPart !== 0) return;
 
-    const fullPart1Text =
-      OATH_PART1_PREFIX +
-      orderedGenerals.map((g, i) => (i === 0 ? `${g.name} đứng đầu, với` : g.name)).join(', ') +
-      OATH_PART1_SUFFIX;
+    const { fullText, nameOffsets } = oathPart1Data;
+    const startTime = Date.now();
+    let maxCharProgress = 0;
+    let rotateTimer: number | null = null;
+    let completedAllCards = false;
 
-    const timers: number[] = [];
-    const leadDelayMs = 1500;
-    const cardCadenceMs = 640;
-
-    orderedGenerals.forEach((_, idx) => {
-      const t = window.setTimeout(() => {
-        setSlammedCount(idx + 1);
-        setLastSlammedIdx(idx);
-        setTargetPos(idx);
+    const syncSlamsUpTo = (charPos: number) => {
+      if (charPos > maxCharProgress) maxCharProgress = charPos;
+      let nextIdx = slammedCountRef.current;
+      while (
+        nextIdx < orderedGenerals.length &&
+        maxCharProgress >= nameOffsets[nextIdx]
+      ) {
+        slammedCountRef.current = nextIdx + 1;
+        setSlammedCount(nextIdx + 1);
+        setLastSlammedIdx(nextIdx);
+        setTargetPos(nextIdx);
         sounds.playClick();
-      }, leadDelayMs + idx * cardCadenceMs);
-      timers.push(t);
-    });
-
-    const slamSequenceEndMs = leadDelayMs + orderedGenerals.length * cardCadenceMs + 750;
-    const rotateBackToLeLoiTimer = window.setTimeout(() => {
-      setLastSlammedIdx(null);
-      setTargetPos(18); // Xoay vòng đưa thẻ Lê Lợi từ bên phải về chính giữa
-    }, slamSequenceEndMs);
-    timers.push(rotateBackToLeLoiTimer);
-
-    let narrationDone = false;
-    let slamDone = false;
-    const maybeAdvancePart2 = () => {
-      if (narrationDone && slamDone) {
-        setOathPart(1);
+        nextIdx++;
+      }
+      if (!completedAllCards && slammedCountRef.current >= orderedGenerals.length) {
+        completedAllCards = true;
+        rotateTimer = window.setTimeout(() => {
+          setLastSlammedIdx(null);
+          setTargetPos(18); // Xoay vòng đưa Lê Lợi từ bên phải về chính giữa khi sang phần kết
+        }, 1200);
       }
     };
 
-    const slamReadyTimer = window.setTimeout(() => {
-      slamDone = true;
-      maybeAdvancePart2();
-    }, slamSequenceEndMs + 750);
-    timers.push(slamReadyTimer);
+    const charsPerSec = voiceEnabled ? 14.5 : 17.5;
+    const clockId = window.setInterval(() => {
+      const elapsedSec = (Date.now() - startTime) / 1000;
+      syncSlamsUpTo(Math.floor(elapsedSec * charsPerSec));
+    }, 50);
 
-    const cancelSpeak = speakIntroStanza(fullPart1Text, {
+    const cancelSpeak = speakIntroStanza(fullText, {
       enabled: voiceEnabled,
-      rate: 0.96,
+      rate: 0.94,
       pitch: 0.9,
-      pauseAfterMs: 500,
-      fallbackDurationMs: slamSequenceEndMs + 850,
+      pauseAfterMs: 900,
+      onBoundary: (charIdx) => syncSlamsUpTo(charIdx + 2),
       onEnd: () => {
-        narrationDone = true;
-        maybeAdvancePart2();
+        syncSlamsUpTo(fullText.length);
+        setOathPart(1);
       },
     });
 
     return () => {
-      timers.forEach((t) => window.clearTimeout(t));
+      window.clearInterval(clockId);
+      if (rotateTimer !== null) window.clearTimeout(rotateTimer);
       cancelSpeak();
     };
-  }, [stage, oathPart, orderedGenerals, voiceEnabled]);
+  }, [stage, oathPart, oathPart1Data, orderedGenerals.length, voiceEnabled]);
 
-  // Stage 2 Part 2: Final oath narration
+  // Stage 3 Phần 2: Đọc đoạn thệ kết thúc
   useEffect(() => {
     if (stage !== 'lung_nhai' || oathPart !== 1) return;
     const cancelSpeak = speakIntroStanza(OATH_PART2_TEXT, {
@@ -331,7 +424,7 @@ const IntroCinematicContent: React.FC = () => {
   };
 
   const handlePoemScreenClick = () => {
-    if (stage !== 'dai_cao') return;
+    if (stage !== 'dai_cao' || isPoemFinished) return;
     if (!isCurrentLineRevealed) {
       setRevealedChars(currentStep.text.length);
       return;
@@ -340,17 +433,40 @@ const IntroCinematicContent: React.FC = () => {
     advancePoemStep();
   };
 
-  const handleFastForwardOath = () => {
-    if (slammedCount < orderedGenerals.length) {
-      setSlammedCount(orderedGenerals.length);
-      setLastSlammedIdx(null);
-      setTargetPos(18);
-      setOathPart(1);
-      sounds.playDrum();
-    } else if (oathPart === 0) {
-      setTargetPos(18);
-      setOathPart(1);
+  const handleEnterHistoryContext = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    stopIntroNarration();
+    sounds.playPaper();
+    setHistoryIndex(0);
+    setHistoryChars(0);
+    setStage('history_context');
+  };
+
+  const handleHistoryScreenClick = () => {
+    if (stage !== 'history_context') return;
+    if (!isCurrentHistoryRevealed) {
+      setHistoryChars(currentHistory.text.length);
+      return;
     }
+    sounds.playPaper();
+    if (historyIndex < HISTORY_SLIDES.length - 1) {
+      setHistoryChars(0);
+      setHistoryIndex((idx) => idx + 1);
+    } else {
+      stopIntroNarration();
+      sounds.playDrum();
+      setStage('lung_nhai');
+    }
+  };
+
+  const handleFastForwardOath = () => {
+    stopIntroNarration();
+    slammedCountRef.current = orderedGenerals.length;
+    setSlammedCount(orderedGenerals.length);
+    setLastSlammedIdx(null);
+    setTargetPos(18);
+    setOathPart(1);
+    sounds.playDrum();
   };
 
   const handleSwearFinal = () => {
@@ -364,7 +480,6 @@ const IntroCinematicContent: React.FC = () => {
     }, 750);
   };
 
-  // Drag handlers on single container (interactive circular ring once all 18 cards have landed)
   const canDragRing = stage === 'lung_nhai' && slammedCount >= orderedGenerals.length;
 
   const handleCarouselPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -382,7 +497,7 @@ const IntroCinematicContent: React.FC = () => {
     if (!draggingRef.current.active) return;
     const dx = e.clientX - draggingRef.current.startX;
     if (Math.abs(dx) > 6) draggingRef.current.moved = true;
-    const nextPos = draggingRef.current.startTarget - dx / 135;
+    const nextPos = draggingRef.current.startTarget - dx / 150;
     setTargetPos(nextPos);
   };
 
@@ -402,11 +517,7 @@ const IntroCinematicContent: React.FC = () => {
     setTargetPos((p) => Math.round(p + (delta > 0 ? 1 : -1)));
   };
 
-  // Build visible stanza lines for Stage 1 (no paper, pure poetry over keyword art)
-  const activeStanzaSteps = POEM_STEPS.map((s, idx) => ({ ...s, globalIdx: idx })).filter(
-    (s) => s.stanzaIndex === currentStep.stanzaIndex && s.globalIdx <= lineIndex
-  );
-
+  const accumulatedSteps = POEM_STEPS.slice(0, lineIndex + 1);
   const activeCenterIndex = ((Math.round(visualPos) % 18) + 18) % 18;
   const highlightedGeneralIdx = slammedCount > 0 ? slammedCount - 1 : -1;
 
@@ -414,7 +525,7 @@ const IntroCinematicContent: React.FC = () => {
     <div
       className="fixed inset-0 z-[2950] overflow-hidden bg-black font-serif select-none"
       role="dialog"
-      aria-label="Khúc Khai Từ Bình Ngô Đại Cáo và Hội Thề Lũng Nhai"
+      aria-label="Khúc Khai Từ Bình Ngô Đại Cáo, Bối Cảnh Lịch Sử và Hội Thề Lũng Nhai"
     >
       <style>{`
         @keyframes kenBurnsSlow {
@@ -427,18 +538,18 @@ const IntroCinematicContent: React.FC = () => {
         }
         @keyframes cardSlamIn {
           0% {
-            transform: translate3d(0, -170px, 280px) scale(1.95) rotate(-6deg);
+            transform: translate3d(0, -180px, 300px) scale(1.9) rotate(-6deg);
             filter: drop-shadow(0 0 28px rgba(251, 191, 36, 0.95));
             opacity: 0.25;
           }
           65% {
-            transform: translate3d(0, 8px, 20px) scale(0.95) rotate(1deg);
+            transform: translate3d(0, 8px, 24px) scale(0.95) rotate(1deg);
             filter: drop-shadow(0 0 22px rgba(245, 158, 11, 0.85));
             opacity: 1;
           }
           100% {
             transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
-            filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.7));
+            filter: drop-shadow(0 14px 26px rgba(0, 0, 0, 0.75));
             opacity: 1;
           }
         }
@@ -449,7 +560,7 @@ const IntroCinematicContent: React.FC = () => {
         }
       `}</style>
 
-      {/* Thanh điều khiển tối giản góc trên phải */}
+      {/* Thanh điều khiển góc trên phải (ẩn nút Bỏ qua trong đoạn Bối Cảnh Lịch Sử) */}
       <div className="absolute top-4 right-5 z-40 flex items-center gap-2">
         <button
           type="button"
@@ -464,28 +575,29 @@ const IntroCinematicContent: React.FC = () => {
           <span>{voiceEnabled ? 'Giọng Đọc: Bật' : 'Giọng Đọc: Tắt'}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            enterLamSon3DBase();
-          }}
-          className="flex items-center gap-1 rounded-full border border-amber-200/35 bg-black/60 px-3.5 py-1.5 text-xs font-bold text-amber-100 hover:bg-red-950/90 cursor-pointer backdrop-blur-xs"
-        >
-          <SkipForward size={14} />
-          <span>Bỏ qua đoạn dẫn</span>
-        </button>
+        {stage !== 'history_context' && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              enterLamSon3DBase();
+            }}
+            className="flex items-center gap-1 rounded-full border border-amber-200/35 bg-black/60 px-3.5 py-1.5 text-xs font-bold text-amber-100 hover:bg-red-950/90 cursor-pointer backdrop-blur-xs"
+          >
+            <SkipForward size={14} />
+            <span>Bỏ qua đoạn dẫn</span>
+          </button>
+        )}
       </div>
 
       {/* ==================================================================== */}
-      {/* GIAI ĐOẠN 1: BÌNH NGÔ ĐẠI CÁO (KHÔNG NỀN GIẤY, ẢNH THEO TỪNG CÂU)     */}
+      {/* GIAI ĐOẠN 1: ĐẠI CÁO BÌNH NGÔ (CĂN TRÁI, HIỂN THỊ TRỌN TRÍCH ĐOẠN)   */}
       {/* ==================================================================== */}
       {stage === 'dai_cao' && (
         <div
           onClick={handlePoemScreenClick}
-          className="relative h-full w-full cursor-pointer"
+          className={`relative h-full w-full ${!isPoemFinished ? 'cursor-pointer' : ''}`}
         >
-          {/* Lớp tranh nền khớp keyword từng câu thơ (giữ nền trước phía sau để không bao giờ lộ nền đen) */}
           <div className="absolute inset-0">
             <img
               src={prevImage}
@@ -499,44 +611,45 @@ const IntroCinematicContent: React.FC = () => {
               alt={currentStep.text}
               className="absolute inset-0 h-full w-full object-cover"
               style={{
-                animation: 'sceneFadeIn 0.55s ease-out forwards, kenBurnsSlow 14s ease-in-out infinite alternate',
+                animation:
+                  'sceneFadeIn 0.55s ease-out forwards, kenBurnsSlow 14s ease-in-out infinite alternate',
               }}
               draggable={false}
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/35 to-black/85" />
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_32%,rgba(0,0,0,0.72)_100%)]" />
+            <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/50 to-black/20" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/65" />
           </div>
 
-          {/* Lời thơ trực tiếp trên nền tranh vẽ, không khung giấy, không chia 4 thiên */}
-          <div className="relative z-20 flex h-full flex-col items-center justify-end pb-16 md:pb-24 px-6 text-center">
-            <div className="max-w-4xl space-y-2.5 md:space-y-3">
-              {activeStanzaSteps.map((step) => {
-                const isCurrent = step.globalIdx === lineIndex;
+          <div className="relative z-20 flex h-full w-full flex-col items-start justify-center pl-8 md:pl-14 pr-6 py-10">
+            <div className="max-w-2xl text-left space-y-0.5">
+              {accumulatedSteps.map((step, idx) => {
+                const isCurrent = idx === lineIndex && !isPoemFinished;
                 const displayLine = isCurrent
                   ? step.text.slice(0, revealedChars)
                   : step.text;
                 const doneLine = !isCurrent || isCurrentLineRevealed;
+
                 return (
-                  <div key={step.globalIdx} className="space-y-1.5">
+                  <div key={idx} className="space-y-0.5">
                     {step.lead && (
-                      <div className="text-xl md:text-3xl font-black text-amber-300 tracking-wide drop-shadow-[0_3px_10px_rgba(0,0,0,0.95)]">
+                      <div className="pt-1 text-base md:text-lg font-black text-amber-300 tracking-wide drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                         {step.lead}
                       </div>
                     )}
                     <p
-                      className={`leading-relaxed tracking-wide transition-all duration-500 drop-shadow-[0_3px_12px_rgba(0,0,0,0.98)] ${
+                      className={`leading-[1.4] tracking-wide drop-shadow-[0_2px_10px_rgba(0,0,0,0.98)] transition-colors duration-300 ${
                         isCurrent
-                          ? 'text-xl md:text-3xl font-black text-amber-50'
-                          : 'text-base md:text-2xl font-bold text-amber-100/80'
+                          ? 'text-[15px] md:text-[18px] font-black text-amber-50'
+                          : 'text-[14px] md:text-[16px] font-semibold text-amber-100/85'
                       }`}
                     >
                       {displayLine}
                       {isCurrent && !doneLine && (
-                        <span className="inline-block w-0.5 h-6 ml-1 bg-amber-300 align-middle animate-pulse" />
+                        <span className="inline-block w-0.5 h-4 ml-1 bg-amber-300 align-middle animate-pulse" />
                       )}
                     </p>
                     {step.stanzaBreakAfter && step.text.slice(-3) !== '...' && (
-                      <div className="text-xl md:text-2xl font-black tracking-[0.45em] text-amber-200/85 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                      <div className="pb-1 text-sm md:text-base font-black tracking-[0.35em] text-amber-300/85 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
                         ...
                       </div>
                     )}
@@ -545,19 +658,69 @@ const IntroCinematicContent: React.FC = () => {
               })}
             </div>
 
-            <div className="mt-8 text-[11px] font-semibold tracking-widest uppercase text-amber-200/65">
-              Nhấn vào màn hình để chuyển nhanh ({lineIndex + 1}/{POEM_STEPS.length})
+            {isPoemFinished ? (
+              <div className="mt-5">
+                <button
+                  type="button"
+                  onClick={handleEnterHistoryContext}
+                  className="relative group px-7 py-3 font-black text-sm md:text-base flex items-center gap-2 transition-transform hover:scale-[1.03] active:scale-95 cursor-pointer"
+                >
+                  <img
+                    src="/ink_stroke_red.png"
+                    alt=""
+                    className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)] group-hover:brightness-110"
+                  />
+                  <span className="relative z-10 text-[#fef08a] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                    Tiếp Tục — Bối Cảnh Lịch Sử
+                  </span>
+                  <ChevronRight size={18} className="relative z-10 text-[#fef08a]" />
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 text-[11px] font-semibold tracking-wider uppercase text-amber-200/65">
+                Nhấn vào màn hình để đọc nhanh hơn ({lineIndex + 1}/{POEM_STEPS.length})
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* GIAI ĐOẠN 2: MÀN HÌNH ĐEN — TÓM TẮT BỐI CẢNH LỊCH SỬ (BẮT BUỘC CLICK)*/}
+      {/* ==================================================================== */}
+      {stage === 'history_context' && (
+        <div
+          onClick={handleHistoryScreenClick}
+          className="relative flex h-full w-full flex-col items-center justify-center bg-black px-8 md:px-16 text-center cursor-pointer"
+        >
+          <div className="max-w-3xl space-y-5">
+            <div className="text-xs md:text-sm font-black uppercase tracking-[0.28em] text-amber-400/90">
+              {currentHistory.eraLabel}
+            </div>
+
+            <p className="min-h-[120px] text-lg md:text-2xl font-bold leading-relaxed tracking-wide text-amber-50">
+              {currentHistory.text.slice(0, historyChars)}
+              {!isCurrentHistoryRevealed && (
+                <span className="inline-block w-0.5 h-6 ml-1 bg-amber-300 align-middle animate-pulse" />
+              )}
+            </p>
+
+            <div className="pt-4 text-xs font-semibold uppercase tracking-[0.2em] text-amber-200/70 animate-pulse">
+              {!isCurrentHistoryRevealed
+                ? 'Nhấn chuột để hiện trọn câu'
+                : historyIndex < HISTORY_SLIDES.length - 1
+                ? `Nhấn chuột để tiếp tục (${historyIndex + 1}/${HISTORY_SLIDES.length})`
+                : `Nhấn chuột để bước vào Hội Thề Lũng Nhai (${historyIndex + 1}/${HISTORY_SLIDES.length})`}
             </div>
           </div>
         </div>
       )}
 
       {/* ==================================================================== */}
-      {/* GIAI ĐOẠN 2: HỘI THỀ LŨNG NHAI — ĐỈNH ĐỒI NHÌN TỪ TRÊN + VÒNG 18 THẺ  */}
+      {/* GIAI ĐOẠN 3: HỘI THỀ LŨNG NHAI — THẺ LỚN ĐẬP ĐÚNG NHỊP & VÒNG TRÒN   */}
       {/* ==================================================================== */}
       {stage === 'lung_nhai' && (
         <div className="relative flex h-full w-full flex-col justify-between">
-          {/* Nền đỉnh đồi Lũng Nhai nhìn từ trên xuống sau lưng 18 tướng */}
           <div className="absolute inset-0">
             <img
               src="/intro/intro_lung_nhai_hilltop.jpg"
@@ -566,10 +729,9 @@ const IntroCinematicContent: React.FC = () => {
               style={{ animation: 'kenBurnsSlow 18s ease-in-out infinite alternate' }}
               draggable={false}
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/30 to-black/90" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/25 to-black/90" />
           </div>
 
-          {/* Tiêu đề trang trọng phía trên */}
           <div className="relative z-20 pt-4 px-6 text-center pointer-events-none">
             <div className="text-[11px] font-black uppercase tracking-[0.26em] text-amber-300 drop-shadow">
               Mùa Xuân Bính Thân · 1416 · Đỉnh Đồi Lũng Nhai
@@ -579,39 +741,37 @@ const IntroCinematicContent: React.FC = () => {
             </h2>
           </div>
 
-          {/* Vùng trung tâm: 18 thẻ đồng danh tướng bay đập xuống chính giữa & xếp vòng ngang */}
+          {/* Vùng trung tâm: 18 thẻ đồng cỡ lớn (md) bay đập vào giữa & xếp thành vòng tròn */}
           <div
             className={`relative z-20 flex-1 flex items-center justify-center overflow-hidden ${
               canDragRing ? 'cursor-grab active:cursor-grabbing' : ''
             }`}
-            style={{ perspective: '1450px' }}
+            style={{ perspective: '1600px' }}
             onPointerDown={handleCarouselPointerDown}
             onPointerMove={handleCarouselPointerMove}
             onPointerUp={handleCarouselPointerUp}
             onPointerCancel={handleCarouselPointerUp}
             onWheel={handleCarouselWheel}
           >
-            <div className="relative flex h-72 w-full items-center justify-center">
+            <div className="relative flex h-[325px] w-full items-center justify-center">
               {orderedGenerals.map((g, idx) => {
                 if (idx >= slammedCount) return null;
 
-                const isRingComplete = slammedCount >= orderedGenerals.length;
-                const diff = isRingComplete
-                  ? mod18SignedDiff(idx, visualPos)
-                  : idx - visualPos;
-
-                if (Math.abs(diff) > 4.6) return null;
+                // Luôn dùng modulo vòng tròn từ đầu để Lê Lợi chạy tự nhiên từ bên phải vào từ lúc thẻ 14..18
+                const diff = mod18SignedDiff(idx, visualPos);
+                if (Math.abs(diff) > 5.2) return null;
 
                 const absD = Math.abs(diff);
-                const translateX = diff * 148 - Math.sign(diff) * absD * absD * 3.5;
-                const translateZ = -absD * 78;
-                const rotateY = diff * -11.5;
-                const scale = Math.max(0.68, 1.08 - absD * 0.11);
-                const opacity = Math.max(0, 1 - absD * 0.19);
+                const translateX = diff * 194 - Math.sign(diff) * absD * absD * 4.5;
+                const translateZ = -absD * 86;
+                const rotateY = diff * -12;
+                const scale = Math.max(0.68, 1.08 - absD * 0.12);
+                const opacity = Math.max(0, 1 - Math.max(0, absD - 0.5) * 0.21);
                 const zIndex = 40 - Math.round(absD * 4);
-                const isCentered = isRingComplete
-                  ? idx === activeCenterIndex
-                  : Math.abs(diff) < 0.45;
+                const isCentered =
+                  slammedCount >= orderedGenerals.length
+                    ? idx === activeCenterIndex
+                    : Math.abs(diff) < 0.45;
                 const isSlammingNow = idx === lastSlammedIdx;
 
                 return (
@@ -635,7 +795,7 @@ const IntroCinematicContent: React.FC = () => {
                     >
                       <BronzePlaqueCard
                         general={g}
-                        size="sm"
+                        size="md"
                         selected={isCentered}
                         flipped={flippedId === g.id}
                         onClick={() => {
@@ -650,7 +810,7 @@ const IntroCinematicContent: React.FC = () => {
             </div>
 
             {canDragRing && (
-              <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-black/65 px-3.5 py-1 text-[11px] font-bold text-amber-200 backdrop-blur-xs">
+              <div className="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-black/65 px-3.5 py-1 text-[11px] font-bold text-amber-200 backdrop-blur-xs">
                 <GripHorizontal size={14} className="text-amber-300" />
                 <span>Kéo ngang hoặc lăn chuột để xoay vòng 18 thẻ bài · Nhấn thẻ giữa để lật xem mặt sau</span>
               </div>
@@ -658,19 +818,19 @@ const IntroCinematicContent: React.FC = () => {
           </div>
 
           {/* Hộp thoại tấu cáo phía dưới màn hình */}
-          <div className="relative z-30 mx-auto mb-4 w-[calc(100%-2rem)] max-w-4xl">
+          <div className="relative z-30 mx-auto mb-3.5 w-[calc(100%-2rem)] max-w-4xl">
             <div
               onClick={oathPart === 0 ? handleFastForwardOath : undefined}
-              className={`rounded-2xl border-2 border-amber-500/55 bg-stone-950/90 px-5 py-4 text-amber-50 shadow-[0_18px_45px_rgba(0,0,0,0.92)] backdrop-blur-md ${
+              className={`rounded-2xl border-2 border-amber-500/55 bg-stone-950/90 px-5 py-3.5 text-amber-50 shadow-[0_18px_45px_rgba(0,0,0,0.92)] backdrop-blur-md ${
                 oathPart === 0 ? 'cursor-pointer' : ''
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/25 pb-2 mb-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/25 pb-2 mb-2">
                 <div className="flex items-center gap-2.5">
                   <img
                     src={orderedGenerals[0]?.portraitUrl || '/generals/le_loi.png'}
                     alt="Phụ đạo Lê Lợi"
-                    className="h-9 w-9 rounded-lg border border-amber-400/60 object-cover"
+                    className="h-9 w-9 rounded-lg border border-amber-400/60 object-cover object-top"
                   />
                   <div>
                     <div className="text-xs font-black uppercase tracking-wider text-amber-300">
@@ -706,7 +866,7 @@ const IntroCinematicContent: React.FC = () => {
               </div>
 
               {oathPart === 0 ? (
-                <p className="text-xs md:text-sm leading-relaxed text-amber-50/95">
+                <p className="text-xs md:text-[13px] leading-relaxed text-amber-50/95">
                   <span className="font-black text-amber-300">Bui ! </span>
                   Năm Bính Thân, này mồng một Kỷ Mão đến ngày 12 Canh Dần. Tại nước A Nam, lộ Khả Lam, tôi là phụ đạo{' '}
                   {orderedGenerals.map((g, idx) => {
@@ -745,7 +905,6 @@ const IntroCinematicContent: React.FC = () => {
             </div>
           </div>
 
-          {/* Ấn son đỏ khi hoàn tất hội thề */}
           {isSwearingSeal && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 pointer-events-none">
               <div

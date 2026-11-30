@@ -2,8 +2,7 @@ import { sounds } from './soundEffects';
 
 /**
  * Điều khiển giọng đọc dẫn truyện tiếng Việt qua Web Speech API (window.speechSynthesis),
- * tự động fallback bằng bộ đếm thời gian để chuyển nhịp mượt mà ngay cả khi tắt tiếng
- * hoặc khi trình duyệt không hỗ trợ SpeechSynthesis.
+ * hỗ trợ callback từng từ (onBoundary) để đồng bộ thẻ tướng và tự động fallback bằng timer.
  */
 
 function pickVietnameseVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
@@ -39,6 +38,7 @@ export function speakIntroStanza(
     pitch?: number;
     pauseAfterMs?: number;
     fallbackDurationMs?: number;
+    onBoundary?: (charIndex: number) => void;
     onEnd?: () => void;
   }
 ): () => void {
@@ -51,13 +51,14 @@ export function speakIntroStanza(
 
   stopIntroNarration();
 
-  const cleanText = text.replace(/\n+/g, ', ').replace(/\.\.\./g, '. ').trim();
+  // Giữ độ dài tương đương chuỗi gốc để e.charIndex khớp trực tiếp với vị trí ký tự
+  const cleanText = text.replace(/\n/g, ' ').trim();
   const mutedReadingMs =
     options?.fallbackDurationMs ??
-    Math.max(2400, Math.min(18000, cleanText.length * 52 + 1100));
+    Math.max(1800, Math.min(34000, cleanText.length * 58 + 800));
   const speechWatchdogMs =
     options?.fallbackDurationMs ??
-    Math.max(3200, Math.min(32000, cleanText.length * 78 + 1800));
+    Math.max(3800, Math.min(48000, cleanText.length * 95 + 2600));
 
   const clearTimers = () => {
     if (typeof window === 'undefined') return;
@@ -97,13 +98,21 @@ export function speakIntroStanza(
   try {
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = 'vi-VN';
-    utterance.rate = options?.rate ?? 0.88;
+    utterance.rate = options?.rate ?? 0.9;
     utterance.pitch = options?.pitch ?? 0.9;
     utterance.volume = 0.95;
 
     const voices = window.speechSynthesis.getVoices();
     const viVoice = pickVietnameseVoice(voices);
     if (viVoice) utterance.voice = viVoice;
+
+    if (options?.onBoundary) {
+      utterance.onboundary = (event) => {
+        if (!cancelled && typeof event.charIndex === 'number') {
+          options.onBoundary?.(event.charIndex);
+        }
+      };
+    }
 
     utterance.onend = () => triggerEnd(true);
     utterance.onerror = () => triggerEnd(false);
