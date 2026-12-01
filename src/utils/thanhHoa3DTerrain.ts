@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import districtPolygonsJson from '../data/districtPolygons.json';
 import {
   GRID_CELL_H_PCT,
@@ -69,6 +70,91 @@ function isInsideThanhHoa(pctX: number, pctY: number): boolean {
 function hash2D(c: number, r: number): number {
   const n = Math.sin(c * 127.1 + r * 311.7) * 43758.5453123;
   return n - Math.floor(n);
+}
+
+function isBambooGroveCell(c: number, r: number): boolean {
+  const n1 = Math.sin(c * 0.19 + Math.cos(r * 0.17) * 1.4) * Math.cos(r * 0.21 + Math.sin(c * 0.13) * 1.3);
+  const n2 = Math.sin((c + r) * 0.11 + 1.7) * 0.45;
+  return n1 + n2 > 0.52;
+}
+
+interface TreeModelPart {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+}
+
+interface TreeVariantModel {
+  parts: TreeModelPart[];
+}
+
+const TREE_MODEL_SPECS = [
+  { url: '/models/trees/tree_1.glb', targetHeight: 2.7 },
+  { url: '/models/trees/tree_2.glb', targetHeight: 2.5 },
+  { url: '/models/trees/tree_3.glb', targetHeight: 2.8 },
+  { url: '/models/trees/bamboo.glb', targetHeight: 3.4 },
+] as const;
+
+let cachedTreeVariantsPromise: Promise<TreeVariantModel[]> | null = null;
+
+function loadTreeVariants(): Promise<TreeVariantModel[]> {
+  if (cachedTreeVariantsPromise) return cachedTreeVariantsPromise;
+
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+
+  cachedTreeVariantsPromise = Promise.all(
+    TREE_MODEL_SPECS.map(async (spec) => {
+      const gltf = await loader.loadAsync(spec.url);
+      gltf.scene.updateMatrixWorld(true);
+
+      const box = new THREE.Box3().setFromObject(gltf.scene);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const s = spec.targetHeight / Math.max(size.y, 0.001);
+
+      const normMat = new THREE.Matrix4()
+        .makeTranslation(0, -0.06, 0)
+        .multiply(new THREE.Matrix4().makeScale(s, s, s))
+        .multiply(new THREE.Matrix4().makeTranslation(-center.x, -box.min.y, -center.z));
+
+      const parts: TreeModelPart[] = [];
+      gltf.scene.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const geometry = obj.geometry.clone();
+        geometry.applyMatrix4(normMat.clone().multiply(obj.matrixWorld));
+        geometry.computeBoundingSphere();
+
+        const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+        const material = rawMat.clone();
+        material.side = THREE.DoubleSide;
+        if (
+          material instanceof THREE.MeshStandardMaterial ||
+          material instanceof THREE.MeshPhysicalMaterial
+        ) {
+          if (material.transparent || material.alphaMap) {
+            material.alphaTest = 0.45;
+            material.transparent = false;
+            material.depthWrite = true;
+          }
+          material.needsUpdate = true;
+        }
+        parts.push({ geometry, material });
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) {
+          for (const m of obj.material) m.dispose();
+        } else {
+          obj.material.dispose();
+        }
+      });
+
+      return { parts };
+    }),
+  ).catch((err) => {
+    cachedTreeVariantsPromise = null;
+    throw err;
+  });
+
+  return cachedTreeVariantsPromise;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -350,6 +436,7 @@ export function createThanhHoa3DWorld(
     c: number;
     r: number;
     isPlains: boolean;
+    isBamboo: boolean;
   }
 
   const choppedKeys = new Set<string>(initialHiddenKeys);
@@ -399,11 +486,14 @@ export function createThanhHoa3DWorld(
                 if (getGridTerrain(c + dc, r + dr) === 'forest') forestNeighbors++;
               }
             }
-            const treeCount =
+            const bambooGrove = isBambooGroveCell(c, r);
+            const baseCount =
               forestNeighbors >= 6 ? 3 : forestNeighbors >= 3 ? 2 : hash2D(c + 17, r + 31) > 0.15 ? 1 : 0;
+            const treeCount = bambooGrove && baseCount > 0 ? Math.min(4, baseCount + 1) : baseCount;
             for (let k = 0; k < treeCount; k++) {
-              const ox = (hash2D(c * 7 + k * 13, r * 11 + k * 29) - 0.5) * 2.4;
-              const oz = (hash2D(c * 19 + k * 37, r * 5 + k * 41) - 0.5) * 2.4;
+              const spread = bambooGrove ? 2.1 : 2.4;
+              const ox = (hash2D(c * 7 + k * 13, r * 11 + k * 29) - 0.5) * spread;
+              const oz = (hash2D(c * 19 + k * 37, r * 5 + k * 41) - 0.5) * spread;
               treeSpawns.push({
                 key: cellKey,
                 gridIdx: idx,
@@ -413,6 +503,7 @@ export function createThanhHoa3DWorld(
                 c: c * 5 + k,
                 r: r * 5 + k,
                 isPlains: false,
+                isBamboo: bambooGrove,
               });
             }
           }
@@ -422,6 +513,7 @@ export function createThanhHoa3DWorld(
             const oz = (hash2D(c * 11 + 17, r * 13 + 19) - 0.5) * 1.8;
             const twx = wx + ox;
             const twz = wz + oz;
+            const bambooGrove = isBambooGroveCell(c, r) && hash2D(c + 3, r + 9) > 0.5;
             plainsTreeMap.set(cellKey, { key: cellKey, wx: twx, wz: twz, elev });
             treeSpawns.push({
               key: cellKey,
@@ -432,6 +524,7 @@ export function createThanhHoa3DWorld(
               c: c * 5,
               r: r * 5,
               isPlains: true,
+              isBamboo: bambooGrove,
             });
           }
         } else if ((t === 'mountain' || t === 'cliff') && hash2D(c + 53, r + 11) > 0.36) {
@@ -543,313 +636,140 @@ export function createThanhHoa3DWorld(
   // Map from cellKey ("c,r") -> list of InstancedMesh instances to hide in O(1) when chopped/cleared
   const keyToInstances = new Map<
     string,
-    Array<{ trunkInst: THREE.InstancedMesh; crownInst: THREE.InstancedMesh; idx: number }>
+    Array<{ meshes: THREE.InstancedMesh[]; idx: number }>
   >();
 
   interface TreeChunkBucket {
-    trunkInst: THREE.InstancedMesh;
-    crownInst: THREE.InstancedMesh;
+    meshes: THREE.InstancedMesh[];
     chunkSphere: THREE.Sphere;
     items: Array<{ key: string; gridIdx: number; baseMatrix: THREE.Matrix4 }>;
   }
   const treeChunkBuckets: TreeChunkBucket[] = [];
-
-  // 4. 5 high-detail Oak tree variants (buttress roots, multi-branched trunks, vertex-shaded layered foliage)
-  if (treeSpawns.length > 0) {
-    const makeLimb = (rTop: number, rBot: number, h: number, x: number, y: number, z: number, rx = 0, rz = 0) => {
-      const g = new THREE.CylinderGeometry(rTop, rBot, h, 5).toNonIndexed();
-      if (rx !== 0) g.rotateX(rx);
-      if (rz !== 0) g.rotateZ(rz);
-      g.translate(x, y, z);
-      return g;
-    };
-
-    const makeLobe = (
-      radius: number,
-      x: number,
-      y: number,
-      z: number,
-      sx = 1,
-      sy = 0.82,
-      sz = 1,
-      ry = 0,
-      baseHex = 0x3e6c30,
-      crownCenterY = 1.4,
-    ) => {
-      const g = new THREE.IcosahedronGeometry(radius, 1);
-      if (ry !== 0) g.rotateY(ry);
-      g.scale(sx, sy, sz);
-
-      // Organic leafy tuft displacement on every vertex for crisp foliage detail
-      const pos = g.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < pos.count; i++) {
-        const lx = pos.getX(i);
-        const ly = pos.getY(i);
-        const lz = pos.getZ(i);
-        const bump =
-          1 +
-          0.15 * Math.sin(lx * 11.5 + ly * 9.3) * Math.cos(lz * 12.7) +
-          0.09 * Math.cos(lx * 21.1 - lz * 18.4 + ly * 15.2);
-        pos.setXYZ(i, lx * bump, ly * bump, lz * bump);
-      }
-
-      g.translate(x, y, z);
-      g.computeVertexNormals();
-
-      // Sunlit leaf tips vs deep shaded interior vertex coloring (0 extra draw calls)
-      const colors = new Float32Array(pos.count * 3);
-      const baseColor = new THREE.Color(baseHex);
-      for (let i = 0; i < pos.count; i++) {
-        const vy = pos.getY(i);
-        const vx = pos.getX(i);
-        const vz = pos.getZ(i);
-        const radial = Math.hypot(vx, vz);
-        const leafVar = Math.sin(vx * 16 + vy * 14 + vz * 18) * 0.08;
-        const shade = Math.max(
-          0.56,
-          Math.min(1.26, 0.82 + (vy - crownCenterY) * 0.28 + radial * 0.16 + leafVar),
-        );
-        colors[i * 3] = Math.min(1, baseColor.r * shade);
-        colors[i * 3 + 1] = Math.min(1, baseColor.g * shade);
-        colors[i * 3 + 2] = Math.min(1, baseColor.b * shade);
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      return g;
-    };
-
-    const oakVariants = [
-      // 0: Sồi cổ thụ tán rộng (Ancient Spreading Oak)
-      {
-        trunkGeo: mergeGeometries([
-          makeLimb(0.15, 0.27, 0.98, 0, 0.48, 0),
-          makeLimb(0.06, 0.15, 0.34, -0.17, 0.13, 0.08, 0.28, 0.72),
-          makeLimb(0.06, 0.15, 0.34, 0.17, 0.13, -0.08, -0.28, -0.72),
-          makeLimb(0.06, 0.14, 0.32, 0.04, 0.12, -0.18, -0.7, 0.15),
-          makeLimb(0.05, 0.13, 0.3, -0.05, 0.12, 0.18, 0.7, -0.15),
-          makeLimb(0.08, 0.14, 0.74, -0.27, 1.04, 0.1, 0.22, 0.62),
-          makeLimb(0.08, 0.14, 0.72, 0.29, 1.0, -0.09, -0.24, -0.58),
-          makeLimb(0.06, 0.11, 0.58, 0.06, 1.08, 0.25, 0.56, -0.18),
-          makeLimb(0.05, 0.09, 0.54, -0.06, 1.06, -0.24, -0.54, 0.2),
-          makeLimb(0.04, 0.08, 0.44, -0.46, 1.26, 0.16, 0.2, 0.85),
-          makeLimb(0.04, 0.08, 0.42, 0.46, 1.22, -0.15, -0.2, -0.82),
-        ]),
-        crownGeo: mergeGeometries([
-          makeLobe(0.64, 0, 1.58, 0, 1.18, 0.78, 1.12, 0.2, 0x3d6b2f, 1.48),
-          makeLobe(0.52, -0.54, 1.34, 0.2, 1.08, 0.76, 1.04, 0.7, 0x3d6b2f, 1.48),
-          makeLobe(0.5, 0.5, 1.36, -0.18, 1.04, 0.78, 1.08, 1.4, 0x3d6b2f, 1.48),
-          makeLobe(0.46, 0.12, 1.32, 0.5, 1.04, 0.74, 1.0, 2.1, 0x3d6b2f, 1.48),
-          makeLobe(0.45, -0.14, 1.34, -0.48, 1.0, 0.75, 1.04, 2.8, 0x3d6b2f, 1.48),
-          makeLobe(0.38, -0.36, 1.68, -0.18, 1.02, 0.8, 0.98, 0.9, 0x457636, 1.48),
-          makeLobe(0.38, 0.34, 1.66, 0.22, 1.0, 0.82, 1.02, 1.9, 0x457636, 1.48),
-          makeLobe(0.34, -0.66, 1.42, -0.12, 0.96, 0.74, 0.94, 0.5, 0x457636, 1.48),
-          makeLobe(0.34, 0.62, 1.4, 0.16, 0.96, 0.74, 0.94, 1.2, 0x457636, 1.48),
-          makeLobe(0.4, 0.02, 1.9, -0.04, 1.06, 0.76, 1.0, 0.4, 0x4c7e3b, 1.48),
-        ]),
-      },
-      // 1: Sồi cao vươn tán (Tall Forest Oak)
-      {
-        trunkGeo: mergeGeometries([
-          makeLimb(0.12, 0.23, 1.36, 0, 0.68, 0),
-          makeLimb(0.05, 0.13, 0.3, -0.14, 0.11, -0.05, -0.25, 0.68),
-          makeLimb(0.05, 0.13, 0.3, 0.14, 0.11, 0.08, 0.25, -0.68),
-          makeLimb(0.05, 0.12, 0.28, 0.02, 0.11, 0.15, 0.66, 0.1),
-          makeLimb(0.07, 0.11, 0.62, 0.23, 1.26, 0.12, 0.28, -0.52),
-          makeLimb(0.06, 0.11, 0.58, -0.21, 1.36, -0.1, -0.26, 0.48),
-          makeLimb(0.05, 0.09, 0.48, -0.06, 1.5, 0.18, 0.48, 0.12),
-          makeLimb(0.04, 0.07, 0.38, 0.38, 1.48, 0.2, 0.3, -0.78),
-        ]),
-        crownGeo: mergeGeometries([
-          makeLobe(0.56, 0, 1.94, 0, 1.04, 0.9, 1.04, 0.3, 0x467635, 1.85),
-          makeLobe(0.46, 0.38, 1.58, 0.22, 1.06, 0.8, 1.02, 1.1, 0x467635, 1.85),
-          makeLobe(0.45, -0.36, 1.62, -0.2, 1.02, 0.82, 1.06, 2.0, 0x467635, 1.85),
-          makeLobe(0.38, -0.1, 1.74, 0.38, 1.0, 0.8, 0.96, 0.6, 0x4e803b, 1.85),
-          makeLobe(0.36, 0.14, 1.76, -0.36, 0.98, 0.8, 1.0, 1.6, 0x4e803b, 1.85),
-          makeLobe(0.42, 0.04, 2.3, -0.04, 0.96, 0.86, 0.96, 2.5, 0x548840, 1.85),
-          makeLobe(0.32, 0.26, 2.06, 0.16, 0.94, 0.82, 0.94, 0.8, 0x548840, 1.85),
-          makeLobe(0.32, -0.26, 2.04, -0.14, 0.94, 0.82, 0.94, 1.8, 0x548840, 1.85),
-        ]),
-      },
-      // 2: Sồi hai chạc (Twin-Bough Oak)
-      {
-        trunkGeo: mergeGeometries([
-          makeLimb(0.15, 0.24, 0.76, 0, 0.38, 0),
-          makeLimb(0.06, 0.14, 0.32, 0.15, 0.12, -0.06, -0.2, -0.7),
-          makeLimb(0.06, 0.14, 0.32, -0.14, 0.12, 0.1, 0.35, 0.65),
-          makeLimb(0.09, 0.14, 0.88, -0.25, 0.94, 0.06, 0.14, 0.48),
-          makeLimb(0.08, 0.13, 0.8, 0.27, 0.9, -0.1, -0.2, -0.54),
-          makeLimb(0.05, 0.08, 0.46, -0.45, 1.34, 0.18, 0.25, 0.7),
-          makeLimb(0.05, 0.08, 0.44, 0.45, 1.26, -0.22, -0.3, -0.68),
-        ]),
-        crownGeo: mergeGeometries([
-          makeLobe(0.54, -0.38, 1.5, 0.1, 1.08, 0.82, 1.05, 0.5, 0x355f2b, 1.45),
-          makeLobe(0.48, 0.42, 1.38, -0.18, 1.06, 0.8, 1.04, 1.3, 0x355f2b, 1.45),
-          makeLobe(0.44, 0.02, 1.68, 0.24, 1.02, 0.82, 1.0, 2.2, 0x3d6b31, 1.45),
-          makeLobe(0.36, -0.6, 1.3, 0.24, 0.98, 0.78, 0.98, 0.9, 0x3d6b31, 1.45),
-          makeLobe(0.36, 0.56, 1.24, -0.32, 0.96, 0.78, 0.98, 1.7, 0x3d6b31, 1.45),
-          makeLobe(0.38, -0.16, 1.76, -0.12, 1.0, 0.8, 0.98, 2.9, 0x457538, 1.45),
-          makeLobe(0.34, 0.26, 1.66, 0.04, 0.98, 0.82, 0.96, 0.2, 0x457538, 1.45),
-          makeLobe(0.32, -0.4, 1.82, 0.06, 0.94, 0.78, 0.94, 1.1, 0x457538, 1.45),
-        ]),
-      },
-      // 3: Sồi nghiêng gió (Wind-Swept Oak)
-      {
-        trunkGeo: mergeGeometries([
-          makeLimb(0.12, 0.22, 0.88, 0.08, 0.44, 0.04, 0.08, -0.18),
-          makeLimb(0.06, 0.13, 0.3, -0.12, 0.11, -0.08, -0.3, 0.65),
-          makeLimb(0.05, 0.12, 0.28, 0.16, 0.11, 0.1, 0.32, -0.62),
-          makeLimb(0.07, 0.11, 0.68, 0.31, 0.98, 0.12, 0.18, -0.54),
-          makeLimb(0.06, 0.09, 0.56, -0.06, 0.96, -0.16, -0.42, 0.35),
-          makeLimb(0.04, 0.07, 0.4, 0.5, 1.2, 0.2, 0.2, -0.74),
-        ]),
-        crownGeo: mergeGeometries([
-          makeLobe(0.56, 0.32, 1.42, 0.12, 1.12, 0.78, 1.06, 0.4, 0x447334, 1.38),
-          makeLobe(0.46, 0.66, 1.26, 0.24, 1.04, 0.76, 1.0, 1.5, 0x447334, 1.38),
-          makeLobe(0.44, -0.08, 1.3, -0.24, 1.02, 0.8, 1.04, 2.4, 0x447334, 1.38),
-          makeLobe(0.38, 0.22, 1.66, -0.06, 1.0, 0.78, 0.98, 0.8, 0x4d7e3c, 1.38),
-          makeLobe(0.34, 0.48, 1.56, -0.18, 0.96, 0.78, 0.98, 1.9, 0x4d7e3c, 1.38),
-          makeLobe(0.34, 0.06, 1.4, 0.4, 0.98, 0.76, 0.96, 2.7, 0x4d7e3c, 1.38),
-          makeLobe(0.32, 0.44, 1.72, 0.18, 0.92, 0.76, 0.92, 0.9, 0x558842, 1.38),
-        ]),
-      },
-      // 4: Sồi non sum suê (Dense Young Oak)
-      {
-        trunkGeo: mergeGeometries([
-          makeLimb(0.11, 0.2, 0.66, 0, 0.33, 0),
-          makeLimb(0.05, 0.11, 0.24, -0.11, 0.1, 0.06, 0.25, 0.6),
-          makeLimb(0.05, 0.11, 0.24, 0.11, 0.1, -0.06, -0.25, -0.6),
-          makeLimb(0.06, 0.09, 0.44, -0.16, 0.66, 0.08, 0.2, 0.5),
-          makeLimb(0.06, 0.09, 0.42, 0.16, 0.64, -0.08, -0.2, -0.5),
-        ]),
-        crownGeo: mergeGeometries([
-          makeLobe(0.54, 0, 1.06, 0, 1.12, 0.82, 1.12, 0.2, 0x50803d, 1.04),
-          makeLobe(0.42, -0.36, 0.92, -0.22, 1.05, 0.78, 1.0, 1.1, 0x50803d, 1.04),
-          makeLobe(0.42, 0.34, 0.94, 0.22, 1.0, 0.78, 1.05, 2.0, 0x50803d, 1.04),
-          makeLobe(0.36, 0.18, 0.96, -0.34, 0.98, 0.78, 0.98, 0.7, 0x588a43, 1.04),
-          makeLobe(0.36, -0.2, 0.98, 0.34, 0.98, 0.78, 0.98, 1.8, 0x588a43, 1.04),
-          makeLobe(0.38, 0.02, 1.32, 0.02, 1.0, 0.8, 1.0, 2.6, 0x5e9148, 1.04),
-        ]),
-      },
-    ];
-
-    const trunkMat = new THREE.MeshStandardMaterial({
-      color: 0x583a22,
-      roughness: 0.92,
-      flatShading: true,
-    });
-    const crownMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.84,
-      flatShading: true,
-    });
-    disposables.push(trunkMat, crownMat);
-    for (const v of oakVariants) {
-      disposables.push(v.trunkGeo, v.crownGeo);
-    }
-
-    // Spatial chunking + variant batching so Three.js frustum culls off-screen tree chunks
-    const TREE_CHUNK_CELLS = 28;
-    const chunkedBuckets = new Map<string, { vIdx: number; cells: TreeSpawn[] }>();
-    for (const cell of treeSpawns) {
-      const vIdx = Math.floor(hash2D(cell.c + 71, cell.r + 97) * oakVariants.length) % oakVariants.length;
-      const ix = cell.gridIdx % cols;
-      const iy = Math.floor(cell.gridIdx / cols);
-      const chunkKey = `${Math.floor(ix / TREE_CHUNK_CELLS)},${Math.floor(iy / TREE_CHUNK_CELLS)}_${vIdx}`;
-      const existing = chunkedBuckets.get(chunkKey);
-      if (existing) existing.cells.push(cell);
-      else chunkedBuckets.set(chunkKey, { vIdx, cells: [cell] });
-    }
-
-    const dummy = new THREE.Object3D();
-    for (const { vIdx, cells } of chunkedBuckets.values()) {
-      const variant = oakVariants[vIdx];
-      const trunkInst = new THREE.InstancedMesh(variant.trunkGeo, trunkMat, cells.length);
-      const crownInst = new THREE.InstancedMesh(variant.crownGeo, crownMat, cells.length);
-      trunkInst.castShadow = false;
-      crownInst.castShadow = false;
-      crownInst.receiveShadow = true;
-      trunkInst.frustumCulled = true;
-      crownInst.frustumCulled = true;
-
-      const items: Array<{ key: string; gridIdx: number; baseMatrix: THREE.Matrix4 }> = [];
-      let sumX = 0;
-      let sumY = 0;
-      let sumZ = 0;
-
-      cells.forEach((cell, i) => {
-        const s = cell.isPlains
-          ? 0.72 + hash2D(cell.c + 41, cell.r + 43) * 0.56
-          : 0.56 + hash2D(cell.c + 41, cell.r + 43) * 0.88;
-        const sy = s * (0.88 + hash2D(cell.c + 61, cell.r + 67) * 0.24);
-
-        const py = cell.elev - 0.04;
-        dummy.position.set(cell.wx, py, cell.wz);
-        dummy.scale.set(s, sy, s);
-        dummy.rotation.y = hash2D(cell.c, cell.r) * Math.PI * 2;
-        dummy.updateMatrix();
-        const baseMatrix = dummy.matrix.clone();
-        trunkInst.setMatrixAt(i, baseMatrix);
-        crownInst.setMatrixAt(i, baseMatrix);
-        items.push({ key: cell.key, gridIdx: cell.gridIdx, baseMatrix });
-        sumX += cell.wx;
-        sumY += py + 1.2;
-        sumZ += cell.wz;
-
-        const list = keyToInstances.get(cell.key);
-        if (list) list.push({ trunkInst, crownInst, idx: i });
-        else keyToInstances.set(cell.key, [{ trunkInst, crownInst, idx: i }]);
-      });
-
-      const cx = sumX / cells.length;
-      const cy = sumY / cells.length;
-      const cz = sumZ / cells.length;
-      let maxR = 0;
-      for (const item of items) {
-        const el = item.baseMatrix.elements;
-        const dx = el[12] - cx;
-        const dy = el[13] + 1.2 - cy;
-        const dz = el[14] - cz;
-        const dist = Math.hypot(dx, dy, dz);
-        if (dist > maxR) maxR = dist;
-      }
-      const chunkSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), maxR + 4.5);
-      trunkInst.boundingSphere = chunkSphere.clone();
-      crownInst.boundingSphere = chunkSphere.clone();
-      trunkInst.instanceMatrix.needsUpdate = true;
-      crownInst.instanceMatrix.needsUpdate = true;
-      group.add(trunkInst, crownInst);
-      treeChunkBuckets.push({ trunkInst, crownInst, chunkSphere, items });
-    }
-  }
+  let lastFogField: Float32Array | null = null;
+  let disposed = false;
 
   const syncTreesWithFog = (fogField: Float32Array | null) => {
+    lastFogField = fogField;
     for (const bucket of treeChunkBuckets) {
       let activeCount = 0;
-      const { trunkInst, crownInst, chunkSphere, items } = bucket;
+      const { meshes, chunkSphere, items } = bucket;
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         const visible = !choppedKeys.has(item.key) && (!fogField || fogField[item.gridIdx] < 0.96);
-        if (visible) {
-          trunkInst.setMatrixAt(i, item.baseMatrix);
-          crownInst.setMatrixAt(i, item.baseMatrix);
-          activeCount++;
-        } else {
-          trunkInst.setMatrixAt(i, zeroMat);
-          crownInst.setMatrixAt(i, zeroMat);
+        const mat = visible ? item.baseMatrix : zeroMat;
+        for (const m of meshes) {
+          m.setMatrixAt(i, mat);
         }
+        if (visible) activeCount++;
       }
       if (activeCount === 0) {
-        trunkInst.visible = false;
-        crownInst.visible = false;
+        for (const m of meshes) m.visible = false;
       } else {
-        trunkInst.visible = true;
-        crownInst.visible = true;
-        trunkInst.boundingSphere = chunkSphere.clone();
-        crownInst.boundingSphere = chunkSphere.clone();
-        trunkInst.instanceMatrix.needsUpdate = true;
-        crownInst.instanceMatrix.needsUpdate = true;
+        for (const m of meshes) {
+          m.visible = true;
+          m.boundingSphere = chunkSphere.clone();
+          m.instanceMatrix.needsUpdate = true;
+        }
       }
     }
   };
+
+  // 4. Optimized GLB tree & clustered bamboo grove InstancedMesh chunks
+  if (treeSpawns.length > 0) {
+    void loadTreeVariants()
+      .then((variants) => {
+        if (disposed) return;
+
+        // Spatial chunking + variant batching so Three.js frustum culls off-screen tree chunks
+        const TREE_CHUNK_CELLS = 28;
+        const chunkedBuckets = new Map<string, { vIdx: number; cells: TreeSpawn[] }>();
+        for (const cell of treeSpawns) {
+          const vIdx = cell.isBamboo
+            ? 3
+            : Math.floor(hash2D(cell.c + 71, cell.r + 97) * 3) % 3;
+          const ix = cell.gridIdx % cols;
+          const iy = Math.floor(cell.gridIdx / cols);
+          const chunkKey = `${Math.floor(ix / TREE_CHUNK_CELLS)},${Math.floor(iy / TREE_CHUNK_CELLS)}_${vIdx}`;
+          const existing = chunkedBuckets.get(chunkKey);
+          if (existing) existing.cells.push(cell);
+          else chunkedBuckets.set(chunkKey, { vIdx, cells: [cell] });
+        }
+
+        const dummy = new THREE.Object3D();
+        for (const { vIdx, cells } of chunkedBuckets.values()) {
+          const variant = variants[vIdx];
+          if (!variant || variant.parts.length === 0) continue;
+
+          const meshes = variant.parts.map((part) => {
+            const inst = new THREE.InstancedMesh(part.geometry, part.material, cells.length);
+            inst.castShadow = false;
+            inst.receiveShadow = false;
+            inst.frustumCulled = true;
+            return inst;
+          });
+
+          const items: Array<{ key: string; gridIdx: number; baseMatrix: THREE.Matrix4 }> = [];
+          let sumX = 0;
+          let sumY = 0;
+          let sumZ = 0;
+
+          cells.forEach((cell, i) => {
+            const s = cell.isBamboo
+              ? 0.78 + hash2D(cell.c + 41, cell.r + 43) * 0.48
+              : cell.isPlains
+                ? 0.72 + hash2D(cell.c + 41, cell.r + 43) * 0.56
+                : 0.56 + hash2D(cell.c + 41, cell.r + 43) * 0.88;
+            const sy = cell.isBamboo
+              ? s * (0.92 + hash2D(cell.c + 61, cell.r + 67) * 0.28)
+              : s * (0.88 + hash2D(cell.c + 61, cell.r + 67) * 0.24);
+
+            const py = cell.elev - 0.04;
+            dummy.position.set(cell.wx, py, cell.wz);
+            dummy.scale.set(s, sy, s);
+            dummy.rotation.y = hash2D(cell.c, cell.r) * Math.PI * 2;
+            dummy.updateMatrix();
+            const baseMatrix = dummy.matrix.clone();
+            for (const m of meshes) {
+              m.setMatrixAt(i, baseMatrix);
+            }
+            items.push({ key: cell.key, gridIdx: cell.gridIdx, baseMatrix });
+            sumX += cell.wx;
+            sumY += py + 1.2;
+            sumZ += cell.wz;
+
+            const list = keyToInstances.get(cell.key);
+            if (list) list.push({ meshes, idx: i });
+            else keyToInstances.set(cell.key, [{ meshes, idx: i }]);
+          });
+
+          const cx = sumX / cells.length;
+          const cy = sumY / cells.length;
+          const cz = sumZ / cells.length;
+          let maxR = 0;
+          for (const item of items) {
+            const el = item.baseMatrix.elements;
+            const dx = el[12] - cx;
+            const dy = el[13] + 1.2 - cy;
+            const dz = el[14] - cz;
+            const dist = Math.hypot(dx, dy, dz);
+            if (dist > maxR) maxR = dist;
+          }
+          const chunkSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), maxR + 4.5);
+          for (const m of meshes) {
+            m.boundingSphere = chunkSphere.clone();
+            m.instanceMatrix.needsUpdate = true;
+            group.add(m);
+            disposables.push(m);
+          }
+          treeChunkBuckets.push({ meshes, chunkSphere, items });
+        }
+
+        syncTreesWithFog(lastFogField);
+      })
+      .catch((err) => {
+        console.error('Failed to load tree GLB models:', err);
+      });
+  }
 
   // 3. Lớp mây sương 3D che phủ các huyện thành chưa do thám (tối ưu tiled zero-overdraw + ẩn cây dưới sương dày)
   const fogGroup = new THREE.Group();
@@ -1177,10 +1097,10 @@ export function createThanhHoa3DWorld(
       const list = keyToInstances.get(key);
       if (!list) return;
       for (const item of list) {
-        item.trunkInst.setMatrixAt(item.idx, zeroMat);
-        item.crownInst.setMatrixAt(item.idx, zeroMat);
-        item.trunkInst.instanceMatrix.needsUpdate = true;
-        item.crownInst.instanceMatrix.needsUpdate = true;
+        for (const m of item.meshes) {
+          m.setMatrixAt(item.idx, zeroMat);
+          m.instanceMatrix.needsUpdate = true;
+        }
       }
       keyToInstances.delete(key);
     },
@@ -1194,6 +1114,7 @@ export function createThanhHoa3DWorld(
       rebuildFog(nextExplored);
     },
     dispose: () => {
+      disposed = true;
       for (const d of fogDisposables) d.dispose();
       for (const d of disposables) d.dispose();
     },
