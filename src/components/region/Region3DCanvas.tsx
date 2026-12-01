@@ -1,10 +1,11 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useGameStore } from '../../store/gameStore';
 import { notify } from '../../store/dialogStore';
 import type { BaseBuilding, RegionCombatUnit, RegionLayout } from '../../types/region';
 import { CELL_SCALE_3D, createThanhHoa3DWorld, getThanhHoaElevationAtWorld } from '../../utils/thanhHoa3DTerrain';
+import { isTerrainColorMapReady, preloadTerrainColorMap } from '../../utils/terrainColorMap';
 import { BASE_BUILDING_CATALOG, getBuildableHalfRadius, getUpgradeCost } from '../../data/regionBuildings';
 import {
   DIORAMA_PALETTE,
@@ -122,9 +123,22 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     syncUnits: () => void;
   } | null>(null);
 
+  const [colorMapReady, setColorMapReady] = useState(() => isTerrainColorMapReady());
+
+  useEffect(() => {
+    if (colorMapReady) return;
+    let cancelled = false;
+    void preloadTerrainColorMap().then(() => {
+      if (!cancelled) setColorMapReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [colorMapReady]);
+
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || !colorMapReady) return;
 
     const gridSize = layout.gridSize || 24;
     const half = gridSize / 2;
@@ -2077,7 +2091,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       sceneRefs.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layout.cityId, layout.gridSize, deployZoneHighlight]);
+  }, [layout.cityId, layout.gridSize, deployZoneHighlight, colorMapReady]);
 
   useEffect(() => {
     sceneRefs.current?.syncBuildings();
