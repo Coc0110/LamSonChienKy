@@ -52,8 +52,8 @@ interface DistrictPolyData {
 
 const DISTRICTS = (districtPolygonsJson as unknown as { districts: DistrictPolyData[] }).districts;
 
-/** 1 2D terrain cell = 3 x 3 3D units. */
-export const CELL_SCALE_3D = 3;
+/** 1 2D terrain cell = 4.2 x 4.2 3D units. */
+export const CELL_SCALE_3D = 4.2;
 
 const MIN_PCT_X = 34.0;
 const MAX_PCT_X = 74.5;
@@ -221,33 +221,106 @@ function createSmoothTerrainTexture(
   const waterField = new Float32Array(cols * rows);
 
   if (useHiWater) {
-    const hiRaw = new Float32Array(hiW * hiH);
+    const riverMask = new Uint8Array(hiW * hiH);
+    let seaSrc: Float32Array = new Float32Array(hiW * hiH);
     for (let hy = 0; hy < hiH; hy++) {
       const pctY = (minRow + (hy + 0.5) / hiScale) * GRID_CELL_H_PCT;
       for (let hx = 0; hx < hiW; hx++) {
         const pctX = (minCol + (hx + 0.5) / hiScale) * GRID_CELL_W_PCT;
         const s = sampleTerrainColorMap(pctX, pctY);
-        hiRaw[hy * hiW + hx] = s && (s.terrain === 'water' || s.isRiver) ? 1 : 0;
+        const i = hy * hiW + hx;
+        if (s?.isRiver) {
+          riverMask[i] = 1;
+        } else if (s && s.terrain === 'water') {
+          seaSrc[i] = 1;
+        }
       }
     }
-    hiWater = new Float32Array(hiW * hiH);
+
+    // 2-pass Chamfer distance field for rivers so every branch keeps uniform ribbon width without pinching
+    const rivDist = new Float32Array(hiW * hiH);
+    for (let i = 0; i < rivDist.length; i++) {
+      rivDist[i] = riverMask[i] ? 0 : 12;
+    }
     for (let hy = 0; hy < hiH; hy++) {
+      const row = hy * hiW;
       for (let hx = 0; hx < hiW; hx++) {
-        let acc = 0;
-        let wSum = 0;
-        for (let dy = -1; dy <= 1; dy++) {
-          const ny = hy + dy;
-          if (ny < 0 || ny >= hiH) continue;
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = hx + dx;
-            if (nx < 0 || nx >= hiW) continue;
-            const weight = dx === 0 && dy === 0 ? 4 : dx === 0 || dy === 0 ? 2 : 1;
-            acc += hiRaw[ny * hiW + nx] * weight;
-            wSum += weight;
+        let d = rivDist[row + hx];
+        if (d === 0) continue;
+        if (hx > 0) d = Math.min(d, rivDist[row + hx - 1] + 1);
+        if (hy > 0) {
+          const prev = (hy - 1) * hiW;
+          d = Math.min(d, rivDist[prev + hx] + 1);
+          if (hx > 0) d = Math.min(d, rivDist[prev + hx - 1] + 1.414);
+          if (hx + 1 < hiW) d = Math.min(d, rivDist[prev + hx + 1] + 1.414);
+        }
+        rivDist[row + hx] = d;
+      }
+    }
+    for (let hy = hiH - 1; hy >= 0; hy--) {
+      const row = hy * hiW;
+      for (let hx = hiW - 1; hx >= 0; hx--) {
+        let d = rivDist[row + hx];
+        if (d === 0) continue;
+        if (hx + 1 < hiW) d = Math.min(d, rivDist[row + hx + 1] + 1);
+        if (hy + 1 < hiH) {
+          const next = (hy + 1) * hiW;
+          d = Math.min(d, rivDist[next + hx] + 1);
+          if (hx + 1 < hiW) d = Math.min(d, rivDist[next + hx + 1] + 1.414);
+          if (hx > 0) d = Math.min(d, rivDist[next + hx - 1] + 1.414);
+        }
+        rivDist[row + hx] = d;
+      }
+    }
+
+    const blur5 = (field: Float32Array, passes: number): Float32Array => {
+      let cur = field;
+      const tmp = new Float32Array(hiW * hiH);
+      for (let pass = 0; pass < passes; pass++) {
+        for (let hy = 0; hy < hiH; hy++) {
+          const rowOff = hy * hiW;
+          for (let hx = 0; hx < hiW; hx++) {
+            const x0 = Math.max(0, hx - 2);
+            const x1 = Math.max(0, hx - 1);
+            const x3 = Math.min(hiW - 1, hx + 1);
+            const x4 = Math.min(hiW - 1, hx + 2);
+            tmp[rowOff + hx] =
+              (cur[rowOff + x0] +
+                cur[rowOff + x1] * 4 +
+                cur[rowOff + hx] * 6 +
+                cur[rowOff + x3] * 4 +
+                cur[rowOff + x4]) /
+              16;
           }
         }
-        hiWater[hy * hiW + hx] = acc / wSum;
+        const nxt = new Float32Array(hiW * hiH);
+        for (let hy = 0; hy < hiH; hy++) {
+          const y0 = Math.max(0, hy - 2) * hiW;
+          const y1 = Math.max(0, hy - 1) * hiW;
+          const y2 = hy * hiW;
+          const y3 = Math.min(hiH - 1, hy + 1) * hiW;
+          const y4 = Math.min(hiH - 1, hy + 2) * hiW;
+          for (let hx = 0; hx < hiW; hx++) {
+            nxt[y2 + hx] =
+              (tmp[y0 + hx] +
+                tmp[y1 + hx] * 4 +
+                tmp[y2 + hx] * 6 +
+                tmp[y3 + hx] * 4 +
+                tmp[y4 + hx]) /
+              16;
+          }
+        }
+        cur = nxt;
       }
+      return cur;
+    };
+
+    const smoothDist = blur5(rivDist, 2);
+    seaSrc = blur5(seaSrc, 2);
+    hiWater = new Float32Array(hiW * hiH);
+    for (let i = 0; i < hiWater.length; i++) {
+      const rivWf = 1 - smoothstep(1.8, 4.0, smoothDist[i]);
+      hiWater[i] = Math.max(rivWf, seaSrc[i]);
     }
   } else {
     for (let iy = 0; iy < rows; iy++) {
@@ -320,7 +393,7 @@ function createSmoothTerrainTexture(
           hiWater[hy0 * hiW + hx1] * htx * (1 - hty) +
           hiWater[hy1 * hiW + hx0] * (1 - htx) * hty +
           hiWater[hy1 * hiW + hx1] * htx * hty;
-        wf = hiSample + Math.sin(fx * 1.9 + fy * 1.4) * 0.02;
+        wf = hiSample + Math.sin(fx * 1.9 + fy * 1.4) * 0.008;
       } else {
         wf =
           waterField[i00] * w00 +
@@ -330,11 +403,11 @@ function createSmoothTerrainTexture(
           Math.sin(fx * 1.9 + fy * 1.4) * 0.035;
       }
 
-      const bankStart = hiWater ? 0.15 : 0.24;
+      const bankStart = hiWater ? 0.2 : 0.24;
       if (wf > bankStart) {
-        const bankMix = hiWater ? smoothstep(0.15, 0.32, wf) : smoothstep(0.24, 0.42, wf);
-        const waterMix = hiWater ? smoothstep(0.28, 0.45, wf) : smoothstep(0.4, 0.56, wf);
-        const deepMix = hiWater ? smoothstep(0.45, 0.78, wf) : smoothstep(0.56, 0.82, wf);
+        const bankMix = hiWater ? smoothstep(0.2, 0.34, wf) : smoothstep(0.24, 0.42, wf);
+        const waterMix = hiWater ? smoothstep(0.32, 0.44, wf) : smoothstep(0.4, 0.56, wf);
+        const deepMix = hiWater ? smoothstep(0.44, 0.72, wf) : smoothstep(0.56, 0.82, wf);
 
         rVal = rVal * (1 - bankMix) + RIVER_BANK_COLOR[0] * bankMix;
         gVal = gVal * (1 - bankMix) + RIVER_BANK_COLOR[1] * bankMix;
@@ -389,7 +462,7 @@ export interface ThanhHoaWorldResult {
   getForestCellAt: (wx: number, wz: number) => ForestCellHit | null;
   hideTreesByKey: (key: string) => void;
   setFogTint: (color: THREE.Color) => void;
-  refreshFog: (nextExplored: Set<string>) => void;
+  refreshFog: (nextExplored?: Set<string>) => void;
   dispose: () => void;
 }
 
@@ -489,8 +562,8 @@ export function createThanhHoa3DWorld(
             const treeCount =
               forestNeighbors >= 6 ? 3 : forestNeighbors >= 3 ? 2 : hash2D(c + 17, r + 31) > 0.15 ? 1 : 0;
             for (let k = 0; k < treeCount; k++) {
-              const ox = (hash2D(c * 7 + k * 13, r * 11 + k * 29) - 0.5) * 2.4;
-              const oz = (hash2D(c * 19 + k * 37, r * 5 + k * 41) - 0.5) * 2.4;
+              const ox = (hash2D(c * 7 + k * 13, r * 11 + k * 29) - 0.5) * CELL_SCALE_3D * 0.8;
+              const oz = (hash2D(c * 19 + k * 37, r * 5 + k * 41) - 0.5) * CELL_SCALE_3D * 0.8;
               treeSpawns.push({
                 key: cellKey,
                 gridIdx: idx,
@@ -505,8 +578,8 @@ export function createThanhHoa3DWorld(
           }
         } else if (t === 'plains' && hash2D(c * 13 + 7, r * 17 + 23) > 0.88) {
           if (!choppedKeys.has(cellKey)) {
-            const ox = (hash2D(c * 3 + 5, r * 7 + 11) - 0.5) * 1.8;
-            const oz = (hash2D(c * 11 + 17, r * 13 + 19) - 0.5) * 1.8;
+            const ox = (hash2D(c * 3 + 5, r * 7 + 11) - 0.5) * CELL_SCALE_3D * 0.6;
+            const oz = (hash2D(c * 11 + 17, r * 13 + 19) - 0.5) * CELL_SCALE_3D * 0.6;
             const twx = wx + ox;
             const twz = wz + oz;
             plainsTreeMap.set(cellKey, { key: cellKey, wx: twx, wz: twz, elev });
@@ -557,7 +630,7 @@ export function createThanhHoa3DWorld(
   }
 
   // 1. Sea plane surrounding Thanh Hóa (kept below deepest riverbeds so it never pokes through rivers)
-  const seaGeo = new THREE.PlaneGeometry(1100, 1100);
+  const seaGeo = new THREE.PlaneGeometry(1800, 1800);
   seaGeo.rotateX(-Math.PI / 2);
   const seaMat = new THREE.MeshStandardMaterial({
     color: 0x2f5b7e,
@@ -864,8 +937,8 @@ export function createThanhHoa3DWorld(
 
       cells.forEach((cell, i) => {
         const s = cell.isPlains
-          ? 0.72 + hash2D(cell.c + 41, cell.r + 43) * 0.56
-          : 0.56 + hash2D(cell.c + 41, cell.r + 43) * 0.88;
+          ? 0.58 + hash2D(cell.c + 41, cell.r + 43) * 0.44
+          : 0.48 + hash2D(cell.c + 41, cell.r + 43) * 0.68;
         const sy = s * (0.88 + hash2D(cell.c + 61, cell.r + 67) * 0.24);
 
         const py = cell.elev - 0.04;
@@ -1277,7 +1350,7 @@ export function createThanhHoa3DWorld(
         m.color.copy(color);
       }
     },
-    refreshFog: (nextExplored: Set<string>) => {
+    refreshFog: (nextExplored?: Set<string>) => {
       rebuildFog(nextExplored);
     },
     dispose: () => {

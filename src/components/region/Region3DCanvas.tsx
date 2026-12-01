@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useGameStore } from '../../store/gameStore';
+import { useUIStore } from '../../store/uiStore';
 import { notify } from '../../store/dialogStore';
 import type { BaseBuilding, RegionCombatUnit, RegionLayout } from '../../types/region';
 import { CELL_SCALE_3D, createThanhHoa3DWorld, getThanhHoaElevationAtWorld } from '../../utils/thanhHoa3DTerrain';
@@ -73,7 +74,6 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
   deployZoneHighlight = false,
   onHoverCell,
   onClickCell,
-  onZoomOutThreshold,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -106,9 +106,6 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
 
   const onClickCellRef = useRef(onClickCell);
   onClickCellRef.current = onClickCell;
-
-  const onZoomOutRef = useRef(onZoomOutThreshold);
-  onZoomOutRef.current = onZoomOutThreshold;
 
   const sceneRefs = useRef<{
     buildingsGroup: THREE.Group;
@@ -145,13 +142,13 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xdbe6d5);
-    scene.fog = new THREE.Fog(0xdbe6d5, 130, 420);
+    scene.fog = new THREE.Fog(0xdbe6d5, 160, 520);
 
     const camera = new THREE.PerspectiveCamera(
       42,
       container.clientWidth / Math.max(1, container.clientHeight),
       0.1,
-      950
+      1300
     );
     camera.position.set(16, 18, 20);
 
@@ -170,10 +167,8 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     controls.minPolarAngle = 0.35;
     controls.maxPolarAngle = Math.PI / 2.25;
     controls.minDistance = 11;
-    controls.maxDistance = 240;
+    controls.maxDistance = 300;
     controls.target.set(0, 0, 0);
-
-    let zoomOutTriggered = false;
 
     // Ánh sáng Diorama ấm áp
     const hemi = new THREE.HemisphereLight(0xfff9ec, 0x6c7a5e, 0.85);
@@ -242,28 +237,43 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     const basePctX = cityCoord?.x ?? 50.8;
     const basePctY = cityCoord?.y ?? 47.6;
     const initialHiddenKeys = new Set(initStore.clearedTerrainKeys?.[layout.cityId] ?? []);
-    const exploredIds = new Set<string>([layout.cityId]);
-    for (const c of initStore.cities) {
-      if (c.faction === 'lam_son' || c.hasBase) exploredIds.add(c.id);
-    }
-    for (const sid of Object.keys(initStore.scoutedRegionIds ?? {})) {
-      exploredIds.add(sid);
-    }
-    const thanhHoaWorld = createThanhHoa3DWorld(basePctX, basePctY, initialHiddenKeys, exploredIds);
+    const buildExploredSet = (state: ReturnType<typeof useGameStore.getState>) => {
+      const nextExplored = new Set<string>([layoutRef.current.cityId]);
+      for (const c of state.cities) {
+        if (c.faction === 'lam_son' || c.hasBase) nextExplored.add(c.id);
+      }
+      for (const sid of Object.keys(state.scoutedRegionIds ?? {})) {
+        nextExplored.add(sid);
+      }
+      return nextExplored;
+    };
+
+    const exploredIds = buildExploredSet(initStore);
+    const thanhHoaWorld = createThanhHoa3DWorld(
+      basePctX,
+      basePctY,
+      initialHiddenKeys,
+      useUIStore.getState().show3DFog ? exploredIds : undefined
+    );
     scene.add(thanhHoaWorld.group);
 
     let prevScoutedRef = initStore.scoutedRegionIds;
     const unsubScouted = useGameStore.subscribe((state) => {
       if (state.scoutedRegionIds !== prevScoutedRef) {
         prevScoutedRef = state.scoutedRegionIds;
-        const nextExplored = new Set<string>([layoutRef.current.cityId]);
-        for (const c of state.cities) {
-          if (c.faction === 'lam_son' || c.hasBase) nextExplored.add(c.id);
-        }
-        for (const sid of Object.keys(state.scoutedRegionIds ?? {})) {
-          nextExplored.add(sid);
-        }
-        thanhHoaWorld.refreshFog(nextExplored);
+        thanhHoaWorld.refreshFog(
+          useUIStore.getState().show3DFog ? buildExploredSet(state) : undefined
+        );
+      }
+    });
+
+    let prevShow3DFog = useUIStore.getState().show3DFog;
+    const unsubFogToggle = useUIStore.subscribe((state) => {
+      if (state.show3DFog !== prevShow3DFog) {
+        prevShow3DFog = state.show3DFog;
+        thanhHoaWorld.refreshFog(
+          state.show3DFog ? buildExploredSet(useGameStore.getState()) : undefined
+        );
       }
     });
 
@@ -2055,14 +2065,6 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         sun.position.set(Math.cos(moonAngle) * 20, Math.max(10, Math.sin(moonAngle) * 28), 14);
       }
 
-      const camDist = camera.position.distanceTo(controls.target);
-      if (!zoomOutTriggered && camDist >= controls.maxDistance - 0.35 && onZoomOutRef.current) {
-        zoomOutTriggered = true;
-        onZoomOutRef.current();
-      } else if (camDist < controls.maxDistance - 2) {
-        zoomOutTriggered = false;
-      }
-
       renderer.render(scene, camera);
     };
     rafId = requestAnimationFrame(animate);
@@ -2074,6 +2076,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       for (const m of previewModelMaterials) m.dispose();
       unsubBushes();
       unsubScouted();
+      unsubFogToggle();
       unsubSoldierBase();
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);

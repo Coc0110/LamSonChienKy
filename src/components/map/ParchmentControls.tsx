@@ -22,6 +22,8 @@ export const ParchmentControls: React.FC<ParchmentControlsProps> = ({
   const toggleGrid = useUIStore(state => state.toggleGrid);
   const showTerrainOverlay = useUIStore(state => state.showTerrainOverlay);
   const toggleTerrainOverlay = useUIStore(state => state.toggleTerrainOverlay);
+  const show3DFog = useUIStore(state => state.show3DFog);
+  const toggle3DFog = useUIStore(state => state.toggle3DFog);
   const isEditMode = useUIStore(state => state.isEditMode);
   const toggleEditMode = useUIStore(state => state.toggleEditMode);
   const isTimelineWheelOpen = useUIStore(state => state.isTimelineWheelOpen);
@@ -174,6 +176,22 @@ export const ParchmentControls: React.FC<ParchmentControlsProps> = ({
                 <img src="/ink_stroke_brown.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
               )}
               <span className="relative z-10">Màu Địa Hình: {showTerrainOverlay ? 'Bật' : 'Tắt'}</span>
+            </button>
+
+            {/* Nút Bật/Tắt Mây Mù 3D */}
+            <button
+              onClick={toggle3DFog}
+              className={`relative z-10 px-2.5 py-1 rounded transition-colors cursor-pointer ${
+                show3DFog
+                  ? 'text-[#fcf4e4] font-bold'
+                  : 'text-[#3a220f] hover:bg-[#8c6b44]/15 font-semibold'
+              }`}
+              title="Bật/tắt lớp mây mù che phủ trên bản đồ 3D để kiểm tra toàn bộ địa hình"
+            >
+              {show3DFog && (
+                <img src="/ink_stroke_1.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
+              )}
+              <span className="relative z-10">Mây Mù 3D: {show3DFog ? 'Bật' : 'Tắt'}</span>
             </button>
 
             {/* Nút Sửa Map */}

@@ -48,6 +48,7 @@ interface UIState {
   // Trạng thái Tấm Lưới Địa Hình & Sơn Địa Hình
   showGrid: boolean;
   showTerrainOverlay: boolean;
+  show3DFog: boolean;
   terrainEditMode: boolean;
   brushTerrain: TerrainType;
   brushSize: 1 | 3 | 5 | 9;
@@ -82,6 +83,7 @@ interface UIState {
 
   toggleGrid: () => void;
   toggleTerrainOverlay: () => void;
+  toggle3DFog: () => void;
   setTerrainEditMode: (active: boolean) => void;
   setBrushTerrain: (type: TerrainType) => void;
   setBrushSize: (size: 1 | 3 | 5 | 9) => void;
@@ -110,6 +112,7 @@ export const useUIStore = create<UIState>((set) => ({
 
   showGrid: false,            // Mặc định ẩn lưới, chỉ hiện khi xây dựng, sửa map hoặc hành quân
   showTerrainOverlay: false,  // Màu địa hình tổng thể tắt ban đầu, có nút bật
+  show3DFog: true,            // Mặc định bật mây mù 3D che vùng chưa do thám
   terrainEditMode: false,
   brushTerrain: 'forest',
   brushSize: 1,
@@ -195,6 +198,7 @@ export const useUIStore = create<UIState>((set) => ({
 
   toggleGrid: () => set((state) => ({ showGrid: !state.showGrid })),
   toggleTerrainOverlay: () => set((state) => ({ showTerrainOverlay: !state.showTerrainOverlay })),
+  toggle3DFog: () => set((state) => ({ show3DFog: !state.show3DFog })),
   setTerrainEditMode: (active) => set({ terrainEditMode: active }),
   setBrushTerrain: (type) => set({ brushTerrain: type }),
   setBrushSize: (size) => set({ brushSize: size }),
