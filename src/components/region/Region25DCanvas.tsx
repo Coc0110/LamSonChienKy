@@ -1,8 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import type { BaseBuilding, RegionCombatUnit, RegionLayout } from '../../types/region';
+import {
+  isTerrainColorMapReady,
+  preloadTerrainColorMap,
+  sampleTerrainColorMap,
+} from '../../utils/terrainColorMap';
 
 export interface Region25DCanvasProps {
   layout: RegionLayout;
+  cityCoord?: { x: number; y: number };
   isEnemy?: boolean;
   selectedBuildingId?: string | null;
   showBuildGrid?: boolean;
@@ -16,27 +22,24 @@ export interface Region25DCanvasProps {
   onZoomOutThreshold?: () => void;
 }
 
-const TILE_W = 88;
-const TILE_H = 44;
-const HALF_W = TILE_W / 2;
-const HALF_H = TILE_H / 2;
+/** Top-down 3/4 oblique cell dimensions (North up, East right — matches real map & Ta Lam Tong Su) */
+const CELL_W = 58;
+const CELL_H = 44;
+const PAD_CELLS = 18;
 
-const MIN_ZOOM = 0.52;
+/** Strategic map % span across the full 68x68 landscape window around cityCoord */
+const SPAN_PCT_X = 7.4;
+const SPAN_PCT_Y = 5.2;
+
+const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 2.05;
 
-interface WorldPoint {
-  x: number;
-  y: number;
-}
-
-interface TerrainProp {
-  kind: 'bamboo' | 'tree' | 'rock' | 'grass' | 'wall_ruin';
-  col: number;
-  row: number;
-  scale: number;
+interface EnvProp {
+  kind: 'mountain' | 'cliff' | 'forest' | 'bamboo';
+  wx: number;
+  wy: number;
+  width: number;
   flip: boolean;
-  angle: number;
-  variant: number;
 }
 
 interface MistBand {
@@ -59,22 +62,6 @@ interface FallingLeaf {
   alpha: number;
 }
 
-function isoToWorld(col: number, row: number): WorldPoint {
-  return {
-    x: (col - row) * HALF_W,
-    y: (col + row) * HALF_H,
-  };
-}
-
-function worldToIso(wx: number, wy: number): { col: number; row: number } {
-  const a = wx / HALF_W;
-  const b = wy / HALF_H;
-  return {
-    col: (a + b) * 0.5,
-    row: (b - a) * 0.5,
-  };
-}
-
 function createRng(seed: number): () => number {
   let state = (seed >>> 0) || 1337;
   return () => {
@@ -83,48 +70,216 @@ function createRng(seed: number): () => number {
   };
 }
 
-function buildPaperGrainCanvas(): HTMLCanvasElement {
-  const tile = document.createElement('canvas');
-  tile.width = 180;
-  tile.height = 180;
-  const ctx = tile.getContext('2d');
-  if (!ctx) return tile;
-
-  const rng = createRng(40219);
-  for (let i = 0; i < 420; i++) {
-    const x = rng() * 180;
-    const y = rng() * 180;
-    const r = 0.6 + rng() * 1.4;
-    const warm = rng() > 0.45;
-    ctx.fillStyle = warm ? 'rgba(118, 94, 58, 0.035)' : 'rgba(255, 250, 236, 0.05)';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  for (let i = 0; i < 45; i++) {
-    const x = rng() * 180;
-    const y = rng() * 180;
-    const len = 6 + rng() * 16;
-    const ang = rng() * Math.PI;
-    ctx.strokeStyle = 'rgba(112, 92, 62, 0.03)';
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-    ctx.stroke();
-  }
-  return tile;
+function cellToPct(
+  col: number,
+  row: number,
+  gridSize: number,
+  cityCoord: { x: number; y: number }
+): { pctX: number; pctY: number } {
+  const totalCells = gridSize + PAD_CELLS * 2;
+  const center = gridSize * 0.5;
+  return {
+    pctX: cityCoord.x + ((col - center) / totalCells) * SPAN_PCT_X,
+    pctY: cityCoord.y + ((row - center) / totalCells) * SPAN_PCT_Y,
+  };
 }
 
-function generateTerrainProps(
+function bakeTerrainGroundCanvas(
   gridSize: number,
-  seed: number,
-  mainHall: BaseBuilding | null
-): TerrainProp[] {
-  const rng = createRng(seed + 911);
-  const props: TerrainProp[] = [];
+  cityCoord: { x: number; y: number },
+  mainHall: BaseBuilding | null,
+  seed: number
+): HTMLCanvasElement {
+  const SW = 640;
+  const SH = 485;
+  const low = document.createElement('canvas');
+  low.width = SW;
+  low.height = SH;
+  const lctx = low.getContext('2d');
 
-  const isNearMainHall = (c: number, r: number, pad = 2.4) => {
+  const minCol = -PAD_CELLS;
+  const maxCol = gridSize + PAD_CELLS;
+  const minRow = -PAD_CELLS;
+  const maxRow = gridSize + PAD_CELLS;
+  const spanCols = maxCol - minCol;
+  const spanRows = maxRow - minRow;
+
+  if (lctx && isTerrainColorMapReady()) {
+    const imgData = lctx.createImageData(SW, SH);
+    const data = imgData.data;
+    const elevGrid = new Float32Array(SW * SH);
+    const riverMask = new Uint8Array(SW * SH);
+    const waterMask = new Uint8Array(SW * SH);
+
+    for (let py = 0; py < SH; py++) {
+      const row = minRow + (py / (SH - 1)) * spanRows;
+      for (let px = 0; px < SW; px++) {
+        const col = minCol + (px / (SW - 1)) * spanCols;
+        const { pctX, pctY } = cellToPct(col, row, gridSize, cityCoord);
+        const s = sampleTerrainColorMap(pctX, pctY);
+        const idx = py * SW + px;
+        if (!s) {
+          elevGrid[idx] = 0.25;
+          continue;
+        }
+        elevGrid[idx] = s.elevation;
+        if (s.isRiver) riverMask[idx] = 1;
+        else if (s.terrain === 'water') waterMask[idx] = 1;
+
+        // Antique ink-wash watercolor ground palette
+        let r = 236;
+        let g = 225;
+        let b = 198;
+        if (s.isRiver) {
+          r = 122;
+          g = 172;
+          b = 186;
+        } else if (s.terrain === 'water') {
+          r = 152;
+          g = 174;
+          b = 178;
+        } else if (s.terrain === 'swamp') {
+          r = 196;
+          g = 201;
+          b = 166;
+        } else if (s.terrain === 'forest') {
+          r = 204;
+          g = 210;
+          b = 172;
+        } else if (s.terrain === 'mountain') {
+          r = 210;
+          g = 192;
+          b = 158;
+        } else if (s.terrain === 'cliff') {
+          r = 192;
+          g = 171;
+          b = 138;
+        }
+
+        const p = idx * 4;
+        data[p] = r;
+        data[p + 1] = g;
+        data[p + 2] = b;
+        data[p + 3] = 255;
+      }
+    }
+
+    // Apply subtle NW hillshade, shoreline ink banks, and paper grain
+    const rng = createRng(seed + 17);
+    for (let py = 1; py < SH - 1; py++) {
+      for (let px = 1; px < SW - 1; px++) {
+        const idx = py * SW + px;
+        const p = idx * 4;
+        const grain = (rng() - 0.5) * 7;
+
+        if (riverMask[idx]) {
+          // Brighten center of river & darken immediate banks
+          const bankNeighbors =
+            riverMask[idx - 1] +
+            riverMask[idx + 1] +
+            riverMask[idx - SW] +
+            riverMask[idx + SW];
+          if (bankNeighbors < 4) {
+            data[p] = Math.max(0, data[p] - 28);
+            data[p + 1] = Math.max(0, data[p + 1] - 22);
+            data[p + 2] = Math.max(0, data[p + 2] - 18);
+          } else {
+            data[p] = Math.min(255, data[p] + 18);
+            data[p + 1] = Math.min(255, data[p + 1] + 16);
+            data[p + 2] = Math.min(255, data[p + 2] + 14);
+          }
+          continue;
+        }
+
+        const isShoreEdge =
+          !waterMask[idx] &&
+          (waterMask[idx - 1] || waterMask[idx + 1] || waterMask[idx - SW] || waterMask[idx + SW]);
+        const isRiverEdge =
+          !waterMask[idx] &&
+          (riverMask[idx - 1] || riverMask[idx + 1] || riverMask[idx - SW] || riverMask[idx + SW]);
+
+        if (isShoreEdge || isRiverEdge) {
+          data[p] = Math.max(0, data[p] - 42);
+          data[p + 1] = Math.max(0, data[p + 1] - 38);
+          data[p + 2] = Math.max(0, data[p + 2] - 32);
+          continue;
+        }
+
+        const gx = elevGrid[idx + 1] - elevGrid[idx - 1];
+        const gy = elevGrid[idx + SW] - elevGrid[idx - SW];
+        const shade = Math.max(0.84, Math.min(1.12, 1.0 - gx * 0.48 - gy * 0.36));
+
+        data[p] = Math.max(0, Math.min(255, data[p] * shade + grain));
+        data[p + 1] = Math.max(0, Math.min(255, data[p + 1] * shade + grain));
+        data[p + 2] = Math.max(0, Math.min(255, data[p + 2] * shade + grain));
+      }
+    }
+    lctx.putImageData(imgData, 0, 0);
+  }
+
+  // Upscale smoothly to 1280x970 and draw soft dirt footpath from Main Hall courtyard
+  const high = document.createElement('canvas');
+  high.width = 1280;
+  high.height = 970;
+  const hctx = high.getContext('2d');
+  if (hctx) {
+    hctx.imageSmoothingEnabled = true;
+    hctx.imageSmoothingQuality = 'high';
+    if (isTerrainColorMapReady()) {
+      hctx.drawImage(low, 0, 0, high.width, high.height);
+    } else {
+      hctx.fillStyle = '#ece1c8';
+      hctx.fillRect(0, 0, high.width, high.height);
+    }
+
+    if (mainHall) {
+      const toHighX = (col: number) => ((col - minCol) / spanCols) * high.width;
+      const toHighY = (row: number) => ((row - minRow) / spanRows) * high.height;
+      const sx = toHighX(mainHall.col + mainHall.spanCols * 0.5);
+      const sy = toHighY(mainHall.row + mainHall.spanRows + 0.1);
+      const mx = toHighX(mainHall.col + mainHall.spanCols * 0.8);
+      const my = toHighY(mainHall.row + mainHall.spanRows + 4.2);
+      const ex = toHighX(mainHall.col + mainHall.spanCols * 2.2);
+      const ey = toHighY(mainHall.row + mainHall.spanRows + 7.8);
+
+      hctx.save();
+      hctx.strokeStyle = 'rgba(182, 152, 108, 0.45)';
+      hctx.lineWidth = 14;
+      hctx.lineCap = 'round';
+      hctx.beginPath();
+      hctx.moveTo(sx, sy);
+      hctx.quadraticCurveTo(mx, my, ex, ey);
+      hctx.stroke();
+
+      hctx.strokeStyle = 'rgba(104, 82, 54, 0.25)';
+      hctx.lineWidth = 1.2;
+      hctx.setLineDash([5, 5]);
+      hctx.beginPath();
+      hctx.moveTo(sx, sy);
+      hctx.quadraticCurveTo(mx, my, ex, ey);
+      hctx.stroke();
+      hctx.restore();
+    }
+  }
+  return high;
+}
+
+function generateEnvPropsFromColorMap(
+  gridSize: number,
+  cityCoord: { x: number; y: number },
+  mainHall: BaseBuilding | null,
+  seed: number
+): EnvProp[] {
+  if (!isTerrainColorMapReady()) return [];
+  const rng = createRng(seed + 911);
+  const props: EnvProp[] = [];
+
+  const minCol = -PAD_CELLS + 1.5;
+  const maxCol = gridSize + PAD_CELLS - 1.5;
+  const minRow = -PAD_CELLS + 1.5;
+  const maxRow = gridSize + PAD_CELLS - 1.5;
+
+  const isNearHall = (c: number, r: number, pad = 2.6) => {
     if (!mainHall) return false;
     return (
       c >= mainHall.col - pad &&
@@ -134,244 +289,74 @@ function generateTerrainProps(
     );
   };
 
-  // Ruined low courtyard perimeter wall hints along flanks (like classic ink-wash sect layouts)
-  if (mainHall) {
-    const wallCandidates: Array<{ col: number; row: number; angle: number }> = [
-      { col: mainHall.col - 3.6, row: mainHall.row - 1.5, angle: 0 },
-      { col: mainHall.col - 3.6, row: mainHall.row + 2.8, angle: 0 },
-      { col: mainHall.col + 0.5, row: mainHall.row - 3.5, angle: 1 },
-      { col: mainHall.col + 4.8, row: mainHall.row - 3.5, angle: 1 },
-      { col: mainHall.col + mainHall.spanCols + 3.2, row: mainHall.row + 0.8, angle: 0 },
-      { col: mainHall.col + mainHall.spanCols + 3.2, row: mainHall.row + 4.4, angle: 0 },
+  const hasRiverNearby = (c: number, r: number) => {
+    const offsets = [
+      [0, 0],
+      [-0.7, 0],
+      [0.7, 0],
+      [0, -0.7],
+      [0, 0.7],
     ];
-    wallCandidates.forEach((wc, idx) => {
-      if (wc.col >= 1 && wc.row >= 1 && wc.col < gridSize - 1 && wc.row < gridSize - 1) {
+    for (let i = 0; i < offsets.length; i++) {
+      const { pctX, pctY } = cellToPct(c + offsets[i][0], r + offsets[i][1], gridSize, cityCoord);
+      const s = sampleTerrainColorMap(pctX, pctY);
+      if (s && (s.isRiver || s.terrain === 'water')) return true;
+    }
+    return false;
+  };
+
+  // 1. Mountain & cliff sprites (placed on real mountain/cliff ridges)
+  for (let row = minRow; row <= maxRow; row += 3.1) {
+    for (let col = minCol; col <= maxCol; col += 3.3) {
+      const c = col + (rng() - 0.5) * 1.6;
+      const r = row + (rng() - 0.5) * 1.5;
+      if (isNearHall(c, r, 3.0) || hasRiverNearby(c, r)) continue;
+
+      const { pctX, pctY } = cellToPct(c, r, gridSize, cityCoord);
+      const s = sampleTerrainColorMap(pctX, pctY);
+      if (!s) continue;
+
+      if (s.terrain === 'cliff' || s.terrain === 'mountain') {
+        if (rng() > (s.terrain === 'cliff' ? 0.72 : 0.48)) continue;
+        const isCliff = s.terrain === 'cliff';
         props.push({
-          kind: 'wall_ruin',
-          col: wc.col,
-          row: wc.row,
-          scale: 0.92 + (idx % 2) * 0.14,
-          flip: idx % 2 === 1,
-          angle: wc.angle,
-          variant: idx,
+          kind: isCliff ? 'cliff' : 'mountain',
+          wx: c * CELL_W,
+          wy: r * CELL_H,
+          width: isCliff ? 185 + rng() * 65 : 132 + rng() * 48,
+          flip: rng() > 0.5,
         });
       }
-    });
+    }
   }
 
-  // Trees, bamboo groves, mossy rocks, and ink grass tufts
-  const count = Math.min(115, Math.floor(gridSize * 3.5));
-  for (let i = 0; i < count; i++) {
-    const col = 1.5 + rng() * (gridSize - 3);
-    const row = 1.5 + rng() * (gridSize - 3);
-    if (isNearMainHall(col, row, 2.2)) continue;
+  // 2. Forest & bamboo grove sprites (placed on real forest zones + a few sparse foothills)
+  for (let row = minRow; row <= maxRow; row += 2.35) {
+    for (let col = minCol; col <= maxCol; col += 2.45) {
+      const c = col + (rng() - 0.5) * 1.4;
+      const r = row + (rng() - 0.5) * 1.3;
+      if (isNearHall(c, r, 2.3) || hasRiverNearby(c, r)) continue;
 
-    // Keep south-east approach footpath clear
-    if (mainHall) {
-      const entryCol = mainHall.col + mainHall.spanCols * 0.5;
-      const entryRow = mainHall.row + mainHall.spanRows + 0.5;
-      const onPath =
-        row >= entryRow - 0.5 &&
-        row <= gridSize - 1 &&
-        Math.abs(col - (entryCol + (row - entryRow) * 0.25)) < 1.35;
-      if (onPath) continue;
-    }
+      const { pctX, pctY } = cellToPct(c, r, gridSize, cityCoord);
+      const s = sampleTerrainColorMap(pctX, pctY);
+      if (!s) continue;
 
-    const roll = rng();
-    const kind: TerrainProp['kind'] =
-      roll < 0.2 ? 'bamboo' : roll < 0.36 ? 'tree' : roll < 0.54 ? 'rock' : 'grass';
-
-    props.push({
-      kind,
-      col,
-      row,
-      scale: 0.75 + rng() * 0.55,
-      flip: rng() > 0.5,
-      angle: rng() * Math.PI * 2,
-      variant: Math.floor(rng() * 4),
-    });
-  }
-
-  props.sort((a, b) => a.col + a.row - (b.col + b.row));
-  return props;
-}
-
-function drawIsoDiamond(
-  ctx: CanvasRenderingContext2D,
-  col: number,
-  row: number,
-  spanCols: number,
-  spanRows: number
-) {
-  const top = isoToWorld(col, row);
-  const right = isoToWorld(col + spanCols, row);
-  const bottom = isoToWorld(col + spanCols, row + spanRows);
-  const left = isoToWorld(col, row + spanRows);
-  ctx.beginPath();
-  ctx.moveTo(top.x, top.y);
-  ctx.lineTo(right.x, right.y);
-  ctx.lineTo(bottom.x, bottom.y);
-  ctx.lineTo(left.x, left.y);
-  ctx.closePath();
-}
-
-function drawTerrainProp(ctx: CanvasRenderingContext2D, prop: TerrainProp, timeSec: number) {
-  const p = isoToWorld(prop.col, prop.row);
-  ctx.save();
-  ctx.translate(p.x, p.y);
-  if (prop.flip) ctx.scale(-1, 1);
-  ctx.scale(prop.scale, prop.scale);
-
-  if (prop.kind === 'grass') {
-    ctx.strokeStyle = 'rgba(78, 92, 62, 0.58)';
-    ctx.lineWidth = 1.35;
-    ctx.lineCap = 'round';
-    const blades = 4 + (prop.variant % 3);
-    for (let i = 0; i < blades; i++) {
-      const ox = (i - blades * 0.5) * 3.4;
-      const lean = (i - blades * 0.5) * 2.2 + Math.sin(timeSec * 1.4 + prop.col) * 1.1;
-      const h = 7 + ((i * 7 + prop.variant) % 5);
-      ctx.beginPath();
-      ctx.moveTo(ox, 0);
-      ctx.quadraticCurveTo(ox + lean * 0.4, -h * 0.6, ox + lean, -h);
-      ctx.stroke();
-    }
-  } else if (prop.kind === 'rock') {
-    // Ground wash
-    ctx.fillStyle = 'rgba(72, 62, 46, 0.14)';
-    ctx.beginPath();
-    ctx.ellipse(2, 2, 16, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Ink stone body
-    ctx.fillStyle = '#a89f8b';
-    ctx.strokeStyle = '#332b22';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-14, 1);
-    ctx.lineTo(-10, -11);
-    ctx.lineTo(1, -15);
-    ctx.lineTo(13, -7);
-    ctx.lineTo(14, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Moss highlight
-    ctx.fillStyle = 'rgba(110, 134, 88, 0.5)';
-    ctx.beginPath();
-    ctx.ellipse(-2, -10, 6, 3, -0.25, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (prop.kind === 'wall_ruin') {
-    const dirX = prop.angle === 0 ? 1 : -1;
-    const dx = 30 * dirX;
-    const dy = 15;
-    // Shadow
-    ctx.fillStyle = 'rgba(65, 52, 38, 0.16)';
-    ctx.beginPath();
-    ctx.moveTo(-dx, -dy + 3);
-    ctx.lineTo(dx, dy + 4);
-    ctx.lineTo(dx + 6, dy + 8);
-    ctx.lineTo(-dx + 6, -dy + 7);
-    ctx.closePath();
-    ctx.fill();
-
-    // Broken wall face
-    ctx.fillStyle = '#c8bca3';
-    ctx.strokeStyle = '#342b22';
-    ctx.lineWidth = 1.7;
-    ctx.beginPath();
-    ctx.moveTo(-dx, -dy);
-    ctx.lineTo(-dx, -dy - 14);
-    ctx.lineTo(-dx * 0.35, -dy * 0.35 - 19);
-    ctx.lineTo(0, -11);
-    ctx.lineTo(dx * 0.45, dy * 0.45 - 16);
-    ctx.lineTo(dx, dy - 9);
-    ctx.lineTo(dx, dy);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Brick cracks
-    ctx.strokeStyle = 'rgba(52, 43, 34, 0.45)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(-dx * 0.5, -dy * 0.5 - 7);
-    ctx.lineTo(dx * 0.4, dy * 0.4 - 6);
-    ctx.stroke();
-  } else if (prop.kind === 'bamboo') {
-    const sway = Math.sin(timeSec * 1.2 + prop.col * 0.7) * 2.2;
-    ctx.fillStyle = 'rgba(72, 64, 48, 0.14)';
-    ctx.beginPath();
-    ctx.ellipse(0, 1, 15, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    const stalks = [-7, 0, 7];
-    stalks.forEach((sx, idx) => {
-      const h = 42 + idx * 8;
-      ctx.strokeStyle = '#4e6341';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(sx, 0);
-      ctx.quadraticCurveTo(sx + sway * 0.4, -h * 0.5, sx + sway, -h);
-      ctx.stroke();
-
-      // Bamboo leaf clusters
-      ctx.fillStyle = 'rgba(92, 124, 74, 0.78)';
-      for (let l = 0; l < 3; l++) {
-        const ly = -h * (0.62 + l * 0.16);
-        const lx = sx + sway * (0.6 + l * 0.15);
-        ctx.save();
-        ctx.translate(lx, ly);
-        ctx.rotate((l % 2 === 0 ? 1 : -1) * 0.45);
-        ctx.beginPath();
-        ctx.ellipse(6, 0, 7, 2.1, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+      if (s.terrain === 'forest') {
+        if (rng() > 0.64) continue;
+        const useBamboo = rng() < 0.36;
+        props.push({
+          kind: useBamboo ? 'bamboo' : 'forest',
+          wx: c * CELL_W,
+          wy: r * CELL_H,
+          width: useBamboo ? 92 + rng() * 38 : 122 + rng() * 48,
+          flip: rng() > 0.5,
+        });
       }
-    });
-  } else if (prop.kind === 'tree') {
-    const sway = Math.sin(timeSec * 0.9 + prop.row) * 1.4;
-    ctx.fillStyle = 'rgba(72, 60, 44, 0.16)';
-    ctx.beginPath();
-    ctx.ellipse(2, 2, 22, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Gnarled trunk
-    ctx.strokeStyle = '#3b2d22';
-    ctx.lineWidth = 4.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(-5, -18, 2 + sway * 0.3, -38);
-    ctx.stroke();
-
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(-1, -24);
-    ctx.lineTo(-14, -36);
-    ctx.moveTo(1, -28);
-    ctx.lineTo(15, -40);
-    ctx.stroke();
-
-    // Soft ink-wash canopy puffs
-    const puffs = [
-      { x: -12 + sway, y: -42, r: 14, c: 'rgba(104, 128, 86, 0.78)' },
-      { x: 11 + sway, y: -44, r: 13, c: 'rgba(94, 118, 78, 0.78)' },
-      { x: sway, y: -52, r: 16, c: 'rgba(116, 140, 96, 0.84)' },
-    ];
-    puffs.forEach((pf) => {
-      ctx.fillStyle = pf.c;
-      ctx.strokeStyle = 'rgba(46, 54, 38, 0.65)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(pf.x, pf.y, pf.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    });
+    }
   }
 
-  ctx.restore();
+  props.sort((a, b) => a.wy - b.wy);
+  return props;
 }
 
 function drawInkBannerLabel(
@@ -389,12 +374,11 @@ function drawInkBannerLabel(
   const left = cx - w / 2;
   const top = cy - h / 2;
 
-  // Tapered dark ink wash ribbon (matching reference nameplate style)
   const grad = ctx.createLinearGradient(left, cy, left + w, cy);
   grad.addColorStop(0, 'rgba(26, 20, 14, 0)');
-  grad.addColorStop(0.18, 'rgba(28, 21, 15, 0.84)');
-  grad.addColorStop(0.5, 'rgba(20, 15, 10, 0.92)');
-  grad.addColorStop(0.82, 'rgba(28, 21, 15, 0.84)');
+  grad.addColorStop(0.18, 'rgba(28, 21, 15, 0.86)');
+  grad.addColorStop(0.5, 'rgba(20, 15, 10, 0.94)');
+  grad.addColorStop(0.82, 'rgba(28, 21, 15, 0.86)');
   grad.addColorStop(1, 'rgba(26, 20, 14, 0)');
 
   ctx.fillStyle = grad;
@@ -402,7 +386,6 @@ function drawInkBannerLabel(
   ctx.roundRect(left, top, w, h, 6);
   ctx.fill();
 
-  // Subtle gold hairline top & bottom
   const lineGrad = ctx.createLinearGradient(left, cy, left + w, cy);
   lineGrad.addColorStop(0, 'rgba(218, 178, 96, 0)');
   lineGrad.addColorStop(0.25, 'rgba(218, 178, 96, 0.55)');
@@ -437,7 +420,6 @@ function drawActionBadge(
   const y = cy + bob;
 
   ctx.save();
-  // Pointer stem
   ctx.fillStyle = '#2d2116';
   ctx.beginPath();
   ctx.moveTo(cx - 5, y + 17);
@@ -446,7 +428,6 @@ function drawActionBadge(
   ctx.closePath();
   ctx.fill();
 
-  // Outer circle medallion
   ctx.fillStyle = '#f4ebd4';
   ctx.strokeStyle = '#332316';
   ctx.lineWidth = 2.2;
@@ -461,7 +442,6 @@ function drawActionBadge(
   ctx.arc(cx, y, 16.5, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Hammer / mallet ink glyph inside medallion
   ctx.strokeStyle = '#6d3c16';
   ctx.lineWidth = 2.2;
   ctx.lineCap = 'round';
@@ -482,7 +462,6 @@ function drawActionBadge(
   ctx.stroke();
   ctx.restore();
 
-  // Tiny caption pill below medallion
   ctx.font = 'bold 10.5px system-ui, -apple-system, sans-serif';
   const tw = ctx.measureText(label).width;
   ctx.fillStyle = 'rgba(138, 43, 27, 0.94)';
@@ -502,6 +481,7 @@ function drawActionBadge(
 
 export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
   layout,
+  cityCoord,
   isEnemy = false,
   selectedBuildingId = null,
   showBuildGrid = false,
@@ -511,7 +491,10 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
+  const resolvedCityCoord = cityCoord ?? { x: 50.8, y: 47.6 };
+
   const layoutRef = useRef(layout);
+  const cityCoordRef = useRef(resolvedCityCoord);
   const isEnemyRef = useRef(isEnemy);
   const selectedBuildingIdRef = useRef(selectedBuildingId);
   const showBuildGridRef = useRef(showBuildGrid);
@@ -521,6 +504,7 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
 
   useEffect(() => {
     layoutRef.current = layout;
+    cityCoordRef.current = resolvedCityCoord;
     isEnemyRef.current = isEnemy;
     selectedBuildingIdRef.current = selectedBuildingId;
     showBuildGridRef.current = showBuildGrid;
@@ -532,7 +516,7 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
   const cameraRef = useRef({
     x: 0,
     y: 0,
-    zoom: 0.94,
+    zoom: 0.95,
     initializedForCity: '',
   });
 
@@ -560,10 +544,9 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
       layout.buildings.find((b) => b.type === 'main_hall' && b.status !== 'destroyed') || null;
     const centerCol = mainHall ? mainHall.col + mainHall.spanCols * 0.5 : layout.gridSize * 0.5;
     const centerRow = mainHall ? mainHall.row + mainHall.spanRows * 0.5 : layout.gridSize * 0.5;
-    const wp = isoToWorld(centerCol, centerRow);
-    cam.x = wp.x;
-    cam.y = wp.y - 52;
-    cam.zoom = 0.94;
+    cam.x = centerCol * CELL_W;
+    cam.y = centerRow * CELL_H - 36;
+    cam.zoom = 0.95;
     cam.initializedForCity = layout.cityId;
   }, [layout.cityId, layout.buildings, layout.gridSize]);
 
@@ -573,39 +556,78 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const paperTile = buildPaperGrainCanvas();
-    const paperPattern = ctx.createPattern(paperTile, 'repeat');
-
     const ruinedImg = new Image();
     ruinedImg.src = '/sprites/25d/main_hall_ruined.png';
 
     const activeImg = new Image();
     activeImg.src = '/sprites/25d/main_hall_lv1.png';
 
-    const mainHallForProps =
+    const mountainImg = new Image();
+    mountainImg.src = '/sprites/25d/env_mountain.png';
+
+    const forestImg = new Image();
+    forestImg.src = '/sprites/25d/env_forest.png';
+
+    const bambooImg = new Image();
+    bambooImg.src = '/sprites/25d/env_bamboo.png';
+
+    let disposed = false;
+    const mainHallInitial =
       layoutRef.current.buildings.find((b) => b.type === 'main_hall' && b.status !== 'destroyed') ||
       null;
-    const props = generateTerrainProps(
-      layoutRef.current.gridSize,
-      layoutRef.current.terrainSeed,
-      mainHallForProps
+    const gSizeInitial = layoutRef.current.gridSize || 32;
+
+    let bakedGround = bakeTerrainGroundCanvas(
+      gSizeInitial,
+      cityCoordRef.current,
+      mainHallInitial,
+      layoutRef.current.terrainSeed
     );
+    let envProps = generateEnvPropsFromColorMap(
+      gSizeInitial,
+      cityCoordRef.current,
+      mainHallInitial,
+      layoutRef.current.terrainSeed
+    );
+
+    if (!isTerrainColorMapReady()) {
+      void preloadTerrainColorMap().then((ready) => {
+        if (disposed || !ready) return;
+        const curHall =
+          layoutRef.current.buildings.find(
+            (b) => b.type === 'main_hall' && b.status !== 'destroyed'
+          ) || null;
+        const gSizeNow = layoutRef.current.gridSize || 32;
+        bakedGround = bakeTerrainGroundCanvas(
+          gSizeNow,
+          cityCoordRef.current,
+          curHall,
+          layoutRef.current.terrainSeed
+        );
+        envProps = generateEnvPropsFromColorMap(
+          gSizeNow,
+          cityCoordRef.current,
+          curHall,
+          layoutRef.current.terrainSeed
+        );
+      });
+    }
 
     const rng = createRng(layoutRef.current.terrainSeed + 77);
     const mistBands: MistBand[] = [
-      { x: -580, y: -260, rx: 280, ry: 85, alpha: 0.24, speed: 12 },
-      { x: 340, y: -180, rx: 320, ry: 95, alpha: 0.2, speed: 9 },
-      { x: -160, y: 290, rx: 340, ry: 90, alpha: 0.18, speed: 14 },
+      { x: -640, y: -280, rx: 320, ry: 90, alpha: 0.22, speed: 11 },
+      { x: 380, y: -220, rx: 350, ry: 100, alpha: 0.18, speed: 8 },
+      { x: -220, y: 310, rx: 360, ry: 95, alpha: 0.16, speed: 13 },
     ];
     const leaves: FallingLeaf[] = Array.from({ length: 8 }, () => ({
-      x: (rng() - 0.5) * 900,
-      y: (rng() - 0.5) * 560,
+      x: (rng() - 0.5) * 1100,
+      y: (rng() - 0.5) * 640,
       vx: 10 + rng() * 14,
       vy: 14 + rng() * 12,
       rot: rng() * Math.PI * 2,
       vRot: (rng() - 0.5) * 2.2,
       size: 3.5 + rng() * 2.5,
-      alpha: 0.45 + rng() * 0.3,
+      alpha: 0.42 + rng() * 0.28,
     }));
 
     const syncSize = () => {
@@ -622,6 +644,31 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
     let rafId = 0;
     let lastTs = performance.now();
 
+    const drawSpriteProp = (prop: EnvProp) => {
+      const img =
+        prop.kind === 'mountain' || prop.kind === 'cliff'
+          ? mountainImg
+          : prop.kind === 'bamboo'
+            ? bambooImg
+            : forestImg;
+      if (!img.complete || img.naturalWidth <= 0) return;
+
+      const drawW = prop.width;
+      const drawH = drawW * (img.naturalHeight / img.naturalWidth);
+
+      // Soft watercolor ground shadow
+      ctx.fillStyle = 'rgba(42, 34, 24, 0.14)';
+      ctx.beginPath();
+      ctx.ellipse(prop.wx, prop.wy + 2, drawW * 0.38, drawW * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(prop.wx, prop.wy);
+      if (prop.flip) ctx.scale(-1, 1);
+      ctx.drawImage(img, -drawW * 0.5, -drawH * 0.88, drawW, drawH);
+      ctx.restore();
+    };
+
     const renderFrame = (now: number) => {
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
@@ -630,123 +677,52 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
       const { w, h, dpr } = syncSize();
       const cam = cameraRef.current;
       const curLayout = layoutRef.current;
+      const gSize = curLayout.gridSize || 32;
       const mainHall =
         curLayout.buildings.find((b) => b.type === 'main_hall' && b.status !== 'destroyed') || null;
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // 1. Warm antique parchment sky/ground backdrop
-      const bgGrad = ctx.createRadialGradient(
-        w * 0.5,
-        h * 0.46,
-        60,
-        w * 0.5,
-        h * 0.5,
-        Math.max(w, h) * 0.78
-      );
-      bgGrad.addColorStop(0, isEnemyRef.current ? '#ebe2d4' : '#f1e8d3');
-      bgGrad.addColorStop(0.65, isEnemyRef.current ? '#dfd1bd' : '#e6d8bd');
-      bgGrad.addColorStop(1, isEnemyRef.current ? '#cfc0a8' : '#d8c7a6');
-      ctx.fillStyle = bgGrad;
+      // Base parchment fill outside landscape bounds
+      ctx.fillStyle = isEnemyRef.current ? '#dfd1bd' : '#e6d8bd';
       ctx.fillRect(0, 0, w, h);
 
-      if (paperPattern) {
-        ctx.fillStyle = paperPattern;
-        ctx.fillRect(0, 0, w, h);
-      }
-
-      // World camera transform
+      // Camera transform
       ctx.translate(w * 0.5, h * 0.5);
       ctx.scale(cam.zoom, cam.zoom);
       ctx.translate(-cam.x, -cam.y);
 
-      // 2. Soft ink-wash terrain plateau & mossy hill patches
-      const gSize = curLayout.gridSize || 32;
-      drawIsoDiamond(ctx, 0, 0, gSize, gSize);
-      ctx.fillStyle = 'rgba(235, 224, 198, 0.45)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(92, 74, 48, 0.18)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      // 1. Draw pre-baked high-res geography canvas (rivers, mountains, forest washes, coast)
+      const worldMinX = -PAD_CELLS * CELL_W;
+      const worldMinY = -PAD_CELLS * CELL_H;
+      const worldSpanW = (gSize + PAD_CELLS * 2) * CELL_W;
+      const worldSpanH = (gSize + PAD_CELLS * 2) * CELL_H;
+      ctx.drawImage(bakedGround, worldMinX, worldMinY, worldSpanW, worldSpanH);
 
-      // Mossy meadow watercolor washes around the compound
-      const meadowPatches = [
-        { col: 8, row: 11, rx: 190, ry: 88, rot: -0.22 },
-        { col: 21, row: 10, rx: 165, ry: 78, rot: 0.18 },
-        { col: 10, row: 22, rx: 210, ry: 95, rot: 0.12 },
-        { col: 22, row: 21, rx: 185, ry: 85, rot: -0.15 },
-      ];
-      meadowPatches.forEach((mp) => {
-        const pt = isoToWorld(mp.col, mp.row);
-        ctx.save();
-        ctx.translate(pt.x, pt.y);
-        ctx.rotate(mp.rot);
-        ctx.fillStyle = 'rgba(116, 138, 96, 0.17)';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, mp.rx, mp.ry, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      });
-
-      // Winding ink footpath from Main Hall courtyard entrance
-      if (mainHall) {
-        const startPt = isoToWorld(
-          mainHall.col + mainHall.spanCols * 0.5,
-          mainHall.row + mainHall.spanRows + 0.1
-        );
-        const midPt = isoToWorld(
-          mainHall.col + mainHall.spanCols * 0.55,
-          mainHall.row + mainHall.spanRows + 4.8
-        );
-        const endPt = isoToWorld(
-          mainHall.col + mainHall.spanCols * 0.9,
-          Math.min(gSize - 1, mainHall.row + mainHall.spanRows + 10.5)
-        );
-        ctx.save();
-        ctx.strokeStyle = 'rgba(176, 148, 108, 0.42)';
-        ctx.lineWidth = 34;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(startPt.x, startPt.y);
-        ctx.quadraticCurveTo(midPt.x - 24, midPt.y, endPt.x, endPt.y);
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(98, 78, 52, 0.25)';
-        ctx.lineWidth = 1.4;
-        ctx.setLineDash([8, 6]);
-        ctx.beginPath();
-        ctx.moveTo(startPt.x, startPt.y);
-        ctx.quadraticCurveTo(midPt.x - 24, midPt.y, endPt.x, endPt.y);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // 3. Optional isometric build grid
+      // 2. Optional 32x32 buildable grid overlay
       if (showBuildGridRef.current) {
         ctx.save();
         ctx.strokeStyle = 'rgba(72, 56, 36, 0.16)';
         ctx.lineWidth = 1;
         for (let i = 0; i <= gSize; i++) {
-          const p1 = isoToWorld(i, 0);
-          const p2 = isoToWorld(i, gSize);
+          const x = i * CELL_W;
           ctx.beginPath();
-          ctx.moveTo(p1.x, p1.y);
-          ctx.lineTo(p2.x, p2.y);
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, gSize * CELL_H);
           ctx.stroke();
 
-          const q1 = isoToWorld(0, i);
-          const q2 = isoToWorld(gSize, i);
+          const y = i * CELL_H;
           ctx.beginPath();
-          ctx.moveTo(q1.x, q1.y);
-          ctx.lineTo(q2.x, q2.y);
+          ctx.moveTo(0, y);
+          ctx.lineTo(gSize * CELL_W, y);
           ctx.stroke();
         }
         ctx.restore();
       }
 
-      // 4. Depth-sorted terrain props & Main Hall (only building rendered in prototype)
-      const hallDepth = mainHall ? mainHall.col + mainHall.row + (mainHall.spanCols + mainHall.spanRows) * 0.5 : 9999;
+      // 3. Depth-sorted (Y-sorted) environment sprites + Main Hall
+      const hallAnchorY = mainHall ? (mainHall.row + mainHall.spanRows) * CELL_H : 1e9;
       let hallDrawn = false;
 
       const drawMainHallEntity = () => {
@@ -754,53 +730,45 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
         const isSelected = selectedBuildingIdRef.current === mainHall.id;
         const isHovered = hoverHallRef.current;
 
-        // Footprint diamond
-        drawIsoDiamond(ctx, mainHall.col, mainHall.row, mainHall.spanCols, mainHall.spanRows);
+        const fx = mainHall.col * CELL_W;
+        const fy = mainHall.row * CELL_H;
+        const fw = mainHall.spanCols * CELL_W;
+        const fh = mainHall.spanRows * CELL_H;
+        const cx = fx + fw * 0.5;
+        const bottomY = fy + fh;
+
         if (isSelected || isHovered) {
-          ctx.fillStyle = isSelected
-            ? 'rgba(214, 165, 58, 0.22)'
-            : 'rgba(214, 165, 58, 0.12)';
-          ctx.fill();
-          ctx.strokeStyle = isSelected ? 'rgba(182, 122, 22, 0.92)' : 'rgba(196, 146, 48, 0.7)';
+          ctx.save();
+          ctx.fillStyle = isSelected ? 'rgba(214, 165, 58, 0.20)' : 'rgba(214, 165, 58, 0.11)';
+          ctx.strokeStyle = isSelected ? 'rgba(182, 122, 22, 0.92)' : 'rgba(196, 146, 48, 0.72)';
           ctx.lineWidth = isSelected ? 2.8 : 2;
+          ctx.beginPath();
+          ctx.roundRect(fx, fy, fw, fh, 10);
+          ctx.fill();
           ctx.stroke();
-        } else {
-          ctx.strokeStyle = 'rgba(84, 68, 44, 0.18)';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
+          ctx.restore();
         }
 
-        const centerPt = isoToWorld(
-          mainHall.col + mainHall.spanCols * 0.5,
-          mainHall.row + mainHall.spanRows * 0.5
-        );
-        const bottomPt = isoToWorld(
-          mainHall.col + mainHall.spanCols,
-          mainHall.row + mainHall.spanRows
-        );
-
-        // Soft ink ground shadow under building
+        // Ground shadow
         ctx.fillStyle = 'rgba(42, 33, 22, 0.18)';
         ctx.beginPath();
-        ctx.ellipse(centerPt.x, centerPt.y + 8, mainHall.spanCols * 44, mainHall.spanRows * 21, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, bottomY - fh * 0.18, fw * 0.56, fh * 0.26, 0, 0, Math.PI * 2);
         ctx.fill();
 
         const useRuined = mainHall.level <= 0 || mainHall.hp < mainHall.maxHp * 0.65;
         const sprite = useRuined ? ruinedImg : activeImg;
-
-        const targetW = mainHall.spanCols * TILE_W * 1.12;
-        let boxTop = centerPt.y - 260;
-        let boxBottom = bottomPt.y + 10;
+        const targetW = fw * 1.24;
+        let boxTop = bottomY - 260;
+        let boxBottom = bottomY + 12;
 
         if (sprite.complete && sprite.naturalWidth > 0) {
           const targetH = targetW * (sprite.naturalHeight / sprite.naturalWidth);
-          const drawX = centerPt.x - targetW * 0.5;
-          const drawY = bottomPt.y + 12 - targetH;
+          const drawX = cx - targetW * 0.5;
+          const drawY = bottomY + 10 - targetH;
           boxTop = drawY;
           boxBottom = drawY + targetH;
           ctx.drawImage(sprite, drawX, drawY, targetW, targetH);
 
-          // Store world hit rectangle for easy roof/sprite click selection
           hitBoxRef.current = {
             left: drawX + targetW * 0.08,
             top: drawY + targetH * 0.06,
@@ -809,30 +777,27 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
           };
         } else {
           hitBoxRef.current = {
-            left: centerPt.x - targetW * 0.45,
-            top: centerPt.y - 140,
-            right: centerPt.x + targetW * 0.45,
-            bottom: bottomPt.y,
+            left: fx,
+            top: fy - 80,
+            right: fx + fw,
+            bottom: bottomY,
           };
         }
 
-        // Ink nameplate banner beside roof (matching reference screenshot placement)
         const hallTitle =
           mainHall.level <= 0
             ? 'Tư Dinh Lê Lợi · Cấp 0'
             : `Nhà Chính Lam Sơn · Cấp ${mainHall.level}`;
-        drawInkBannerLabel(ctx, centerPt.x + targetW * 0.24, boxTop + (boxBottom - boxTop) * 0.3, hallTitle);
+        drawInkBannerLabel(ctx, cx + targetW * 0.24, boxTop + (boxBottom - boxTop) * 0.28, hallTitle);
 
-        // Floating circular status badge when Lv.0 needs repair/upgrade
         if (mainHall.level <= 0) {
-          drawActionBadge(ctx, centerPt.x - targetW * 0.02, boxTop + 14, 'Tu sửa', timeSec);
+          drawActionBadge(ctx, cx, boxTop + 14, 'Tu sửa', timeSec);
         }
 
-        // Thin HP bar when damaged
         if (mainHall.hp < mainHall.maxHp) {
           const hpPct = Math.max(0, Math.min(1, mainHall.hp / Math.max(1, mainHall.maxHp)));
           const barW = 110;
-          const bx = centerPt.x - barW * 0.5;
+          const bx = cx - barW * 0.5;
           const by = boxTop + 8;
           ctx.fillStyle = 'rgba(24, 18, 12, 0.78)';
           ctx.fillRect(bx - 1, by - 1, barW + 2, 7);
@@ -841,29 +806,27 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
         }
       };
 
-      for (let i = 0; i < props.length; i++) {
-        const prop = props[i];
-        const propDepth = prop.col + prop.row;
-        if (!hallDrawn && propDepth >= hallDepth) {
+      for (let i = 0; i < envProps.length; i++) {
+        const prop = envProps[i];
+        if (!hallDrawn && prop.wy >= hallAnchorY) {
           drawMainHallEntity();
           hallDrawn = true;
         }
-        drawTerrainProp(ctx, prop, timeSec);
+        drawSpriteProp(prop);
       }
       if (!hallDrawn) {
         drawMainHallEntity();
       }
 
-      // 5. Drifting ink mist & gently falling bamboo leaves
-      const baseCenter = mainHall
-        ? isoToWorld(mainHall.col + mainHall.spanCols * 0.5, mainHall.row + mainHall.spanRows * 0.5)
-        : isoToWorld(gSize * 0.5, gSize * 0.5);
+      // 4. Drifting mountain mist & bamboo leaves
+      const baseCenterX = mainHall ? (mainHall.col + mainHall.spanCols * 0.5) * CELL_W : gSize * CELL_W * 0.5;
+      const baseCenterY = mainHall ? (mainHall.row + mainHall.spanRows * 0.5) * CELL_H : gSize * CELL_H * 0.5;
 
       mistBands.forEach((m) => {
         m.x += m.speed * dt;
-        if (m.x > 750) m.x = -750;
-        const mx = baseCenter.x + m.x;
-        const my = baseCenter.y + m.y;
+        if (m.x > 850) m.x = -850;
+        const mx = baseCenterX + m.x;
+        const my = baseCenterY + m.y;
         const mg = ctx.createRadialGradient(mx, my, m.rx * 0.15, mx, my, m.rx);
         mg.addColorStop(0, `rgba(247, 240, 224, ${m.alpha})`);
         mg.addColorStop(1, 'rgba(247, 240, 224, 0)');
@@ -881,12 +844,12 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
         lf.x += lf.vx * dt;
         lf.y += lf.vy * dt;
         lf.rot += lf.vRot * dt;
-        if (lf.y > 320 || lf.x > 520) {
-          lf.x = -460 + Math.random() * 560;
-          lf.y = -320;
+        if (lf.y > 360 || lf.x > 580) {
+          lf.x = -520 + Math.random() * 620;
+          lf.y = -360;
         }
         ctx.save();
-        ctx.translate(baseCenter.x + lf.x, baseCenter.y + lf.y);
+        ctx.translate(baseCenterX + lf.x, baseCenterY + lf.y);
         ctx.rotate(lf.rot);
         ctx.fillStyle = `rgba(96, 120, 74, ${lf.alpha})`;
         ctx.beginPath();
@@ -901,9 +864,10 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
 
     rafId = window.requestAnimationFrame(renderFrame);
     return () => {
+      disposed = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [layout.cityId, layout.terrainSeed, layout.gridSize]);
+  }, [layout.cityId, layout.terrainSeed, layout.gridSize, resolvedCityCoord.x, resolvedCityCoord.y]);
 
   const screenToWorld = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -924,13 +888,11 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
       null;
     if (!mainHall) return null;
 
-    const iso = worldToIso(wx, wy);
-    const inDiamond =
-      iso.col >= mainHall.col &&
-      iso.col < mainHall.col + mainHall.spanCols &&
-      iso.row >= mainHall.row &&
-      iso.row < mainHall.row + mainHall.spanRows;
-    if (inDiamond) return mainHall;
+    const fx = mainHall.col * CELL_W;
+    const fy = mainHall.row * CELL_H;
+    const fw = mainHall.spanCols * CELL_W;
+    const fh = mainHall.spanRows * CELL_H;
+    if (wx >= fx && wx <= fx + fw && wy >= fy && wy <= fy + fh) return mainHall;
 
     const box = hitBoxRef.current;
     if (box && wx >= box.left && wx <= box.right && wy >= box.top && wy <= box.bottom) {
@@ -974,10 +936,9 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
     const hitHall = resolveHitMainHall(wx, wy);
     hoverHallRef.current = Boolean(hitHall);
 
-    const iso = worldToIso(wx, wy);
     const gSize = layoutRef.current.gridSize || 32;
-    const col = Math.floor(iso.col);
-    const row = Math.floor(iso.row);
+    const col = Math.floor(wx / CELL_W);
+    const row = Math.floor(wy / CELL_H);
     const valid = col >= 0 && col < gSize && row >= 0 && row < gSize;
 
     const nextCell = hitHall
@@ -993,11 +954,8 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
     }
 
     if (canvasRef.current) {
-      canvasRef.current.style.cursor = drag.active && drag.movedDist > 5
-        ? 'grabbing'
-        : hitHall
-          ? 'pointer'
-          : 'grab';
+      canvasRef.current.style.cursor =
+        drag.active && drag.movedDist > 5 ? 'grabbing' : hitHall ? 'pointer' : 'grab';
     }
   };
 
@@ -1020,10 +978,9 @@ export const Region25DCanvas: React.FC<Region25DCanvasProps> = ({
       return;
     }
 
-    const iso = worldToIso(wx, wy);
     const gSize = layoutRef.current.gridSize || 32;
-    const col = Math.max(0, Math.min(gSize - 1, Math.floor(iso.col)));
-    const row = Math.max(0, Math.min(gSize - 1, Math.floor(iso.row)));
+    const col = Math.max(0, Math.min(gSize - 1, Math.floor(wx / CELL_W)));
+    const row = Math.max(0, Math.min(gSize - 1, Math.floor(wy / CELL_H)));
     onClickCellRef.current?.(col, row, null, null);
   };
 

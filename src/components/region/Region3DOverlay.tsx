@@ -269,6 +269,7 @@ export const Region3DOverlay: React.FC = () => {
       {use25D ? (
         <Region25DCanvas
           layout={layout}
+          cityCoord={city ? { x: city.x, y: city.y } : undefined}
           isEnemy={false}
           selectedBuildingId={selectedBuildingId}
           showBuildGrid={is3DBuildPaletteOpen || Boolean(placementPreview)}
