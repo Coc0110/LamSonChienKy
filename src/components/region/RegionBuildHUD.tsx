@@ -62,7 +62,6 @@ interface RegionBuildHUDProps {
   activeBuildType: BaseBuildingType | null;
   isBuildPaletteOpen: boolean;
   isMovingBuilding: boolean;
-  hoveredCell: { col: number; row: number } | null;
   enemyTroops?: number;
   baseAutomation: BaseAutomationConfig;
   onUpdateAutomation: (patch: Partial<BaseAutomationConfig>) => void;

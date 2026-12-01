@@ -1151,16 +1151,26 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       syncUnits();
     });
 
-    // Raycaster trên 1 mặt phẳng duy nhất (O(1) grid lookup)
+    // Raycaster trên 1 mặt phẳng duy nhất (O(1) grid lookup), cache rect & coalesce 1 lần/frame
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    const domEl = renderer.domElement;
+    let cachedRect = domEl.getBoundingClientRect();
     let downX = 0;
     let downY = 0;
+    let isPointerDown = false;
+    let isDraggingView = false;
+    let pendingPointer: { clientX: number; clientY: number } | null = null;
+    let lastHoverCol = Number.NaN;
+    let lastHoverRow = Number.NaN;
 
     const getCellFromPointer = (clientX: number, clientY: number) => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      if (cachedRect.width <= 0 || cachedRect.height <= 0) {
+        cachedRect = domEl.getBoundingClientRect();
+      }
+      if (cachedRect.width <= 0 || cachedRect.height <= 0) return null;
+      pointer.x = ((clientX - cachedRect.left) / cachedRect.width) * 2 - 1;
+      pointer.y = -((clientY - cachedRect.top) / cachedRect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObject(groundPlane, false);
       if (hits.length === 0) return null;
@@ -1170,9 +1180,23 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       return { col, row, wx: pt.x, wz: pt.z };
     };
 
-    const handlePointerMove = (e: PointerEvent) => {
-      const cell = getCellFromPointer(e.clientX, e.clientY);
+    const emitHoverCell = (cell: { col: number; row: number } | null) => {
+      const nextCol = cell ? cell.col : Number.NaN;
+      const nextRow = cell ? cell.row : Number.NaN;
+      if (
+        (Number.isNaN(nextCol) && Number.isNaN(lastHoverCol)) ||
+        (nextCol === lastHoverCol && nextRow === lastHoverRow)
+      ) {
+        return;
+      }
+      lastHoverCol = nextCol;
+      lastHoverRow = nextRow;
       onHoverCellRef.current?.(cell ? { col: cell.col, row: cell.row } : null);
+    };
+
+    const processHoverAt = (clientX: number, clientY: number) => {
+      const cell = getCellFromPointer(clientX, clientY);
+      emitHoverCell(cell);
 
       const preview = placementPreviewRef.current;
       if (preview && cell) {
@@ -1231,9 +1255,31 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       }
     };
 
+    const handlePointerMove = (e: PointerEvent) => {
+      if (isPointerDown && !isDraggingView) {
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) {
+          isDraggingView = true;
+        }
+      }
+      if (isDraggingView && !placementPreviewRef.current) {
+        pendingPointer = null;
+        return;
+      }
+      pendingPointer = { clientX: e.clientX, clientY: e.clientY };
+    };
+
     const handlePointerDown = (e: PointerEvent) => {
+      cachedRect = domEl.getBoundingClientRect();
       downX = e.clientX;
       downY = e.clientY;
+      isPointerDown = true;
+      isDraggingView = false;
+    };
+
+    const handlePointerCancelOrLeave = () => {
+      isPointerDown = false;
+      isDraggingView = false;
+      pendingPointer = null;
     };
 
     const dispatchForestWork = (
@@ -1344,6 +1390,8 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     };
 
     const handlePointerUp = (e: PointerEvent) => {
+      isPointerDown = false;
+      isDraggingView = false;
       const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
       if (dist > 6) return; // Đang xoay camera, không tính là click
 
@@ -1405,10 +1453,11 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       preview.onRotate(e.deltaY > 0 ? 1 : -1);
     };
 
-    const domEl = renderer.domElement;
     domEl.addEventListener('pointermove', handlePointerMove);
     domEl.addEventListener('pointerdown', handlePointerDown);
     domEl.addEventListener('pointerup', handlePointerUp);
+    domEl.addEventListener('pointercancel', handlePointerCancelOrLeave);
+    domEl.addEventListener('pointerleave', handlePointerCancelOrLeave);
     domEl.addEventListener('wheel', handleWheel, { passive: false, capture: true });
 
     const handleResize = () => {
@@ -1416,6 +1465,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       camera.aspect = container.clientWidth / Math.max(1, container.clientHeight);
       camera.updateProjectionMatrix();
       renderer.setSize(container.clientWidth, container.clientHeight);
+      cachedRect = domEl.getBoundingClientRect();
     };
     window.addEventListener('resize', handleResize);
 
@@ -1423,6 +1473,11 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     let lastTime = performance.now();
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
+      if (pendingPointer) {
+        const pt = pendingPointer;
+        pendingPointer = null;
+        processHoverAt(pt.clientX, pt.clientY);
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       controls.update();
@@ -2011,6 +2066,8 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       domEl.removeEventListener('pointermove', handlePointerMove);
       domEl.removeEventListener('pointerdown', handlePointerDown);
       domEl.removeEventListener('pointerup', handlePointerUp);
+      domEl.removeEventListener('pointercancel', handlePointerCancelOrLeave);
+      domEl.removeEventListener('pointerleave', handlePointerCancelOrLeave);
       domEl.removeEventListener('wheel', handleWheel, { capture: true });
       controls.dispose();
       renderer.dispose();
