@@ -179,7 +179,7 @@ function createSmoothTerrainTexture(
   minRow: number,
   cols: number,
   rows: number,
-): THREE.CanvasTexture {
+): { texture: THREE.CanvasTexture; isWaterAtCellFloat: (fx: number, fy: number) => boolean } {
   const pxPerCell = 8;
   const canvas = document.createElement('canvas');
   canvas.width = cols * pxPerCell;
@@ -188,7 +188,7 @@ function createSmoothTerrainTexture(
   if (!ctx) {
     const fallback = new THREE.CanvasTexture(canvas);
     fallback.colorSpace = THREE.SRGBColorSpace;
-    return fallback;
+    return { texture: fallback, isWaterAtCellFloat: () => false };
   }
 
   const rawWaterField = new Float32Array(cols * rows);
@@ -319,7 +319,7 @@ function createSmoothTerrainTexture(
     seaSrc = blur5(seaSrc, 2);
     hiWater = new Float32Array(hiW * hiH);
     for (let i = 0; i < hiWater.length; i++) {
-      const rivWf = 1 - smoothstep(1.8, 4.0, smoothDist[i]);
+      const rivWf = 1 - smoothstep(0.55, 2.1, smoothDist[i]);
       hiWater[i] = Math.max(rivWf, seaSrc[i]);
     }
   } else {
@@ -438,7 +438,32 @@ function createSmoothTerrainTexture(
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.needsUpdate = true;
-  return tex;
+
+  const sampleWaterAtFloat = (fx: number, fy: number): number => {
+    if (hiWater) {
+      const hx = Math.max(0, Math.min(hiW - 1, Math.round(fx * hiScale)));
+      const hy = Math.max(0, Math.min(hiH - 1, Math.round(fy * hiScale)));
+      return hiWater[hy * hiW + hx];
+    }
+    const ix = Math.max(0, Math.min(cols - 1, Math.round(fx)));
+    const iy = Math.max(0, Math.min(rows - 1, Math.round(fy)));
+    return waterField[iy * cols + ix];
+  };
+
+  const isWaterAtCellFloat = (fx: number, fy: number): boolean => {
+    if (sampleWaterAtFloat(fx, fy) > 0.15) return true;
+    for (const [ox, oy] of [
+      [-0.25, -0.25],
+      [0.25, -0.25],
+      [-0.25, 0.25],
+      [0.25, 0.25],
+    ]) {
+      if (sampleWaterAtFloat(fx + ox, fy + oy) > 0.15) return true;
+    }
+    return false;
+  };
+
+  return { texture: tex, isWaterAtCellFloat };
 }
 
 export interface PlainsTreeHit {
@@ -644,8 +669,24 @@ export function createThanhHoa3DWorld(
   disposables.push(seaGeo, seaMat);
 
   // 2. Single displaced terrain mesh with smooth grass & flowing rivers (no grid lines)
-  const terrainTex = createSmoothTerrainTexture(minCol, minRow, cols, rows);
+  const { texture: terrainTex, isWaterAtCellFloat } = createSmoothTerrainTexture(
+    minCol,
+    minRow,
+    cols,
+    rows,
+  );
   disposables.push(terrainTex);
+
+  // Filter out any trees whose jittered world position lands on rendered river/water/bank
+  for (let i = treeSpawns.length - 1; i >= 0; i--) {
+    const cell = treeSpawns[i];
+    const fx = cell.wx / CELL_SCALE_3D + baseCell.col - minCol;
+    const fy = cell.wz / CELL_SCALE_3D + baseCell.row - minRow;
+    if (isWaterAtCellFloat(fx, fy)) {
+      if (cell.isPlains) plainsTreeMap.delete(cell.key);
+      treeSpawns.splice(i, 1);
+    }
+  }
 
   const terrainGeo = new THREE.PlaneGeometry(worldW, worldH, cols, rows);
   terrainGeo.rotateX(-Math.PI / 2);
