@@ -66,7 +66,6 @@ export const Region3DOverlay: React.FC = () => {
   const [activeBuildType, setActiveBuildType] = useState<BaseBuildingType | null>(null);
   const [isMovingBuilding, setIsMovingBuilding] = useState(false);
   const [buildRotation, setBuildRotation] = useState<0 | 1 | 2 | 3>(0);
-  const [hoveredCell, setHoveredCell] = useState<{ col: number; row: number } | null>(null);
   const [renderMode, setRenderMode] = useState<'25d' | '3d'>(() => {
     if (typeof window === 'undefined') return '25d';
     return window.localStorage.getItem('lamson_region_renderer') === '3d' ? '3d' : '25d';
@@ -273,7 +272,6 @@ export const Region3DOverlay: React.FC = () => {
           isEnemy={false}
           selectedBuildingId={selectedBuildingId}
           showBuildGrid={is3DBuildPaletteOpen || Boolean(placementPreview)}
-          onHoverCell={setHoveredCell}
           onClickCell={handleClickCell}
           onZoomOutThreshold={handleZoomOut}
         />
@@ -286,7 +284,6 @@ export const Region3DOverlay: React.FC = () => {
           movingBuildingId={isMovingBuilding ? selectedBuilding?.id ?? null : null}
           placementPreview={placementPreview}
           showBuildGrid={is3DBuildPaletteOpen || Boolean(placementPreview)}
-          onHoverCell={setHoveredCell}
           onClickCell={handleClickCell}
           onZoomOutThreshold={handleZoomOut}
         />
