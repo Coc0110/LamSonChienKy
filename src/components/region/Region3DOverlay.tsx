@@ -7,7 +7,6 @@ import districtPolygonsJson from '../../data/districtPolygons.json';
 import type { BaseBuilding, BaseBuildingType } from '../../types/region';
 import { canPlaceOnRegionGrid } from '../../utils/regionLayoutGenerator';
 import { getEligibleScoutDistricts, type DistrictPolygonEntry } from '../../utils/districtScoutUtils';
-import { Region25DCanvas } from './Region25DCanvas';
 import { Region3DCanvas } from './Region3DCanvas';
 import { RegionBuildHUD } from './RegionBuildHUD';
 
@@ -66,17 +65,6 @@ export const Region3DOverlay: React.FC = () => {
   const [activeBuildType, setActiveBuildType] = useState<BaseBuildingType | null>(null);
   const [isMovingBuilding, setIsMovingBuilding] = useState(false);
   const [buildRotation, setBuildRotation] = useState<0 | 1 | 2 | 3>(0);
-  const [renderMode, setRenderMode] = useState<'25d' | '3d'>(() => {
-    if (typeof window === 'undefined') return '25d';
-    return window.localStorage.getItem('lamson_region_renderer') === '3d' ? '3d' : '25d';
-  });
-
-  const handleSetRenderMode = (nextMode: '25d' | '3d') => {
-    setRenderMode(nextMode);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('lamson_region_renderer', nextMode);
-    }
-  };
 
   const city = useMemo(
     () => (activeRegion3D ? cities.find((c) => c.id === activeRegion3D.cityId) : undefined),
@@ -262,62 +250,19 @@ export const Region3DOverlay: React.FC = () => {
     setActiveRegion3D(null);
   };
 
-  const use25D = activeRegion3D.mode === 'base_build' && renderMode === '25d';
-
   return (
-    <div className="fixed inset-0 z-[2300] bg-[#e6d8bd]">
-      {use25D ? (
-        <Region25DCanvas
-          layout={layout}
-          cityCoord={city ? { x: city.x, y: city.y } : undefined}
-          isEnemy={false}
-          selectedBuildingId={selectedBuildingId}
-          showBuildGrid={is3DBuildPaletteOpen || Boolean(placementPreview)}
-          onClickCell={handleClickCell}
-          onZoomOutThreshold={handleZoomOut}
-        />
-      ) : (
-        <Region3DCanvas
-          layout={layout}
-          cityCoord={city ? { x: city.x, y: city.y } : undefined}
-          isEnemy={activeRegion3D.mode === 'scout_view'}
-          selectedBuildingId={selectedBuildingId}
-          movingBuildingId={isMovingBuilding ? selectedBuilding?.id ?? null : null}
-          placementPreview={placementPreview}
-          showBuildGrid={is3DBuildPaletteOpen || Boolean(placementPreview)}
-          onClickCell={handleClickCell}
-          onZoomOutThreshold={handleZoomOut}
-        />
-      )}
-      {activeRegion3D.mode === 'base_build' && (
-        <div
-          className="fixed bottom-4 right-4 z-[2450] flex items-center gap-1 rounded-lg border border-[#8c6b44]/65 bg-[#f4e8cd]/95 p-1 font-serif text-xs shadow-md"
-          data-testid="region-renderer-toggle"
-        >
-          <button
-            type="button"
-            onClick={() => handleSetRenderMode('25d')}
-            className={`!border-0 rounded-md px-2.5 py-1 font-bold transition-colors cursor-pointer ${
-              renderMode === '25d'
-                ? '!bg-[#7b2316] !text-[#fdf3dc]'
-                : '!bg-transparent !text-[#4b2e16] hover:!bg-[#e5d2ab]'
-            }`}
-          >
-            2.5D Mẫu
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSetRenderMode('3d')}
-            className={`!border-0 rounded-md px-2.5 py-1 font-bold transition-colors cursor-pointer ${
-              renderMode === '3d'
-                ? '!bg-[#7b2316] !text-[#fdf3dc]'
-                : '!bg-transparent !text-[#4b2e16] hover:!bg-[#e5d2ab]'
-            }`}
-          >
-            3D Backup
-          </button>
-        </div>
-      )}
+    <div className="fixed inset-0 z-[2300] bg-[#dbe6d5]">
+      <Region3DCanvas
+        layout={layout}
+        cityCoord={city ? { x: city.x, y: city.y } : undefined}
+        isEnemy={activeRegion3D.mode === 'scout_view'}
+        selectedBuildingId={selectedBuildingId}
+        movingBuildingId={isMovingBuilding ? selectedBuilding?.id ?? null : null}
+        placementPreview={placementPreview}
+        showBuildGrid={is3DBuildPaletteOpen || Boolean(placementPreview)}
+        onClickCell={handleClickCell}
+        onZoomOutThreshold={handleZoomOut}
+      />
       <RegionBuildHUD
         cityName={city?.name || activeRegion3D.cityId}
         mode={activeRegion3D.mode}

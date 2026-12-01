@@ -164,7 +164,43 @@ function bakeTerrainGroundCanvas(
       }
     }
 
-    // Apply subtle NW hillshade, shoreline ink banks, and paper grain
+    // Compute smooth anti-aliased river & water masks (3x3x2 box blur) so close-up rivers have silky curves, zero stair-steps
+    const riverSmooth = new Float32Array(SW * SH);
+    const waterSmooth = new Float32Array(SW * SH);
+    const tmpR = new Float32Array(SW * SH);
+    const tmpW = new Float32Array(SW * SH);
+    for (let i = 0; i < SW * SH; i++) {
+      tmpR[i] = riverMask[i];
+      tmpW[i] = waterMask[i];
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      const srcR = pass === 0 ? tmpR : riverSmooth;
+      const dstR = pass === 0 ? riverSmooth : tmpR;
+      const srcW = pass === 0 ? tmpW : waterSmooth;
+      const dstW = pass === 0 ? waterSmooth : tmpW;
+      for (let py = 2; py < SH - 2; py++) {
+        for (let px = 2; px < SW - 2; px++) {
+          let sr = 0;
+          let sw = 0;
+          for (let dy = -2; dy <= 2; dy++) {
+            const rowOff = (py + dy) * SW + px;
+            for (let dx = -2; dx <= 2; dx++) {
+              sr += srcR[rowOff + dx];
+              sw += srcW[rowOff + dx];
+            }
+          }
+          dstR[py * SW + px] = sr / 25;
+          dstW[py * SW + px] = sw / 25;
+        }
+      }
+    }
+    // After 2 passes, final result is in tmpR / tmpW
+    const smoothstep = (e0: number, e1: number, x: number) => {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+
+    // Apply subtle NW hillshade, smooth watercolor river/shoreline banks, and paper grain
     const rng = createRng(seed + 17);
     for (let py = 1; py < SH - 1; py++) {
       for (let px = 1; px < SW - 1; px++) {
@@ -172,46 +208,38 @@ function bakeTerrainGroundCanvas(
         const p = idx * 4;
         const grain = (rng() - 0.5) * 7;
 
-        if (riverMask[idx]) {
-          // Brighten center of river & darken immediate banks
-          const bankNeighbors =
-            riverMask[idx - 1] +
-            riverMask[idx + 1] +
-            riverMask[idx - SW] +
-            riverMask[idx + SW];
-          if (bankNeighbors < 4) {
-            data[p] = Math.max(0, data[p] - 28);
-            data[p + 1] = Math.max(0, data[p + 1] - 22);
-            data[p + 2] = Math.max(0, data[p + 2] - 18);
-          } else {
-            data[p] = Math.min(255, data[p] + 18);
-            data[p + 1] = Math.min(255, data[p + 1] + 16);
-            data[p + 2] = Math.min(255, data[p + 2] + 14);
-          }
-          continue;
-        }
-
-        const isShoreEdge =
-          !waterMask[idx] &&
-          (waterMask[idx - 1] || waterMask[idx + 1] || waterMask[idx - SW] || waterMask[idx + SW]);
-        const isRiverEdge =
-          !waterMask[idx] &&
-          (riverMask[idx - 1] || riverMask[idx + 1] || riverMask[idx - SW] || riverMask[idx + SW]);
-
-        if (isShoreEdge || isRiverEdge) {
-          data[p] = Math.max(0, data[p] - 42);
-          data[p + 1] = Math.max(0, data[p + 1] - 38);
-          data[p + 2] = Math.max(0, data[p + 2] - 32);
-          continue;
-        }
-
         const gx = elevGrid[idx + 1] - elevGrid[idx - 1];
         const gy = elevGrid[idx + SW] - elevGrid[idx - SW];
         const shade = Math.max(0.84, Math.min(1.12, 1.0 - gx * 0.48 - gy * 0.36));
 
-        data[p] = Math.max(0, Math.min(255, data[p] * shade + grain));
-        data[p + 1] = Math.max(0, Math.min(255, data[p + 1] * shade + grain));
-        data[p + 2] = Math.max(0, Math.min(255, data[p + 2] * shade + grain));
+        let lr = data[p] * shade + grain;
+        let lg = data[p + 1] * shade + grain;
+        let lb = data[p + 2] * shade + grain;
+
+        // Smooth river watercolor blend + soft ink-wash bank
+        const rv = tmpR[idx];
+        if (rv > 0.05) {
+          const riverFill = smoothstep(0.26, 0.56, rv);
+          const bankShade = smoothstep(0.12, 0.28, rv) * (1 - smoothstep(0.32, 0.52, rv));
+          const centerHighlight = smoothstep(0.55, 0.85, rv) * 18;
+          lr = lr * (1 - bankShade * 0.26) * (1 - riverFill) + (118 + centerHighlight) * riverFill;
+          lg = lg * (1 - bankShade * 0.24) * (1 - riverFill) + (168 + centerHighlight) * riverFill;
+          lb = lb * (1 - bankShade * 0.20) * (1 - riverFill) + (184 + centerHighlight * 0.8) * riverFill;
+        }
+
+        // Smooth sea shoreline blend
+        const wv = tmpW[idx];
+        if (wv > 0.05) {
+          const seaFill = smoothstep(0.32, 0.62, wv);
+          const shoreShade = smoothstep(0.14, 0.32, wv) * (1 - smoothstep(0.35, 0.55, wv));
+          lr = lr * (1 - shoreShade * 0.28) * (1 - seaFill) + 150 * seaFill;
+          lg = lg * (1 - shoreShade * 0.26) * (1 - seaFill) + 172 * seaFill;
+          lb = lb * (1 - shoreShade * 0.22) * (1 - seaFill) + 176 * seaFill;
+        }
+
+        data[p] = Math.max(0, Math.min(255, lr));
+        data[p + 1] = Math.max(0, Math.min(255, lg));
+        data[p + 2] = Math.max(0, Math.min(255, lb));
       }
     }
     lctx.putImageData(imgData, 0, 0);
