@@ -216,9 +216,15 @@ function App() {
     toggleMilitaryBook,
   ]);
 
+  const isFullscreen3DOpen = Boolean(
+    activeRegion3D || activeSiegeBattle || activeAmbushBattle || activeDefenseBattle
+  );
+
   return (
     <div className="w-screen h-screen overflow-hidden relative bg-stone-950 select-none">
-      <WorldMap />
+      <div className={isFullscreen3DOpen ? 'w-full h-full invisible pointer-events-none' : 'w-full h-full'}>
+        <WorldMap />
+      </div>
       <TopBar />
       <TimelineWheelScrubber />
       <LeftPanel />

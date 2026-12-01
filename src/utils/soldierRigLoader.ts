@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type HumanSoldierRole =
   | 'swordsman'
@@ -235,7 +236,10 @@ export function preloadSoldierBaseModel(): Promise<boolean> {
           '/models/soldier_armor.glb',
           (armorGltf) => {
             armorGltf.scene.updateMatrixWorld(true);
-            const parts: CachedArmorPart[] = [];
+            const bucketsByMat = new Map<
+              string,
+              { rawMat: THREE.MeshStandardMaterial; geos: THREE.BufferGeometry[]; names: string[] }
+            >();
 
             armorGltf.scene.traverse((obj) => {
               if (!(obj instanceof THREE.Mesh)) return;
@@ -406,12 +410,34 @@ export function preloadSoldierBaseModel(): Promise<boolean> {
               g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sWgt, 4));
 
               const rawMat = (Array.isArray(obj.material) ? obj.material[0] : obj.material) as THREE.MeshStandardMaterial;
+              const existing = bucketsByMat.get(rawMat.uuid);
+              if (existing) {
+                existing.geos.push(g);
+                existing.names.push(partName);
+              } else {
+                bucketsByMat.set(rawMat.uuid, { rawMat, geos: [g], names: [partName] });
+              }
+            });
+
+            const parts: CachedArmorPart[] = [];
+            for (const [matUuid, bucket] of bucketsByMat.entries()) {
               // Giảm metalness nếu scene không có envMap để giáp không bị tối đen
-              const mat = rawMat.clone();
+              const mat = bucket.rawMat.clone();
               mat.metalness = Math.min(mat.metalness ?? 0.4, 0.35);
               mat.roughness = Math.max(mat.roughness ?? 0.5, 0.45);
-              parts.push({ name: partName, geo: g, mat });
-            });
+
+              const mergedGeo = bucket.geos.length === 1 ? bucket.geos[0] : mergeGeometries(bucket.geos, false);
+              if (mergedGeo) {
+                if (bucket.geos.length > 1) {
+                  for (const g of bucket.geos) g.dispose();
+                }
+                parts.push({ name: matUuid, geo: mergedGeo, mat });
+              } else {
+                bucket.geos.forEach((g, idx) => {
+                  parts.push({ name: bucket.names[idx] || `${matUuid}_${idx}`, geo: g, mat });
+                });
+              }
+            }
 
             cachedArmorParts = parts;
             armorLoaded = true;
@@ -441,6 +467,15 @@ function getGearMat(key: string, color: number, roughness = 0.75, metalness = 0.
   const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
   gearMatCache.set(key, mat);
   return mat;
+}
+
+const gearGeoCache = new Map<string, THREE.BufferGeometry>();
+function getCachedGearGeo(key: string, builder: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  const hit = gearGeoCache.get(key);
+  if (hit) return hit;
+  const built = builder();
+  gearGeoCache.set(key, built);
+  return built;
 }
 
 function createSkinnedSkeleton(): { rootBone: THREE.Bone; bones: THREE.Bone[]; rig: SkinnedSoldierRig } {
@@ -553,22 +588,23 @@ export function createRiggedLeSoldier(
   );
 
   // === QUẦN ÁO VẢI ÔM SÁT THÂN NGƯỜI (CHỖ KHÔNG CÓ GIÁP MẶC QUẦN/ÁO VẢI) ===
+  const isSoldier = role !== 'farmer' && role !== 'smith';
+  const hasMergedArmor = isSoldier && cachedArmorParts.length > 0;
   if (cachedShirtShellGeo) {
     const shirtMesh = new THREE.SkinnedMesh(cachedShirtShellGeo, tunicMat);
-    shirtMesh.castShadow = true;
+    shirtMesh.castShadow = !hasMergedArmor;
     shirtMesh.bind(skeleton);
     container.add(shirtMesh);
   }
   if (cachedPantsShellGeo) {
     const pantsMesh = new THREE.SkinnedMesh(cachedPantsShellGeo, pantsMat);
-    pantsMesh.castShadow = true;
+    pantsMesh.castShadow = !hasMergedArmor;
     pantsMesh.bind(skeleton);
     container.add(pantsMesh);
   }
 
-  // 2. Giáp trụ từ model /models/soldier_armor.glb (hoặc giáp nhẹ dự phòng)
-  const isSoldier = role !== 'farmer' && role !== 'smith';
-  if (isSoldier && cachedArmorParts.length > 0) {
+  // 2. Giáp trụ từ model /models/soldier_armor.glb (đã gộp theo material thành 3 SkinnedMesh)
+  if (hasMergedArmor) {
     for (const part of cachedArmorParts) {
       const armorMesh = new THREE.SkinnedMesh(part.geo, part.mat);
       armorMesh.castShadow = true;
@@ -577,21 +613,29 @@ export function createRiggedLeSoldier(
       container.add(armorMesh);
     }
 
-    // Bao đao đeo bên hông trái
+    // Bao đao đeo bên hông trái (gộp static wood & gold parts thành 2 mesh dùng cache chung)
     const hipSword = new THREE.Group();
     hipSword.position.set(-0.2, 0.02, 0.01);
     hipSword.rotation.x = -0.65;
-    hipSword.add(mk(new RoundedBoxGeometry(0.04, 0.052, 0.52, 1, 0.01), woodMat).translateZ(-0.14));
-    hipSword.add(mk(new RoundedBoxGeometry(0.048, 0.06, 0.045, 1, 0.01), goldMat).translateZ(0.04));
-    hipSword.add(mk(new THREE.CylinderGeometry(0.02, 0.022, 0.16, 6), woodMat).rotateX(Math.PI / 2).translateZ(0.18));
-    hipSword.add(mk(new THREE.SphereGeometry(0.032, 6, 6), goldMat).translateZ(0.27));
+    const hipWoodGeo = getCachedGearGeo('hip_sword_wood', () => {
+      const a = new RoundedBoxGeometry(0.04, 0.052, 0.52, 1, 0.01).translate(0, 0, -0.14);
+      const b = new THREE.CylinderGeometry(0.02, 0.022, 0.16, 6).rotateX(Math.PI / 2).translate(0, 0, 0.18);
+      return mergeGeometries([a, b], false) ?? a;
+    });
+    const hipGoldGeo = getCachedGearGeo('hip_sword_gold', () => {
+      const a = new RoundedBoxGeometry(0.048, 0.06, 0.045, 1, 0.01).translate(0, 0, 0.04);
+      const b = new THREE.SphereGeometry(0.032, 6, 6).translate(0, 0, 0.27);
+      return mergeGeometries([a, b], false) ?? a;
+    });
+    hipSword.add(mk(hipWoodGeo, woodMat));
+    hipSword.add(mk(hipGoldGeo, goldMat));
     rig.hips.add(hipSword);
   } else if (!isSoldier) {
     // Nông dân / Thợ rèn đội nón lá (hoặc để đầu trần)
     if (role === 'farmer') {
-      const nonLa = mk(new THREE.ConeGeometry(0.32, 0.19, 16), strawMat);
+      const nonLa = mk(getCachedGearGeo('farmer_nonla', () => new THREE.ConeGeometry(0.32, 0.19, 16)), strawMat);
       nonLa.position.set(0, 0.27, 0);
-      const rim = mk(new THREE.TorusGeometry(0.315, 0.014, 5, 18), bambooMat);
+      const rim = mk(getCachedGearGeo('farmer_nonla_rim', () => new THREE.TorusGeometry(0.315, 0.014, 5, 18)), bambooMat);
       rim.rotation.x = Math.PI / 2;
       rim.position.set(0, 0.175, 0);
       rig.head.add(nonLa, rim);
@@ -601,13 +645,13 @@ export function createRiggedLeSoldier(
   // 4. Vũ khí gắn chuẩn vào bàn tay phải (+0.24) hoặc trái (-0.24)
   const hasSpear = role === 'spearman' || role === 'guard' || role === 'cavalry_rider';
   if (role === 'swordsman') {
-    const blade = mk(new RoundedBoxGeometry(0.03, 0.52, 0.09, 1, 0.008), steelMat);
+    const blade = mk(getCachedGearGeo('sword_blade', () => new RoundedBoxGeometry(0.03, 0.52, 0.09, 1, 0.008)), steelMat);
     blade.position.set(0.24, 0.12, 0.16);
     blade.rotation.z = 1.24;
     blade.rotation.x = 0.55;
     rig.rightForearm.add(blade);
 
-    const shield = mk(new THREE.CylinderGeometry(0.24, 0.24, 0.045, 14), woodMat);
+    const shield = mk(getCachedGearGeo('sword_shield', () => new THREE.CylinderGeometry(0.24, 0.24, 0.045, 14)), woodMat);
     shield.rotation.x = Math.PI / 2;
     shield.position.set(-0.24, 0.0, 0.1);
     rig.leftForearm.add(shield);
@@ -627,24 +671,24 @@ export function createRiggedLeSoldier(
     spear.quaternion.copy(armWorldQ).invert().multiply(desiredSpearWorldQ);
 
     // Bàn tay nắm chặt bao quanh thân cây thương
-    const fistGrip = mk(new RoundedBoxGeometry(0.075, 0.095, 0.075, 2, 0.025), skinBodyMat);
-    spear.add(fistGrip);
-    spear.add(mk(new THREE.CylinderGeometry(0.021, 0.024, 1.55, 6), woodMat).translateY(0.28));
-    spear.add(mk(new THREE.CylinderGeometry(0.03, 0.03, 0.06, 7), goldMat).translateY(1.04));
-    spear.add(mk(new THREE.ConeGeometry(0.052, 0.22, 6), steelMat).translateY(1.18));
+    const fistGrip = mk(getCachedGearGeo('spear_fist', () => new RoundedBoxGeometry(0.075, 0.095, 0.075, 2, 0.025)), skinBodyMat);
+    const shaftGeo = getCachedGearGeo('spear_shaft', () => new THREE.CylinderGeometry(0.021, 0.024, 1.55, 6).translate(0, 0.28, 0));
+    const collarGeo = getCachedGearGeo('spear_collar', () => new THREE.CylinderGeometry(0.03, 0.03, 0.06, 7).translate(0, 1.04, 0));
+    const tipGeo = getCachedGearGeo('spear_tip', () => new THREE.ConeGeometry(0.052, 0.22, 6).translate(0, 1.18, 0));
+    spear.add(fistGrip, mk(shaftGeo, woodMat), mk(collarGeo, goldMat), mk(tipGeo, steelMat));
     rig.rightForearm.add(spear);
   } else if (role === 'archer') {
-    const bow = mk(new THREE.TorusGeometry(0.3, 0.02, 6, 12, Math.PI), woodMat);
+    const bow = mk(getCachedGearGeo('archer_bow', () => new THREE.TorusGeometry(0.3, 0.02, 6, 12, Math.PI)), woodMat);
     bow.rotation.y = Math.PI / 2;
     bow.position.set(-0.24, 0, 0.12);
     rig.leftForearm.add(bow);
   } else if (role === 'farmer') {
-    const hoe = mk(new THREE.CylinderGeometry(0.02, 0.02, 1.05, 6), woodMat);
+    const hoe = mk(getCachedGearGeo('farmer_hoe', () => new THREE.CylinderGeometry(0.02, 0.02, 1.05, 6)), woodMat);
     hoe.position.set(0.24, 0, 0.04);
     hoe.rotation.z = 1.24;
     rig.rightForearm.add(hoe);
   } else if (role === 'smith') {
-    const hammer = mk(new RoundedBoxGeometry(0.16, 0.11, 0.11, 1, 0.02), armorMat);
+    const hammer = mk(getCachedGearGeo('smith_hammer', () => new RoundedBoxGeometry(0.16, 0.11, 0.11, 1, 0.02)), armorMat);
     hammer.position.set(0.24, 0, 0.1);
     rig.rightForearm.add(hammer);
   }

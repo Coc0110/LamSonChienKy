@@ -4176,23 +4176,43 @@ export function createVietnameseTree(kind: VietnameseTreeKind): THREE.Group {
   return group;
 }
 
+const BUSH_PUFFS: Array<[number, number, number, number, boolean]> = [
+  [0.34, 0, 0.24, 0, false],
+  [0.26, -0.22, 0.18, 0.12, true],
+  [0.25, 0.22, 0.19, -0.1, true],
+  [0.22, 0.08, 0.2, 0.22, false],
+  [0.21, -0.1, 0.28, -0.16, true],
+];
+let cachedBushAssets: {
+  leafMatA: THREE.MeshStandardMaterial;
+  leafMatB: THREE.MeshStandardMaterial;
+  twigMat: THREE.MeshStandardMaterial;
+  puffGeos: THREE.BufferGeometry[];
+  twigGeo: THREE.BufferGeometry;
+} | null = null;
+
+function getBushAssets() {
+  if (cachedBushAssets) return cachedBushAssets;
+  cachedBushAssets = {
+    leafMatA: new THREE.MeshStandardMaterial({ color: 0x3b6e2f, roughness: 0.88, flatShading: true }),
+    leafMatB: new THREE.MeshStandardMaterial({ color: 0x4c8238, roughness: 0.85, flatShading: true }),
+    twigMat: new THREE.MeshStandardMaterial({ color: 0x5c3e24, roughness: 0.92, flatShading: true }),
+    puffGeos: BUSH_PUFFS.map(([r]) => {
+      const g = new THREE.IcosahedronGeometry(r, 1);
+      g.scale(1.12, 0.82, 1.08);
+      return g;
+    }),
+    twigGeo: new THREE.CylinderGeometry(0.03, 0.05, 0.22, 5),
+  };
+  return cachedBushAssets;
+}
+
 export function createBushGroup(seed = 1): THREE.Group {
   const bush = new THREE.Group();
-  const leafMatA = new THREE.MeshStandardMaterial({ color: 0x3b6e2f, roughness: 0.88, flatShading: true });
-  const leafMatB = new THREE.MeshStandardMaterial({ color: 0x4c8238, roughness: 0.85, flatShading: true });
-  const twigMat = new THREE.MeshStandardMaterial({ color: 0x5c3e24, roughness: 0.92, flatShading: true });
+  const assets = getBushAssets();
 
-  const puffs: Array<[number, number, number, number, boolean]> = [
-    [0.34, 0, 0.24, 0, false],
-    [0.26, -0.22, 0.18, 0.12, true],
-    [0.25, 0.22, 0.19, -0.1, true],
-    [0.22, 0.08, 0.2, 0.22, false],
-    [0.21, -0.1, 0.28, -0.16, true],
-  ];
-  puffs.forEach(([r, x, y, z, light], idx) => {
-    const g = new THREE.IcosahedronGeometry(r, 1);
-    g.scale(1.12, 0.82, 1.08);
-    const m = new THREE.Mesh(g, light ? leafMatB : leafMatA);
+  BUSH_PUFFS.forEach(([_r, x, y, z, light], idx) => {
+    const m = new THREE.Mesh(assets.puffGeos[idx], light ? assets.leafMatB : assets.leafMatA);
     m.position.set(x, y, z);
     m.rotation.y = (seed + idx) * 1.1;
     m.castShadow = true;
@@ -4200,7 +4220,7 @@ export function createBushGroup(seed = 1): THREE.Group {
     bush.add(m);
   });
 
-  const twig = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.22, 5), twigMat);
+  const twig = new THREE.Mesh(assets.twigGeo, assets.twigMat);
   twig.position.set(0, 0.1, 0);
   bush.add(twig);
   return bush;

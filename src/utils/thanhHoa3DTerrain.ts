@@ -343,6 +343,7 @@ export function createThanhHoa3DWorld(
 
   interface TreeSpawn {
     key: string;
+    gridIdx: number;
     wx: number;
     wz: number;
     elev: number;
@@ -351,6 +352,7 @@ export function createThanhHoa3DWorld(
     isPlains: boolean;
   }
 
+  const choppedKeys = new Set<string>(initialHiddenKeys);
   const treeSpawns: TreeSpawn[] = [];
   const plainsTreeMap = new Map<string, PlainsTreeHit>();
   const forestCellMap = new Map<string, ForestCellHit>();
@@ -388,7 +390,7 @@ export function createThanhHoa3DWorld(
         const cellKey = `${c},${r}`;
 
         if (t === 'forest') {
-          if (!initialHiddenKeys?.has(cellKey)) {
+          if (!choppedKeys.has(cellKey)) {
             forestCellMap.set(cellKey, { key: cellKey, wx, wz, elev });
             let forestNeighbors = 0;
             for (let dr = -1; dr <= 1; dr++) {
@@ -404,6 +406,7 @@ export function createThanhHoa3DWorld(
               const oz = (hash2D(c * 19 + k * 37, r * 5 + k * 41) - 0.5) * 2.4;
               treeSpawns.push({
                 key: cellKey,
+                gridIdx: idx,
                 wx: wx + ox,
                 wz: wz + oz,
                 elev,
@@ -414,7 +417,7 @@ export function createThanhHoa3DWorld(
             }
           }
         } else if (t === 'plains' && hash2D(c * 13 + 7, r * 17 + 23) > 0.88) {
-          if (!initialHiddenKeys?.has(cellKey)) {
+          if (!choppedKeys.has(cellKey)) {
             const ox = (hash2D(c * 3 + 5, r * 7 + 11) - 0.5) * 1.8;
             const oz = (hash2D(c * 11 + 17, r * 13 + 19) - 0.5) * 1.8;
             const twx = wx + ox;
@@ -422,6 +425,7 @@ export function createThanhHoa3DWorld(
             plainsTreeMap.set(cellKey, { key: cellKey, wx: twx, wz: twz, elev });
             treeSpawns.push({
               key: cellKey,
+              gridIdx: idx,
               wx: twx,
               wz: twz,
               elev,
@@ -534,186 +538,21 @@ export function createThanhHoa3DWorld(
   group.add(terrainMesh);
   disposables.push(terrainGeo, terrainMat);
 
-  // 3. Lớp mây sương 3D che phủ các huyện thành chưa do thám (có thể refresh ngay khi vừa do thám xong)
-  const fogGroup = new THREE.Group();
-  group.add(fogGroup);
-  const fogTintMaterials: THREE.MeshBasicMaterial[] = [];
-  const fogDisposables: Array<{ dispose: () => void }> = [];
-  const lastFogTint = new THREE.Color(0xffffff);
-
-  const rebuildFog = (nextExplored?: Set<string>) => {
-    while (fogGroup.children.length > 0) {
-      fogGroup.remove(fogGroup.children[0]);
-    }
-    for (const d of fogDisposables) d.dispose();
-    fogDisposables.length = 0;
-    fogTintMaterials.length = 0;
-
-    if (!nextExplored) return;
-
-    const rawFogField = new Float32Array(cols * rows);
-    for (let i = 0; i < districtIds.length; i++) {
-      const dId = districtIds[i];
-      if ((dId && !nextExplored.has(dId)) || (!dId && waterMask[i] === 0)) {
-        rawFogField[i] = 1;
-      }
-    }
-
-    const fogField = new Float32Array(cols * rows);
-    const fogPuffs: Array<{ wx: number; wz: number; c: number; r: number }> = [];
-    for (let iy = 0; iy < rows; iy++) {
-      const r = minRow + iy;
-      const wz = (r - baseCell.row) * CELL_SCALE_3D;
-      for (let ix = 0; ix < cols; ix++) {
-        const c = minCol + ix;
-        const wx = (c - baseCell.col) * CELL_SCALE_3D;
-        let acc = 0;
-        let wSum = 0;
-        for (let dy = -2; dy <= 2; dy++) {
-          const ny = iy + dy;
-          if (ny < 0 || ny >= rows) continue;
-          for (let dx = -2; dx <= 2; dx++) {
-            const nx = ix + dx;
-            if (nx < 0 || nx >= cols) continue;
-            const weight = 5 - Math.abs(dx) - Math.abs(dy);
-            acc += rawFogField[ny * cols + nx] * weight;
-            wSum += weight;
-          }
-        }
-        const val = acc / wSum;
-        fogField[iy * cols + ix] = val;
-        if (val > 0.65 && (ix + iy) % 2 === 0 && hash2D(c + 91, r + 47) > 0.42) {
-          fogPuffs.push({ wx, wz, c, r });
-        }
-      }
-    }
-
-    const fogCanvas = document.createElement('canvas');
-    const fScale = 2;
-    fogCanvas.width = cols * fScale;
-    fogCanvas.height = rows * fScale;
-    const fCtx = fogCanvas.getContext('2d');
-    if (fCtx) {
-      const fImg = fCtx.createImageData(fogCanvas.width, fogCanvas.height);
-      const fData = fImg.data;
-      const fw = fogCanvas.width;
-      const fh = fogCanvas.height;
-      for (let py = 0; py < fh; py++) {
-        const fy = Math.max(0, Math.min(rows - 1.001, py / fScale - 0.5));
-        const iy0 = Math.floor(fy);
-        const iy1 = Math.min(rows - 1, iy0 + 1);
-        const ty = fy - iy0;
-        for (let px = 0; px < fw; px++) {
-          const fx = Math.max(0, Math.min(cols - 1.001, px / fScale - 0.5));
-          const ix0 = Math.floor(fx);
-          const ix1 = Math.min(cols - 1, ix0 + 1);
-          const tx = fx - ix0;
-
-          const v =
-            fogField[iy0 * cols + ix0] * (1 - tx) * (1 - ty) +
-            fogField[iy0 * cols + ix1] * tx * (1 - ty) +
-            fogField[iy1 * cols + ix0] * (1 - tx) * ty +
-            fogField[iy1 * cols + ix1] * tx * ty;
-
-          const wisp = 0.08 * Math.sin(fx * 0.65 + fy * 0.45) * Math.cos(fx * 0.3 - fy * 0.7);
-          const alpha = smoothstep(0.08, 0.72, v + wisp) * 238;
-          const pIdx = (py * fw + px) * 4;
-          fData[pIdx] = 232;
-          fData[pIdx + 1] = 238;
-          fData[pIdx + 2] = 234;
-          fData[pIdx + 3] = Math.max(0, Math.min(255, Math.round(alpha)));
-        }
-      }
-      fCtx.putImageData(fImg, 0, 0);
-    }
-
-    const fogTex = new THREE.CanvasTexture(fogCanvas);
-    fogTex.colorSpace = THREE.SRGBColorSpace;
-    fogTex.magFilter = THREE.LinearFilter;
-    fogTex.minFilter = THREE.LinearMipmapLinearFilter;
-    const fogGeo = new THREE.PlaneGeometry(worldW, worldH);
-    fogGeo.rotateX(-Math.PI / 2);
-    const fogMat = new THREE.MeshBasicMaterial({
-      map: fogTex,
-      color: lastFogTint,
-      transparent: true,
-      opacity: 0.84,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    fogTintMaterials.push(fogMat);
-    for (const fy of [1.4, 4.0, 7.0, 10.2]) {
-      const fogMesh = new THREE.Mesh(fogGeo, fogMat);
-      fogMesh.position.set(centerX, fy, centerZ);
-      fogGroup.add(fogMesh);
-    }
-    fogDisposables.push(fogTex, fogGeo, fogMat);
-
-    if (fogPuffs.length > 0) {
-      const puffCanvas = document.createElement('canvas');
-      puffCanvas.width = 128;
-      puffCanvas.height = 128;
-      const pCtx = puffCanvas.getContext('2d');
-      if (pCtx) {
-        pCtx.clearRect(0, 0, 128, 128);
-        const blobs: Array<[number, number, number, number]> = [
-          [64, 72, 48, 0.52],
-          [42, 76, 36, 0.44],
-          [86, 76, 36, 0.44],
-          [52, 54, 34, 0.46],
-          [76, 56, 32, 0.42],
-          [64, 46, 28, 0.36],
-        ];
-        for (const [bx, by, br, ba] of blobs) {
-          const grad = pCtx.createRadialGradient(bx, by, br * 0.12, bx, by, br);
-          grad.addColorStop(0, `rgba(242, 246, 243, ${ba})`);
-          grad.addColorStop(0.55, `rgba(232, 238, 234, ${ba * 0.55})`);
-          grad.addColorStop(1, 'rgba(232, 238, 234, 0)');
-          pCtx.fillStyle = grad;
-          pCtx.beginPath();
-          pCtx.arc(bx, by, br, 0, Math.PI * 2);
-          pCtx.fill();
-        }
-      }
-      const puffTex = new THREE.CanvasTexture(puffCanvas);
-      puffTex.colorSpace = THREE.SRGBColorSpace;
-      const puffGeo = new THREE.PlaneGeometry(13.5, 10.5);
-      const puffMat = new THREE.MeshBasicMaterial({
-        map: puffTex,
-        color: lastFogTint,
-        transparent: true,
-        opacity: 0.72,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      fogTintMaterials.push(puffMat);
-      const puffInst = new THREE.InstancedMesh(puffGeo, puffMat, fogPuffs.length);
-      const dummy = new THREE.Object3D();
-      fogPuffs.forEach((p, i) => {
-        const s = 0.9 + hash2D(p.c + 3, p.r + 17) * 0.7;
-        dummy.position.set(
-          p.wx + (hash2D(p.c, p.r) - 0.5) * 2.4,
-          3.6 + hash2D(p.c + 9, p.r + 21) * 2.4,
-          p.wz + (hash2D(p.r, p.c) - 0.5) * 2.4
-        );
-        dummy.scale.set(s, s * 0.95, s);
-        dummy.rotation.set(-0.42, (hash2D(p.c + 5, p.r + 11) - 0.5) * 0.9, 0);
-        dummy.updateMatrix();
-        puffInst.setMatrixAt(i, dummy.matrix);
-      });
-      puffInst.instanceMatrix.needsUpdate = true;
-      fogGroup.add(puffInst);
-      fogDisposables.push(puffTex, puffGeo, puffMat);
-    }
-  };
-
-  rebuildFog(exploredIds);
+  const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
 
   // Map from cellKey ("c,r") -> list of InstancedMesh instances to hide in O(1) when chopped/cleared
   const keyToInstances = new Map<
     string,
     Array<{ trunkInst: THREE.InstancedMesh; crownInst: THREE.InstancedMesh; idx: number }>
   >();
+
+  interface TreeChunkBucket {
+    trunkInst: THREE.InstancedMesh;
+    crownInst: THREE.InstancedMesh;
+    chunkSphere: THREE.Sphere;
+    items: Array<{ key: string; gridIdx: number; baseMatrix: THREE.Matrix4 }>;
+  }
+  const treeChunkBuckets: TreeChunkBucket[] = [];
 
   // 4. 5 high-detail Oak tree variants (buttress roots, multi-branched trunks, vertex-shaded layered foliage)
   if (treeSpawns.length > 0) {
@@ -903,27 +742,38 @@ export function createThanhHoa3DWorld(
       flatShading: true,
     });
     disposables.push(trunkMat, crownMat);
+    for (const v of oakVariants) {
+      disposables.push(v.trunkGeo, v.crownGeo);
+    }
 
-    const bucketed: Array<TreeSpawn[]> = oakVariants.map(() => []);
+    // Spatial chunking + variant batching so Three.js frustum culls off-screen tree chunks
+    const TREE_CHUNK_CELLS = 28;
+    const chunkedBuckets = new Map<string, { vIdx: number; cells: TreeSpawn[] }>();
     for (const cell of treeSpawns) {
       const vIdx = Math.floor(hash2D(cell.c + 71, cell.r + 97) * oakVariants.length) % oakVariants.length;
-      bucketed[vIdx].push(cell);
+      const ix = cell.gridIdx % cols;
+      const iy = Math.floor(cell.gridIdx / cols);
+      const chunkKey = `${Math.floor(ix / TREE_CHUNK_CELLS)},${Math.floor(iy / TREE_CHUNK_CELLS)}_${vIdx}`;
+      const existing = chunkedBuckets.get(chunkKey);
+      if (existing) existing.cells.push(cell);
+      else chunkedBuckets.set(chunkKey, { vIdx, cells: [cell] });
     }
 
     const dummy = new THREE.Object3D();
-    oakVariants.forEach((variant, vIdx) => {
-      const cells = bucketed[vIdx];
-      if (cells.length === 0) {
-        variant.trunkGeo.dispose();
-        variant.crownGeo.dispose();
-        return;
-      }
-
+    for (const { vIdx, cells } of chunkedBuckets.values()) {
+      const variant = oakVariants[vIdx];
       const trunkInst = new THREE.InstancedMesh(variant.trunkGeo, trunkMat, cells.length);
       const crownInst = new THREE.InstancedMesh(variant.crownGeo, crownMat, cells.length);
       trunkInst.castShadow = false;
       crownInst.castShadow = false;
       crownInst.receiveShadow = true;
+      trunkInst.frustumCulled = true;
+      crownInst.frustumCulled = true;
+
+      const items: Array<{ key: string; gridIdx: number; baseMatrix: THREE.Matrix4 }> = [];
+      let sumX = 0;
+      let sumY = 0;
+      let sumZ = 0;
 
       cells.forEach((cell, i) => {
         const s = cell.isPlains
@@ -931,24 +781,334 @@ export function createThanhHoa3DWorld(
           : 0.56 + hash2D(cell.c + 41, cell.r + 43) * 0.88;
         const sy = s * (0.88 + hash2D(cell.c + 61, cell.r + 67) * 0.24);
 
-        dummy.position.set(cell.wx, cell.elev - 0.04, cell.wz);
+        const py = cell.elev - 0.04;
+        dummy.position.set(cell.wx, py, cell.wz);
         dummy.scale.set(s, sy, s);
         dummy.rotation.y = hash2D(cell.c, cell.r) * Math.PI * 2;
         dummy.updateMatrix();
-        trunkInst.setMatrixAt(i, dummy.matrix);
-        crownInst.setMatrixAt(i, dummy.matrix);
+        const baseMatrix = dummy.matrix.clone();
+        trunkInst.setMatrixAt(i, baseMatrix);
+        crownInst.setMatrixAt(i, baseMatrix);
+        items.push({ key: cell.key, gridIdx: cell.gridIdx, baseMatrix });
+        sumX += cell.wx;
+        sumY += py + 1.2;
+        sumZ += cell.wz;
 
         const list = keyToInstances.get(cell.key);
         if (list) list.push({ trunkInst, crownInst, idx: i });
         else keyToInstances.set(cell.key, [{ trunkInst, crownInst, idx: i }]);
       });
 
+      const cx = sumX / cells.length;
+      const cy = sumY / cells.length;
+      const cz = sumZ / cells.length;
+      let maxR = 0;
+      for (const item of items) {
+        const el = item.baseMatrix.elements;
+        const dx = el[12] - cx;
+        const dy = el[13] + 1.2 - cy;
+        const dz = el[14] - cz;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist > maxR) maxR = dist;
+      }
+      const chunkSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), maxR + 4.5);
+      trunkInst.boundingSphere = chunkSphere.clone();
+      crownInst.boundingSphere = chunkSphere.clone();
       trunkInst.instanceMatrix.needsUpdate = true;
       crownInst.instanceMatrix.needsUpdate = true;
       group.add(trunkInst, crownInst);
-      disposables.push(variant.trunkGeo, variant.crownGeo);
-    });
+      treeChunkBuckets.push({ trunkInst, crownInst, chunkSphere, items });
+    }
   }
+
+  const syncTreesWithFog = (fogField: Float32Array | null) => {
+    for (const bucket of treeChunkBuckets) {
+      let activeCount = 0;
+      const { trunkInst, crownInst, chunkSphere, items } = bucket;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const visible = !choppedKeys.has(item.key) && (!fogField || fogField[item.gridIdx] < 0.96);
+        if (visible) {
+          trunkInst.setMatrixAt(i, item.baseMatrix);
+          crownInst.setMatrixAt(i, item.baseMatrix);
+          activeCount++;
+        } else {
+          trunkInst.setMatrixAt(i, zeroMat);
+          crownInst.setMatrixAt(i, zeroMat);
+        }
+      }
+      if (activeCount === 0) {
+        trunkInst.visible = false;
+        crownInst.visible = false;
+      } else {
+        trunkInst.visible = true;
+        crownInst.visible = true;
+        trunkInst.boundingSphere = chunkSphere.clone();
+        crownInst.boundingSphere = chunkSphere.clone();
+        trunkInst.instanceMatrix.needsUpdate = true;
+        crownInst.instanceMatrix.needsUpdate = true;
+      }
+    }
+  };
+
+  // 3. Lớp mây sương 3D che phủ các huyện thành chưa do thám (tối ưu tiled zero-overdraw + ẩn cây dưới sương dày)
+  const fogGroup = new THREE.Group();
+  group.add(fogGroup);
+  const fogTintMaterials: THREE.MeshBasicMaterial[] = [];
+  const fogDisposables: Array<{ dispose: () => void }> = [];
+  const lastFogTint = new THREE.Color(0xffffff);
+
+  const rebuildFog = (nextExplored?: Set<string>) => {
+    while (fogGroup.children.length > 0) {
+      fogGroup.remove(fogGroup.children[0]);
+    }
+    for (const d of fogDisposables) d.dispose();
+    fogDisposables.length = 0;
+    fogTintMaterials.length = 0;
+
+    if (!nextExplored) {
+      syncTreesWithFog(null);
+      return;
+    }
+
+    const rawFogField = new Float32Array(cols * rows);
+    for (let i = 0; i < districtIds.length; i++) {
+      const dId = districtIds[i];
+      if ((dId && !nextExplored.has(dId)) || (!dId && waterMask[i] === 0)) {
+        rawFogField[i] = 1;
+      }
+    }
+
+    const fogField = new Float32Array(cols * rows);
+    const fogPuffs: Array<{ wx: number; wz: number; c: number; r: number }> = [];
+    for (let iy = 0; iy < rows; iy++) {
+      const r = minRow + iy;
+      const wz = (r - baseCell.row) * CELL_SCALE_3D;
+      for (let ix = 0; ix < cols; ix++) {
+        const c = minCol + ix;
+        const wx = (c - baseCell.col) * CELL_SCALE_3D;
+        let acc = 0;
+        let wSum = 0;
+        for (let dy = -2; dy <= 2; dy++) {
+          const ny = iy + dy;
+          if (ny < 0 || ny >= rows) continue;
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = ix + dx;
+            if (nx < 0 || nx >= cols) continue;
+            const weight = 5 - Math.abs(dx) - Math.abs(dy);
+            acc += rawFogField[ny * cols + nx] * weight;
+            wSum += weight;
+          }
+        }
+        const val = acc / wSum;
+        fogField[iy * cols + ix] = val;
+        if (val > 0.65 && (ix + iy) % 2 === 0 && hash2D(c + 91, r + 47) > 0.42) {
+          fogPuffs.push({ wx, wz, c, r });
+        }
+      }
+    }
+
+    syncTreesWithFog(fogField);
+
+    const fogCanvas = document.createElement('canvas');
+    const fScale = 2;
+    fogCanvas.width = cols * fScale;
+    fogCanvas.height = rows * fScale;
+    const fCtx = fogCanvas.getContext('2d');
+    if (fCtx) {
+      const fImg = fCtx.createImageData(fogCanvas.width, fogCanvas.height);
+      const fData = fImg.data;
+      const fw = fogCanvas.width;
+      const fh = fogCanvas.height;
+      for (let py = 0; py < fh; py++) {
+        const fy = Math.max(0, Math.min(rows - 1.001, py / fScale - 0.5));
+        const iy0 = Math.floor(fy);
+        const iy1 = Math.min(rows - 1, iy0 + 1);
+        const ty = fy - iy0;
+        for (let px = 0; px < fw; px++) {
+          const fx = Math.max(0, Math.min(cols - 1.001, px / fScale - 0.5));
+          const ix0 = Math.floor(fx);
+          const ix1 = Math.min(cols - 1, ix0 + 1);
+          const tx = fx - ix0;
+
+          const v =
+            fogField[iy0 * cols + ix0] * (1 - tx) * (1 - ty) +
+            fogField[iy0 * cols + ix1] * tx * (1 - ty) +
+            fogField[iy1 * cols + ix0] * (1 - tx) * ty +
+            fogField[iy1 * cols + ix1] * tx * ty;
+
+          const wisp = 0.08 * Math.sin(fx * 0.65 + fy * 0.45) * Math.cos(fx * 0.3 - fy * 0.7);
+          const alpha = smoothstep(0.08, 0.72, v + wisp) * 238;
+          const pIdx = (py * fw + px) * 4;
+          fData[pIdx] = 232;
+          fData[pIdx + 1] = 238;
+          fData[pIdx + 2] = 234;
+          fData[pIdx + 3] = Math.max(0, Math.min(255, Math.round(alpha)));
+        }
+      }
+      fCtx.putImageData(fImg, 0, 0);
+    }
+
+    const fogTex = new THREE.CanvasTexture(fogCanvas);
+    fogTex.colorSpace = THREE.SRGBColorSpace;
+    fogTex.magFilter = THREE.LinearFilter;
+    fogTex.minFilter = THREE.LinearMipmapLinearFilter;
+
+    // Emit fog quads only for tiles that actually contain fog (0 transparent overdraw over explored land)
+    const FOG_TILE_CELLS = 8;
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    let vCount = 0;
+
+    for (let ty = 0; ty < rows; ty += FOG_TILE_CELLS) {
+      const iy0 = ty;
+      const iy1 = Math.min(rows, ty + FOG_TILE_CELLS);
+      const sy0 = Math.max(0, iy0 - 2);
+      const sy1 = Math.min(rows - 1, iy1 + 1);
+      for (let tx = 0; tx < cols; tx += FOG_TILE_CELLS) {
+        const ix0 = tx;
+        const ix1 = Math.min(cols, tx + FOG_TILE_CELLS);
+        const sx0 = Math.max(0, ix0 - 2);
+        const sx1 = Math.min(cols - 1, ix1 + 1);
+
+        let maxFog = 0;
+        for (let rIdx = sy0; rIdx <= sy1 && maxFog <= 0.005; rIdx++) {
+          const rowOff = rIdx * cols;
+          for (let cIdx = sx0; cIdx <= sx1; cIdx++) {
+            const val = fogField[rowOff + cIdx];
+            if (val > maxFog) {
+              maxFog = val;
+              if (maxFog > 0.005) break;
+            }
+          }
+        }
+        if (maxFog <= 0.005) continue;
+
+        const x0 = -worldW / 2 + (ix0 / cols) * worldW;
+        const x1 = -worldW / 2 + (ix1 / cols) * worldW;
+        const z0 = -worldH / 2 + (iy0 / rows) * worldH;
+        const z1 = -worldH / 2 + (iy1 / rows) * worldH;
+        const u0 = ix0 / cols;
+        const u1 = ix1 / cols;
+        const v0 = 1 - iy0 / rows;
+        const v1 = 1 - iy1 / rows;
+
+        positions.push(
+          x0, 0, z0,
+          x0, 0, z1,
+          x1, 0, z0,
+          x1, 0, z1,
+        );
+        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+        uvs.push(u0, v0, u0, v1, u1, v0, u1, v1);
+        indices.push(vCount, vCount + 1, vCount + 2, vCount + 2, vCount + 1, vCount + 3);
+        vCount += 4;
+      }
+    }
+
+    if (positions.length > 0) {
+      const fogGeo = new THREE.BufferGeometry();
+      fogGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      fogGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+      fogGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      fogGeo.setIndex(indices);
+      fogGeo.computeBoundingSphere();
+
+      const fogMat = new THREE.MeshBasicMaterial({
+        map: fogTex,
+        color: lastFogTint,
+        transparent: true,
+        opacity: 0.84,
+        alphaTest: 0.004,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      fogTintMaterials.push(fogMat);
+      for (const fy of [1.4, 4.0, 7.0, 10.2]) {
+        const fogMesh = new THREE.Mesh(fogGeo, fogMat);
+        fogMesh.position.set(centerX, fy, centerZ);
+        fogGroup.add(fogMesh);
+      }
+      fogDisposables.push(fogGeo, fogMat);
+    }
+    fogDisposables.push(fogTex);
+
+    if (fogPuffs.length > 0) {
+      const puffCanvas = document.createElement('canvas');
+      puffCanvas.width = 128;
+      puffCanvas.height = 128;
+      const pCtx = puffCanvas.getContext('2d');
+      if (pCtx) {
+        pCtx.clearRect(0, 0, 128, 128);
+        const blobs: Array<[number, number, number, number]> = [
+          [64, 72, 48, 0.52],
+          [42, 76, 36, 0.44],
+          [86, 76, 36, 0.44],
+          [52, 54, 34, 0.46],
+          [76, 56, 32, 0.42],
+          [64, 46, 28, 0.36],
+        ];
+        for (const [bx, by, br, ba] of blobs) {
+          const grad = pCtx.createRadialGradient(bx, by, br * 0.12, bx, by, br);
+          grad.addColorStop(0, `rgba(242, 246, 243, ${ba})`);
+          grad.addColorStop(0.55, `rgba(232, 238, 234, ${ba * 0.55})`);
+          grad.addColorStop(1, 'rgba(232, 238, 234, 0)');
+          pCtx.fillStyle = grad;
+          pCtx.beginPath();
+          pCtx.arc(bx, by, br, 0, Math.PI * 2);
+          pCtx.fill();
+        }
+      }
+      const puffTex = new THREE.CanvasTexture(puffCanvas);
+      puffTex.colorSpace = THREE.SRGBColorSpace;
+      const puffGeo = new THREE.PlaneGeometry(13.5, 10.5);
+      const puffMat = new THREE.MeshBasicMaterial({
+        map: puffTex,
+        color: lastFogTint,
+        transparent: true,
+        opacity: 0.72,
+        alphaTest: 0.004,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      fogTintMaterials.push(puffMat);
+
+      const PUFF_CHUNK_CELLS = 32;
+      const puffChunks = new Map<string, Array<{ wx: number; wz: number; c: number; r: number }>>();
+      for (const p of fogPuffs) {
+        const ck = `${Math.floor((p.c - minCol) / PUFF_CHUNK_CELLS)},${Math.floor((p.r - minRow) / PUFF_CHUNK_CELLS)}`;
+        const arr = puffChunks.get(ck);
+        if (arr) arr.push(p);
+        else puffChunks.set(ck, [p]);
+      }
+
+      const dummy = new THREE.Object3D();
+      for (const chunkPuffs of puffChunks.values()) {
+        const puffInst = new THREE.InstancedMesh(puffGeo, puffMat, chunkPuffs.length);
+        puffInst.frustumCulled = true;
+        chunkPuffs.forEach((p, i) => {
+          const s = 0.9 + hash2D(p.c + 3, p.r + 17) * 0.7;
+          dummy.position.set(
+            p.wx + (hash2D(p.c, p.r) - 0.5) * 2.4,
+            3.6 + hash2D(p.c + 9, p.r + 21) * 2.4,
+            p.wz + (hash2D(p.r, p.c) - 0.5) * 2.4
+          );
+          dummy.scale.set(s, s * 0.95, s);
+          dummy.rotation.set(-0.42, (hash2D(p.c + 5, p.r + 11) - 0.5) * 0.9, 0);
+          dummy.updateMatrix();
+          puffInst.setMatrixAt(i, dummy.matrix);
+        });
+        puffInst.instanceMatrix.needsUpdate = true;
+        puffInst.computeBoundingSphere();
+        fogGroup.add(puffInst);
+      }
+      fogDisposables.push(puffTex, puffGeo, puffMat);
+    }
+  };
+
+  rebuildFog(exploredIds);
 
   // 5. InstancedMesh for mountain & cliff peaks (1 draw call)
   if (mountainCells.length > 0) {
@@ -974,11 +1134,10 @@ export function createThanhHoa3DWorld(
     });
 
     peakInst.instanceMatrix.needsUpdate = true;
+    peakInst.computeBoundingSphere();
     group.add(peakInst);
     disposables.push(peakGeo, peakMat);
   }
-
-  const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
 
   return {
     group,
@@ -1012,6 +1171,7 @@ export function createThanhHoa3DWorld(
       return forestCellMap.get(`${cc},${rr}`) ?? null;
     },
     hideTreesByKey: (key: string) => {
+      choppedKeys.add(key);
       plainsTreeMap.delete(key);
       forestCellMap.delete(key);
       const list = keyToInstances.get(key);

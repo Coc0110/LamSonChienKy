@@ -94,6 +94,59 @@ export const Region3DOverlay: React.FC = () => {
     [layout, selectedBuildingId]
   );
 
+  const scoutableDistricts = useMemo(() => {
+    if (!activeRegion3D) return [];
+    const allDistricts = (
+      districtPolygonsJson as unknown as {
+        districts: Array<DistrictPolygonEntry & { faction: string; center: [number, number] }>;
+      }
+    ).districts;
+    const wtLevel = selectedBuilding?.type === 'watchtower' ? selectedBuilding.level : 1;
+    const scoutedIds = Object.keys(scoutedRegionIds ?? {});
+    const activeTargetIds = new Set(
+      Object.values(activeWatchtowerScouts ?? {}).map((t) => t.targetId)
+    );
+    const eligible = getEligibleScoutDistricts(allDistricts, scoutedIds, wtLevel).filter(
+      (d) =>
+        !activeTargetIds.has(d.id) &&
+        !cities.some((c) => c.id === d.id && (c.faction === 'lam_son' || c.hasBase))
+    );
+    const centerById = new Map(allDistricts.map((d) => [d.id, d.center]));
+    const bx = city?.x ?? 50.8;
+    const by = city?.y ?? 47.6;
+    return eligible.sort((a, b) => {
+      const ca = centerById.get(a.id) ?? [bx, by];
+      const cb = centerById.get(b.id) ?? [bx, by];
+      return Math.hypot(ca[0] - bx, ca[1] - by) - Math.hypot(cb[0] - bx, cb[1] - by);
+    });
+  }, [activeRegion3D, selectedBuilding, scoutedRegionIds, activeWatchtowerScouts, cities, city]);
+
+  const populationSummary = useMemo(() => {
+    if (!activeRegion3D || !layout) {
+      return { current: 0, cap: 0, combat: 0, laborers: 0, unfit: 0 };
+    }
+    const pop = city?.population;
+    const targetCityId = city?.id ?? activeRegion3D.cityId;
+    const totalTroopsInForms = formations
+      .filter((f) => f.cityId === targetCityId)
+      .reduce((sum, f) => sum + (f.totalTroops || 0), 0);
+    const combat = (pop?.combatTroops ?? 0) + totalTroopsInForms;
+    const laborers =
+      (pop?.idleLaborers ?? 0) +
+      (pop?.farmLaborers ?? 0) +
+      (pop?.forgeLaborers ?? 0) +
+      (pop?.swappedCombatants ?? 0) +
+      (city?.training?.traineesCount ?? 0);
+    const unfit = pop?.unfitPopulation ?? 0;
+    return {
+      current: combat + laborers + unfit,
+      cap: getBasePopulationCap(layout),
+      combat,
+      laborers,
+      unfit,
+    };
+  }, [activeRegion3D, layout, city, formations]);
+
   const placementPreview = useMemo(() => {
     if (!activeRegion3D || activeRegion3D.mode !== 'base_build' || !layout) return null;
     const placeOpts = {
@@ -296,7 +349,6 @@ export const Region3DOverlay: React.FC = () => {
         activeBuildType={activeBuildType}
         isBuildPaletteOpen={is3DBuildPaletteOpen}
         isMovingBuilding={isMovingBuilding}
-        hoveredCell={hoveredCell}
         enemyTroops={city?.troops}
         baseAutomation={
           baseAutomationMap?.[activeRegion3D.cityId] ?? {
@@ -307,32 +359,7 @@ export const Region3DOverlay: React.FC = () => {
           }
         }
         onUpdateAutomation={(patch) => setBaseAutomation(activeRegion3D.cityId, patch)}
-        scoutableDistricts={(() => {
-          const allDistricts = (
-            districtPolygonsJson as unknown as {
-              districts: Array<DistrictPolygonEntry & { faction: string; center: [number, number] }>;
-            }
-          ).districts;
-          const wtLevel =
-            selectedBuilding?.type === 'watchtower' ? selectedBuilding.level : 1;
-          const scoutedIds = Object.keys(scoutedRegionIds ?? {});
-          const activeTargetIds = new Set(
-            Object.values(activeWatchtowerScouts ?? {}).map((t) => t.targetId)
-          );
-          const eligible = getEligibleScoutDistricts(allDistricts, scoutedIds, wtLevel).filter(
-            (d) =>
-              !activeTargetIds.has(d.id) &&
-              !cities.some((c) => c.id === d.id && (c.faction === 'lam_son' || c.hasBase))
-          );
-          const centerById = new Map(allDistricts.map((d) => [d.id, d.center]));
-          const bx = city?.x ?? 50.8;
-          const by = city?.y ?? 47.6;
-          return eligible.sort((a, b) => {
-            const ca = centerById.get(a.id) ?? [bx, by];
-            const cb = centerById.get(b.id) ?? [bx, by];
-            return Math.hypot(ca[0] - bx, ca[1] - by) - Math.hypot(cb[0] - bx, cb[1] - by);
-          });
-        })()}
+        scoutableDistricts={scoutableDistricts}
         activeWatchtowerScouts={activeWatchtowerScouts ?? {}}
         onScoutDistrict={(watchtowerId, targetId, targetName, scoutDays) => {
           const res = startWatchtowerScout(watchtowerId, targetId, targetName, scoutDays);
@@ -405,27 +432,7 @@ export const Region3DOverlay: React.FC = () => {
         pendingRefugeesCount={
           (pendingRefugees ?? []).filter((w) => !w.departed && (w.daysRemaining ?? 0) > 0).length
         }
-        populationSummary={(() => {
-          const pop = city?.population;
-          const totalTroopsInForms = formations
-            .filter((f) => f.cityId === (city?.id ?? activeRegion3D.cityId))
-            .reduce((sum, f) => sum + (f.totalTroops || 0), 0);
-          const combat = (pop?.combatTroops ?? 0) + totalTroopsInForms;
-          const laborers =
-            (pop?.idleLaborers ?? 0) +
-            (pop?.farmLaborers ?? 0) +
-            (pop?.forgeLaborers ?? 0) +
-            (pop?.swappedCombatants ?? 0) +
-            (city?.training?.traineesCount ?? 0);
-          const unfit = pop?.unfitPopulation ?? 0;
-          return {
-            current: combat + laborers + unfit,
-            cap: getBasePopulationCap(layout),
-            combat,
-            laborers,
-            unfit,
-          };
-        })()}
+        populationSummary={populationSummary}
         onOpenRefugeeModal={() => openRefugeeModal()}
         onDispatchRefugeeRecruit={() => {
           const res = dispatchRefugeeRecruit(activeRegion3D.cityId);
