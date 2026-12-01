@@ -246,10 +246,10 @@ export const Region3DOverlay: React.FC = () => {
           <button
             type="button"
             onClick={() => handleSetRenderMode('25d')}
-            className={`rounded-md px-2.5 py-1 font-bold transition-colors cursor-pointer ${
+            className={`!border-0 rounded-md px-2.5 py-1 font-bold transition-colors cursor-pointer ${
               renderMode === '25d'
-                ? 'bg-[#7b2316] text-[#fdf3dc]'
-                : 'text-[#4b2e16] hover:bg-[#e5d2ab]'
+                ? '!bg-[#7b2316] !text-[#fdf3dc]'
+                : '!bg-transparent !text-[#4b2e16] hover:!bg-[#e5d2ab]'
             }`}
           >
             2.5D Mẫu
@@ -257,10 +257,10 @@ export const Region3DOverlay: React.FC = () => {
           <button
             type="button"
             onClick={() => handleSetRenderMode('3d')}
-            className={`rounded-md px-2.5 py-1 font-bold transition-colors cursor-pointer ${
+            className={`!border-0 rounded-md px-2.5 py-1 font-bold transition-colors cursor-pointer ${
               renderMode === '3d'
-                ? 'bg-[#7b2316] text-[#fdf3dc]'
-                : 'text-[#4b2e16] hover:bg-[#e5d2ab]'
+                ? '!bg-[#7b2316] !text-[#fdf3dc]'
+                : '!bg-transparent !text-[#4b2e16] hover:!bg-[#e5d2ab]'
             }`}
           >
             3D Backup
