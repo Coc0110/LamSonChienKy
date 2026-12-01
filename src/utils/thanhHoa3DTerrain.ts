@@ -12,7 +12,7 @@ import {
 } from '../data/terrainGrid';
 import type { TerrainType } from '../types/terrain';
 import { getMeadowBumpTexture } from './region3DModels';
-import { preloadTerrainColorMap, sampleTerrainColorMap } from './terrainColorMap';
+import { isTerrainColorMapReady, preloadTerrainColorMap, sampleTerrainColorMap } from './terrainColorMap';
 
 if (typeof window !== 'undefined') {
   void preloadTerrainColorMap();
@@ -22,8 +22,26 @@ function getSyncedTerrain(c: number, r: number): TerrainType {
   const pctX = (c + 0.5) * GRID_CELL_W_PCT;
   const pctY = (r + 0.5) * GRID_CELL_H_PCT;
   const sampled = sampleTerrainColorMap(pctX, pctY);
-  if (sampled) return sampled.terrain;
-  return getGridTerrain(c, r);
+  if (!sampled) return getGridTerrain(c, r);
+  if (sampled.terrain === 'water' || sampled.isRiver) return 'water';
+
+  // Catch thin rivers (< 1 grid cell) via 4 sub-cell samples around center
+  const dx = GRID_CELL_W_PCT * 0.32;
+  const dy = GRID_CELL_H_PCT * 0.32;
+  let waterHits = 0;
+  for (const [ox, oy] of [
+    [-dx, -dy],
+    [dx, -dy],
+    [-dx, dy],
+    [dx, dy],
+  ]) {
+    const sub = sampleTerrainColorMap(pctX + ox, pctY + oy);
+    if (!sub) continue;
+    if (sub.isRiver) return 'water';
+    if (sub.terrain === 'water') waterHits++;
+  }
+  if (waterHits >= 2) return 'water';
+  return sampled.terrain;
 }
 
 interface DistrictPolyData {
@@ -194,24 +212,61 @@ function createSmoothTerrainTexture(
     }
   }
 
-  // Smooth water field with a 3x3 weighted kernel so river bends curve organically without stair-step edges
+  // Smooth water field with a 3x3 weighted kernel (4x sub-cell resolution when colormap is loaded)
+  const useHiWater = isTerrainColorMapReady();
+  const hiScale = 4;
+  const hiW = cols * hiScale;
+  const hiH = rows * hiScale;
+  let hiWater: Float32Array | null = null;
   const waterField = new Float32Array(cols * rows);
-  for (let iy = 0; iy < rows; iy++) {
-    for (let ix = 0; ix < cols; ix++) {
-      let acc = 0;
-      let wSum = 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        const ny = iy + dy;
-        if (ny < 0 || ny >= rows) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = ix + dx;
-          if (nx < 0 || nx >= cols) continue;
-          const weight = dx === 0 && dy === 0 ? 4 : dx === 0 || dy === 0 ? 2 : 1;
-          acc += rawWaterField[ny * cols + nx] * weight;
-          wSum += weight;
-        }
+
+  if (useHiWater) {
+    const hiRaw = new Float32Array(hiW * hiH);
+    for (let hy = 0; hy < hiH; hy++) {
+      const pctY = (minRow + (hy + 0.5) / hiScale) * GRID_CELL_H_PCT;
+      for (let hx = 0; hx < hiW; hx++) {
+        const pctX = (minCol + (hx + 0.5) / hiScale) * GRID_CELL_W_PCT;
+        const s = sampleTerrainColorMap(pctX, pctY);
+        hiRaw[hy * hiW + hx] = s && (s.terrain === 'water' || s.isRiver) ? 1 : 0;
       }
-      waterField[iy * cols + ix] = acc / wSum;
+    }
+    hiWater = new Float32Array(hiW * hiH);
+    for (let hy = 0; hy < hiH; hy++) {
+      for (let hx = 0; hx < hiW; hx++) {
+        let acc = 0;
+        let wSum = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = hy + dy;
+          if (ny < 0 || ny >= hiH) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = hx + dx;
+            if (nx < 0 || nx >= hiW) continue;
+            const weight = dx === 0 && dy === 0 ? 4 : dx === 0 || dy === 0 ? 2 : 1;
+            acc += hiRaw[ny * hiW + nx] * weight;
+            wSum += weight;
+          }
+        }
+        hiWater[hy * hiW + hx] = acc / wSum;
+      }
+    }
+  } else {
+    for (let iy = 0; iy < rows; iy++) {
+      for (let ix = 0; ix < cols; ix++) {
+        let acc = 0;
+        let wSum = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = iy + dy;
+          if (ny < 0 || ny >= rows) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = ix + dx;
+            if (nx < 0 || nx >= cols) continue;
+            const weight = dx === 0 && dy === 0 ? 4 : dx === 0 || dy === 0 ? 2 : 1;
+            acc += rawWaterField[ny * cols + nx] * weight;
+            wSum += weight;
+          }
+        }
+        waterField[iy * cols + ix] = acc / wSum;
+      }
     }
   }
 
@@ -249,18 +304,37 @@ function createSmoothTerrainTexture(
       let gVal = landG[i00] * w00 + landG[i10] * w10 + landG[i01] * w01 + landG[i11] * w11;
       let bVal = landB[i00] * w00 + landB[i10] * w10 + landB[i01] * w01 + landB[i11] * w11;
 
-      // Smooth flowing river contour from bilinear water field + subtle organic bank curve
-      const wf =
-        waterField[i00] * w00 +
-        waterField[i10] * w10 +
-        waterField[i01] * w01 +
-        waterField[i11] * w11 +
-        Math.sin(fx * 1.9 + fy * 1.4) * 0.035;
+      // Smooth flowing river contour from 4x sub-cell water field (or coarse fallback)
+      let wf: number;
+      if (hiWater) {
+        const hfx = Math.max(0, Math.min(hiW - 1.001, (px / pxPerCell) * hiScale - 0.5));
+        const hfy = Math.max(0, Math.min(hiH - 1.001, (py / pxPerCell) * hiScale - 0.5));
+        const hx0 = Math.floor(hfx);
+        const hx1 = Math.min(hiW - 1, hx0 + 1);
+        const hy0 = Math.floor(hfy);
+        const hy1 = Math.min(hiH - 1, hy0 + 1);
+        const htx = hfx - hx0;
+        const hty = hfy - hy0;
+        const hiSample =
+          hiWater[hy0 * hiW + hx0] * (1 - htx) * (1 - hty) +
+          hiWater[hy0 * hiW + hx1] * htx * (1 - hty) +
+          hiWater[hy1 * hiW + hx0] * (1 - htx) * hty +
+          hiWater[hy1 * hiW + hx1] * htx * hty;
+        wf = hiSample + Math.sin(fx * 1.9 + fy * 1.4) * 0.02;
+      } else {
+        wf =
+          waterField[i00] * w00 +
+          waterField[i10] * w10 +
+          waterField[i01] * w01 +
+          waterField[i11] * w11 +
+          Math.sin(fx * 1.9 + fy * 1.4) * 0.035;
+      }
 
-      if (wf > 0.24) {
-        const bankMix = smoothstep(0.24, 0.42, wf);
-        const waterMix = smoothstep(0.4, 0.56, wf);
-        const deepMix = smoothstep(0.56, 0.82, wf);
+      const bankStart = hiWater ? 0.15 : 0.24;
+      if (wf > bankStart) {
+        const bankMix = hiWater ? smoothstep(0.15, 0.32, wf) : smoothstep(0.24, 0.42, wf);
+        const waterMix = hiWater ? smoothstep(0.28, 0.45, wf) : smoothstep(0.4, 0.56, wf);
+        const deepMix = hiWater ? smoothstep(0.45, 0.78, wf) : smoothstep(0.56, 0.82, wf);
 
         rVal = rVal * (1 - bankMix) + RIVER_BANK_COLOR[0] * bankMix;
         gVal = gVal * (1 - bankMix) + RIVER_BANK_COLOR[1] * bankMix;
