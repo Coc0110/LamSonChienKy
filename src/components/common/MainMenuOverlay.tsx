@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Play, FolderDown, History, BookOpen, Volume2, VolumeX, Swords, Shield, ScrollText } from 'lucide-react';
+import { Play, FolderDown, History, BookOpen, Volume2, VolumeX, Swords, Shield, ScrollText, FlaskConical } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { getSavedGameMeta } from '../../store/slices/saveSlice';
@@ -10,6 +10,7 @@ export const MainMenuOverlay: React.FC = () => {
   const setShowMainMenu = useUIStore((s) => s.setShowMainMenu);
   const setShowIntroCinematic = useUIStore((s) => s.setShowIntroCinematic);
   const setTutorialDismissed = useUIStore((s) => s.setTutorialDismissed);
+  const setTestSandboxOpen = useUIStore((s) => s.setTestSandboxOpen);
 
   const resetGame = useGameStore((s) => s.resetGame);
   const loadGame = useGameStore((s) => s.loadGame);
@@ -165,6 +166,18 @@ export const MainMenuOverlay: React.FC = () => {
                 >
                   <BookOpen size={15} />
                   <span>Binh Pháp Nhập Môn (Hướng Dẫn Chơi)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sounds.playClick();
+                    setTestSandboxOpen(true);
+                  }}
+                  className="px-4 py-2 rounded border border-[#6e380e]/60 bg-[#6e380e]/10 hover:bg-[#6e380e]/20 text-xs font-bold text-[#5e140f] flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <FlaskConical size={15} />
+                  <span>Khu Thử Nghiệm (Model 3D · Chiến Đấu · Cơ Chế)</span>
                 </button>
               </div>
             </>

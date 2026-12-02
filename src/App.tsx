@@ -24,8 +24,9 @@ import { Siege3DModal } from './components/region/Siege3DModal';
 import { useGameStore } from './store/gameStore';
 import { useUIStore } from './store/uiStore';
 
-// Code-splitting modal danh tướng có kích thước lớn để tăng tốc tải trang
+// Code-splitting modal danh tướng & khu thử nghiệm để tăng tốc tải trang
 const GeneralsModal = lazy(() => import('./components/generals/GeneralsModal').then(m => ({ default: m.GeneralsModal })));
+const TestSandboxOverlay = lazy(() => import('./components/sandbox/TestSandboxOverlay').then(m => ({ default: m.TestSandboxOverlay })));
 
 function App() {
   const isPaused = useGameStore(state => state.isPaused);
@@ -75,12 +76,15 @@ function App() {
   const showIntroCinematic = useUIStore(state => state.showIntroCinematic);
   const isWarRoomOpen = useUIStore(state => state.isWarRoomOpen);
   const setWarRoomOpen = useUIStore(state => state.setWarRoomOpen);
+  const isTestSandboxOpen = useUIStore(state => state.isTestSandboxOpen);
+  const setTestSandboxOpen = useUIStore(state => state.setTestSandboxOpen);
 
   // Tự động ngưng thời gian khi mở các chế độ toàn màn hình không xem bản đồ
-  // (menu chính, đoạn dẫn đầu game, xây dựng ô lưới, di dời căn cứ, xem danh tướng toàn màn hình, sa bàn)
+  // (menu chính, đoạn dẫn đầu game, khu thử nghiệm, xây dựng ô lưới, di dời căn cứ, xem danh tướng toàn màn hình, sa bàn)
   const isOutOfTime = Boolean(
     showMainMenu ||
     showIntroCinematic ||
+    isTestSandboxOpen ||
     placementMode ||
     baseRelocateMode ||
     activeModal === 'generals' ||
@@ -169,7 +173,12 @@ function App() {
   // Phím tắt điều khiển nhanh: Space (Ngưng/Chạy), Esc (Đóng bảng), B (Căn cứ 3D), M (Quân Thư)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (showMainMenu || showIntroCinematic) return;
+      if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) {
+        e.preventDefault();
+        setTestSandboxOpen(!useUIStore.getState().isTestSandboxOpen);
+        return;
+      }
+      if (showMainMenu || showIntroCinematic || useUIStore.getState().isTestSandboxOpen) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
         return;
@@ -229,6 +238,7 @@ function App() {
     toggleMilitaryBook,
     isWarRoomOpen,
     setWarRoomOpen,
+    setTestSandboxOpen,
   ]);
 
   const isFullscreen3DOpen = Boolean(
@@ -259,6 +269,11 @@ function App() {
       <EndgameModal />
       <MainMenuOverlay />
       <IntroCinematicOverlay />
+      {isTestSandboxOpen && (
+        <Suspense fallback={null}>
+          <TestSandboxOverlay />
+        </Suspense>
+      )}
       <Region3DOverlay />
       <NewPlayerTutorialOverlay />
       {evacuationDaysRemaining > 0 && (
