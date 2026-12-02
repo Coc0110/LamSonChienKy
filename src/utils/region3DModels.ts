@@ -4335,7 +4335,6 @@ export function createBuildingGroup(
   for (const part of parts) {
     const mat = getSharedMaterial(part.matKey, isConstructing, opacity);
     const mesh = new THREE.Mesh(part.geo, mat);
-    mesh.userData.matKey = part.matKey;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     if (part.matKey === 'riceYoung' || part.matKey === 'riceLush' || part.matKey === 'riceRipe') {

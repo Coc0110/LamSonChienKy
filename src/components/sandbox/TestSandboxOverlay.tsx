@@ -15,7 +15,6 @@ import {
   RotateCcw,
   RotateCw,
   Shield,
-  Sparkles,
   Sun,
   Sunset,
   Swords,
@@ -53,11 +52,6 @@ import {
   type VietnameseTreeKind,
 } from '../../utils/region3DModels';
 import { createSiegeBattle } from '../../utils/siegeCombatEngine';
-import {
-  createOutdoorIBL,
-  getRealisticLawnMaterial,
-  getRealisticPBRMaterial,
-} from '../../utils/realisticPBRMaterials';
 import { animateRiggedSoldierWalk, onSoldierBaseLoaded, preloadSoldierBaseModel } from '../../utils/soldierRigLoader';
 import { Ambush3DModal } from '../region/Ambush3DModal';
 import { Defense3DModal } from '../region/Defense3DModal';
@@ -252,7 +246,6 @@ export const TestSandboxOverlay: React.FC = () => {
   const [showBounds, setShowBounds] = useState<boolean>(false);
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [lightingMode, setLightingMode] = useState<'day' | 'dusk'>('day');
-  const [realisticPBR, setRealisticPBR] = useState<boolean>(true);
   const [rigTick, setRigTick] = useState<number>(0);
 
   const [modelStats, setModelStats] = useState<{ meshes: number; tris: number; size: string }>({
@@ -279,11 +272,6 @@ export const TestSandboxOverlay: React.FC = () => {
   const boxHelperRef = useRef<THREE.Box3Helper | null>(null);
   const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
-  const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const lawnMeshRef = useRef<THREE.Mesh | null>(null);
-  const flatLawnMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
-  const envRTRef = useRef<THREE.WebGLRenderTarget | null>(null);
 
   const animConfigRef = useRef({
     autoRotate: false,
@@ -325,10 +313,6 @@ export const TestSandboxOverlay: React.FC = () => {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(renderer.domElement);
-    rendererRef.current = renderer;
-
-    const envRT = createOutdoorIBL(renderer);
-    envRTRef.current = envRT;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -350,22 +334,16 @@ export const TestSandboxOverlay: React.FC = () => {
     const sun = new THREE.DirectionalLight(0xfff4d6, 1.55);
     sun.position.set(8, 14, 9);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 45;
     sun.shadow.camera.left = -16;
     sun.shadow.camera.right = 16;
     sun.shadow.camera.top = 16;
     sun.shadow.camera.bottom = -16;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.02;
+    sun.shadow.bias = -0.0008;
     scene.add(sun);
     sunLightRef.current = sun;
-
-    const rim = new THREE.DirectionalLight(0xffe0b2, 0.5);
-    rim.position.set(-8, 5, -9);
-    scene.add(rim);
-    rimLightRef.current = rim;
 
     const lawnGeo = new THREE.CircleGeometry(24, 48);
     lawnGeo.rotateX(-Math.PI / 2);
@@ -374,8 +352,6 @@ export const TestSandboxOverlay: React.FC = () => {
     lawn.receiveShadow = true;
     lawn.position.y = -0.005;
     scene.add(lawn);
-    lawnMeshRef.current = lawn;
-    flatLawnMatRef.current = lawnMat;
 
     const grid = new THREE.GridHelper(32, 32, 0x334722, 0x486631);
     grid.position.y = 0.003;
@@ -463,15 +439,7 @@ export const TestSandboxOverlay: React.FC = () => {
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
-      if (envRTRef.current) {
-        envRTRef.current.dispose();
-        envRTRef.current = null;
-      }
       renderer.dispose();
-      rendererRef.current = null;
-      lawnMeshRef.current = null;
-      flatLawnMatRef.current = null;
-      rimLightRef.current = null;
       sceneRef.current = null;
       cameraRef.current = null;
       controlsRef.current = null;
@@ -637,68 +605,6 @@ export const TestSandboxOverlay: React.FC = () => {
     selectedUnitId,
     selectedNatureId,
     showBounds,
-    rigTick,
-  ]);
-
-  // Apply or revert Procedural PBR Materials + ACESFilmic + Outdoor IBL
-  useEffect(() => {
-    const scene = sceneRef.current;
-    const renderer = rendererRef.current;
-    const lawn = lawnMeshRef.current;
-    const flatLawnMat = flatLawnMatRef.current;
-    const rim = rimLightRef.current;
-    const root = modelRootRef.current;
-    if (!scene || !renderer || activeTab !== 'models' || activeTestBattle !== null) return;
-
-    if (realisticPBR) {
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = lightingMode === 'dusk' ? 1.15 : 1.06;
-      scene.environment = envRTRef.current?.texture ?? null;
-      scene.fog = new THREE.FogExp2(lightingMode === 'dusk' ? 0x3a2b25 : 0xdbe6d5, 0.012);
-      if (rim) rim.visible = true;
-      if (lawn) lawn.material = getRealisticLawnMaterial();
-      if (root) {
-        const opacity = isConstructing ? 0.62 : 1;
-        root.traverse((obj) => {
-          if (obj instanceof THREE.Mesh && typeof obj.userData.matKey === 'string') {
-            if (!obj.userData.origMat) {
-              obj.userData.origMat = obj.material;
-            }
-            const pbrMat = getRealisticPBRMaterial(obj.userData.matKey, isConstructing, opacity);
-            if (pbrMat) {
-              obj.material = pbrMat;
-            }
-          }
-        });
-      }
-    } else {
-      renderer.toneMapping = THREE.NoToneMapping;
-      renderer.toneMappingExposure = 1.0;
-      scene.environment = null;
-      scene.fog = null;
-      if (rim) rim.visible = false;
-      if (lawn && flatLawnMat) lawn.material = flatLawnMat;
-      if (root) {
-        root.traverse((obj) => {
-          if (obj instanceof THREE.Mesh && obj.userData.origMat) {
-            obj.material = obj.userData.origMat as THREE.Material;
-          }
-        });
-      }
-    }
-  }, [
-    realisticPBR,
-    lightingMode,
-    isConstructing,
-    activeTab,
-    activeTestBattle,
-    category,
-    selectedBuilding,
-    buildingLevel,
-    isEnemy,
-    wallMask,
-    selectedUnitId,
-    selectedNatureId,
     rigTick,
   ]);
 
@@ -1154,18 +1060,6 @@ export const TestSandboxOverlay: React.FC = () => {
               )}
 
               <div className="ml-auto flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setRealisticPBR((v) => !v)}
-                  className={`px-2.5 py-1 rounded border font-bold flex items-center gap-1 cursor-pointer ${
-                    realisticPBR
-                      ? 'bg-[#b45309] border-[#fbbf24]/60 text-[#fef08a]'
-                      : 'bg-black/30 border-[#8c6b44]/30 text-[#d6c6ac]'
-                  }`}
-                >
-                  <Sparkles size={13} />
-                  <span>{realisticPBR ? 'Chân thực (PBR)' : 'Nguyên bản'}</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => setLightingMode((m) => (m === 'day' ? 'dusk' : 'day'))}
