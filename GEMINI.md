@@ -59,3 +59,9 @@ Mọi thay đổi mã nguồn trước khi kết thúc tác vụ bắt buộc ph
 1. `npm run lint` (`oxlint`): 0 warnings, 0 errors.
 2. `npx tsc -b`: 0 errors.
 3. `npm run build`: hoàn tất thành công trong < 2 giây.
+
+---
+
+## 4. QUY ƯỚC GIT COMMIT & PUSH
+- Dự án này mặc định mỗi lần có thay đổi (sau khi đã vượt qua kiểm thử mục 3) đều phải `commit` và `push` lên GitHub (`origin main`).
+- Nội dung commit message chỉ ghi **1 chữ cái thường ngẫu nhiên** (ví dụ: `"d"`, `"k"`, `"s"`, `"m"`...).

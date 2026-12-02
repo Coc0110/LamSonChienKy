@@ -1,0 +1,184 @@
+import {
+  advanceMingCampaign,
+  computeStreamVisualMetrics,
+  decodeClueToFragment,
+  generateDynamicMingCampaign,
+  generateLiveIntelClue,
+  mergeInkStreams,
+  splitInkStream,
+  stepInkStreams,
+} from '../inkFlowEngine';
+import type { InkStream } from '../../types/inkWar';
+import type { CityNode } from '../../types';
+import type { DistrictInfo } from '../../types/map';
+
+function assert(condition: unknown, message: string): void {
+  if (!condition) throw new Error(`FAIL: ${message}`);
+}
+
+function makeStream(overrides: Partial<InkStream> = {}): InkStream {
+  return {
+    id: 'test_stream',
+    name: 'Test Stream',
+    faction: 'lam_son',
+    role: 'combat',
+    troops: 1000,
+    maxTroops: 1000,
+    morale: 100,
+    supplyLevel: 100,
+    stamina: 100,
+    formMode: 'balanced',
+    speedMode: 'normal',
+    trail: [{ x: 50, y: 50 }],
+    waypoints: [],
+    ambushCharge: 0,
+    isSupplyCut: false,
+    isTrapped: false,
+    ...overrides,
+  };
+}
+
+// 1. Visual metrics: narrow = higher density, wide = larger vision
+{
+  const narrow = makeStream({ formMode: 'narrow', troops: 1000 });
+  const wide = makeStream({ formMode: 'wide', troops: 1000 });
+  const mNarrow = computeStreamVisualMetrics(narrow);
+  const mWide = computeStreamVisualMetrics(wide);
+  assert(mNarrow.widthPct < mWide.widthPct, 'Narrow width must be smaller than wide width');
+  assert(mNarrow.density > mWide.density, 'Narrow density must be higher than wide density');
+  assert(mWide.visionRadiusPct > mNarrow.visionRadiusPct, 'Wide form must grant larger vision');
+}
+
+// 2. Flank/body soaking (> 2x head-to-head damage)
+{
+  const lsHead = makeStream({ id: 'ls_head', faction: 'lam_son', troops: 800, trail: [{ x: 40, y: 40 }] });
+  const mingHead = makeStream({ id: 'ming_head', faction: 'ming', troops: 800, trail: [{ x: 40.3, y: 40 }] });
+  const headRes = stepInkStreams([lsHead, mingHead], 0.5, () => 'plains');
+  const mingAfterHead = headRes.streams.find(s => s.id === 'ming_head')!;
+  const headLoss = 800 - mingAfterHead.troops;
+
+  const lsFlank = makeStream({ id: 'ls_flank', faction: 'lam_son', troops: 800, trail: [{ x: 50, y: 50 }] });
+  const mingLong = makeStream({
+    id: 'ming_long',
+    faction: 'ming',
+    troops: 800,
+    trail: [{ x: 48, y: 50 }, { x: 50, y: 50 }, { x: 52, y: 50 }, { x: 54, y: 50 }],
+  });
+  const flankRes = stepInkStreams([lsFlank, mingLong], 0.5, () => 'plains');
+  const mingAfterFlank = flankRes.streams.find(s => s.id === 'ming_long')!;
+  const flankLoss = 800 - mingAfterFlank.troops;
+
+  assert(flankLoss > headLoss * 1.8, `Flank loss (${flankLoss}) should be much greater than head loss (${headLoss})`);
+  assert(mingAfterFlank.combatFeedback?.kind === 'flank', 'Expected flank combat feedback');
+}
+
+// 3. Pincer x2 + Ambush first-strike burst
+{
+  const ls1 = makeStream({
+    id: 'ls1',
+    faction: 'lam_son',
+    troops: 600,
+    ambushCharge: 0.9,
+    speedMode: 'ambush',
+    trail: [{ x: 50, y: 50 }],
+  });
+  const ls2 = makeStream({ id: 'ls2', faction: 'lam_son', troops: 600, trail: [{ x: 51, y: 50.2 }] });
+  const ming = makeStream({
+    id: 'ming_pincer',
+    faction: 'ming',
+    troops: 1400,
+    trail: [{ x: 48, y: 50 }, { x: 50, y: 50 }, { x: 51, y: 50 }, { x: 54, y: 50 }],
+  });
+  const res = stepInkStreams([ls1, ls2, ming], 0.5, () => 'forest');
+  const mingAfter = res.streams.find(s => s.id === 'ming_pincer')!;
+  assert(mingAfter.troops < 1100, 'Pincer + ambush should inflict heavy casualties');
+  assert(res.notices.some(n => n.includes('tập kích')), 'Expected ambush notice');
+}
+
+// 4. Piercing split on long wide enemy body + Trapped retreat-blocked attrition
+{
+  const lsPiercer = makeStream({
+    id: 'ls_piercer',
+    faction: 'lam_son',
+    troops: 1400,
+    formMode: 'narrow',
+    trail: [{ x: 50, y: 50 }],
+  });
+  const mingLong = makeStream({
+    id: 'ming_split_target',
+    faction: 'ming',
+    troops: 900,
+    formMode: 'wide',
+    trail: [
+      { x: 46, y: 50 },
+      { x: 48, y: 50 },
+      { x: 50, y: 50 },
+      { x: 52, y: 50 },
+      { x: 54, y: 50 },
+      { x: 56, y: 50 },
+    ],
+  });
+  const splitRes = stepInkStreams([lsPiercer, mingLong], 0.4, () => 'water');
+  const mingPieces = splitRes.streams.filter(s => s.faction === 'ming');
+  assert(mingPieces.length === 2, `Expected Ming stream to be split into 2, got ${mingPieces.length}`);
+  assert(mingPieces.some(p => p.isTrapped), 'Expected trapped flag when retreat is blocked by water/cliff');
+}
+
+// 5. Supply line interception
+{
+  const ls = makeStream({ id: 'ls_raider', faction: 'lam_son', troops: 500, trail: [{ x: 60, y: 50 }] });
+  const mingMain = makeStream({ id: 'ming_main', faction: 'ming', troops: 1800, trail: [{ x: 75, y: 50 }] });
+  const mingSupply = makeStream({
+    id: 'ming_sup',
+    faction: 'ming',
+    role: 'supply',
+    troops: 200,
+    linkedTargetStreamId: 'ming_main',
+    trail: [{ x: 60.2, y: 50 }],
+    waypoints: [{ x: 75, y: 50 }],
+  });
+  const res = stepInkStreams([ls, mingMain, mingSupply], 0.5, () => 'plains');
+  const updatedMain = res.streams.find(s => s.id === 'ming_main')!;
+  assert(updatedMain.isSupplyCut === true, 'Expected Ming main stream to be marked supply-cut');
+  assert(updatedMain.supplyLevel < 100, 'Expected supplyLevel to drain');
+}
+
+// 6. Split and merge player streams
+{
+  const orig = makeStream({ troops: 1000 });
+  const splitRes = splitInkStream(orig, 0.4, [{ x: 55, y: 55 }]);
+  assert(splitRes !== null, 'Expected valid split');
+  const [a, b] = splitRes!;
+  assert(a.troops + b.troops === 1000, 'Split must preserve total troops');
+  assert(b.waypoints.length === 1, 'Branch must keep branch waypoints');
+  const merged = mergeInkStreams(a, b);
+  assert(merged.troops === 1000, 'Merge must restore total troops');
+}
+
+// 7. Dynamic Ming campaign + living intel clue + torn-paper fragment decoding
+{
+  const cities = [
+    { id: 'lam_son', name: 'Lam Sơn', faction: 'lam_son', x: 45, y: 50, troops: 1200 },
+    { id: 'tay_do', name: 'Tây Đô', faction: 'ming', x: 60, y: 45, troops: 3000 },
+  ] as CityNode[];
+  const districts = [
+    { id: 'tho_xuan', name: 'Thọ Xuân', faction: 'lam_son', center: [50, 48], polygon: [[40, 40], [65, 40], [65, 60], [40, 60]] },
+  ] as DistrictInfo[];
+
+  const camp1 = generateDynamicMingCampaign(cities, 100, '10/04/1418', districts, 101);
+  const camp2 = generateDynamicMingCampaign(cities, 100, '10/04/1418', districts, 555);
+  assert(camp1.streams[0].faction === 'ming', 'Expected Ming stream');
+  assert(camp1.initialClue.title.includes('Mật báo'), 'Expected initial intel clue');
+  assert(camp1.plan.id !== camp2.plan.id, 'Different seeds must produce distinct campaign IDs');
+
+  const adv = advanceMingCampaign(camp1.plan, camp1.streams, 110, districts);
+  assert(adv.triggeredEvents.length >= 1, 'Expected campaign events to trigger over time');
+
+  const clue = generateLiveIntelClue(adv.plan, adv.streams, '20/04/1418', new Set(), districts);
+  assert(clue !== null, 'Expected generated live intel clue');
+
+  const frag = decodeClueToFragment(clue!, adv.streams, '20/04/1418');
+  assert(frag.liveReveal === true && frag.radiusPct > 3, 'Expected valid torn-paper fragment');
+}
+
+console.log('PASS: inkFlowEngine.test.ts (all 7 test suites passed)');

@@ -7,6 +7,7 @@ import { createMilitarySlice } from './slices/militarySlice';
 import { createArmySlice } from './slices/armySlice';
 import { createSaveSlice } from './slices/saveSlice';
 import { createRegionSlice } from './slices/regionSlice';
+import { createInkWarSlice } from './slices/inkWarSlice';
 
 export type GameState = GameStore;
 
@@ -18,6 +19,7 @@ export const useGameStore = create<GameStore>()((...a) => ({
   ...createArmySlice(...a),
   ...createSaveSlice(...a),
   ...createRegionSlice(...a),
+  ...createInkWarSlice(...a),
 }));
 
 export * from './slices/types';

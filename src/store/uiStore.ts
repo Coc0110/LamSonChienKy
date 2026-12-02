@@ -49,6 +49,7 @@ interface UIState {
   showGrid: boolean;
   showTerrainOverlay: boolean;
   show3DFog: boolean;
+  isWarRoomOpen: boolean;
   terrainEditMode: boolean;
   brushTerrain: TerrainType;
   brushSize: 1 | 3 | 5 | 9;
@@ -84,6 +85,8 @@ interface UIState {
   toggleGrid: () => void;
   toggleTerrainOverlay: () => void;
   toggle3DFog: () => void;
+  setWarRoomOpen: (open: boolean) => void;
+  toggleWarRoom: () => void;
   setTerrainEditMode: (active: boolean) => void;
   setBrushTerrain: (type: TerrainType) => void;
   setBrushSize: (size: 1 | 3 | 5 | 9) => void;
@@ -113,6 +116,7 @@ export const useUIStore = create<UIState>((set) => ({
   showGrid: false,            // Mặc định ẩn lưới, chỉ hiện khi xây dựng, sửa map hoặc hành quân
   showTerrainOverlay: false,  // Màu địa hình tổng thể tắt ban đầu, có nút bật
   show3DFog: true,            // Mặc định bật mây mù 3D che vùng chưa do thám
+  isWarRoomOpen: false,       // Chế độ Sa Bàn Chiến Sự 2D (Dòng mực chảy & Tình báo sống)
   terrainEditMode: false,
   brushTerrain: 'forest',
   brushSize: 1,
@@ -199,6 +203,31 @@ export const useUIStore = create<UIState>((set) => ({
   toggleGrid: () => set((state) => ({ showGrid: !state.showGrid })),
   toggleTerrainOverlay: () => set((state) => ({ showTerrainOverlay: !state.showTerrainOverlay })),
   toggle3DFog: () => set((state) => ({ show3DFog: !state.show3DFog })),
+  setWarRoomOpen: (open) => set(() => ({
+    isWarRoomOpen: open,
+    ...(open ? {
+      activeModal: null,
+      placementMode: null,
+      baseRelocateMode: null,
+      marchDrawMode: null,
+      isMilitaryBookOpen: false,
+      activeRegion3D: null,
+    } : {}),
+  })),
+  toggleWarRoom: () => set((state) => {
+    const next = !state.isWarRoomOpen;
+    return {
+      isWarRoomOpen: next,
+      ...(next ? {
+        activeModal: null,
+        placementMode: null,
+        baseRelocateMode: null,
+        marchDrawMode: null,
+        isMilitaryBookOpen: false,
+        activeRegion3D: null,
+      } : {}),
+    };
+  }),
   setTerrainEditMode: (active) => set({ terrainEditMode: active }),
   setBrushTerrain: (type) => set({ brushTerrain: type }),
   setBrushSize: (size) => set({ brushSize: size }),

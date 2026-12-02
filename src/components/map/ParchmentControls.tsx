@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Edit3, Check, Clock, Castle, Wrench } from 'lucide-react';
+import { Edit3, Check, Clock, Castle, Wrench, Swords } from 'lucide-react';
 import type { ParchmentMode } from '../../types/map';
 import { useUIStore } from '../../store/uiStore';
 import { useGameStore } from '../../store/gameStore';
@@ -126,6 +126,24 @@ export const ParchmentControls: React.FC<ParchmentControlsProps> = ({
           />
           <Castle size={14} className="relative z-10 text-[#fef08a]" />
           <span className="relative z-10 text-[#fcf4e4]">Vào Căn Cứ 3D</span>
+        </button>
+
+        {/* Nút Vào Sa Bàn Chiến Sự 2D (Dòng Mực Chảy & Tình Báo Sống) */}
+        <button
+          onClick={() => {
+            useGameStore.getState().initWarRoomSession();
+            useUIStore.getState().setWarRoomOpen(true);
+          }}
+          className="relative z-10 group px-3 py-1 rounded transition-transform hover:scale-105 active:scale-95 cursor-pointer flex items-center gap-1.5 font-bold"
+          title="Mở Sa Bàn Chiến Sự 2D để phân tích mảnh tình báo & điều khiển dòng mực"
+        >
+          <img
+            src="/ink_stroke_1.png"
+            alt=""
+            className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] group-hover:brightness-110"
+          />
+          <Swords size={14} className="relative z-10 text-[#fde047]" />
+          <span className="relative z-10 text-[#fcf4e4]">Chiến Sự</span>
         </button>
 
         <div className="relative z-10 h-4 w-px bg-[#8c6b44]/40 mx-1" />

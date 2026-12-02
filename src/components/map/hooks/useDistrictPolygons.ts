@@ -82,6 +82,8 @@ interface UseDistrictPolygonsProps {
   labelsLayerRef: React.MutableRefObject<L.LayerGroup | null>;
   vertexHandlesLayerRef: React.MutableRefObject<L.LayerGroup | null>;
   handlePlacementAtRef: React.MutableRefObject<(latlng: L.LatLng) => void>;
+  isWarRoomOpen?: boolean;
+  scoutedRegionIds?: Record<string, number>;
 }
 
 export const useDistrictPolygons = ({
@@ -100,6 +102,8 @@ export const useDistrictPolygons = ({
   labelsLayerRef,
   vertexHandlesLayerRef,
   handlePlacementAtRef,
+  isWarRoomOpen = false,
+  scoutedRegionIds = {},
 }: UseDistrictPolygonsProps) => {
   const marchDrawMode = useUIStore(state => state.marchDrawMode);
 
@@ -310,7 +314,7 @@ export const useDistrictPolygons = ({
       });
 
       poly.on('click', (e) => {
-        if (useUIStore.getState().marchDrawMode) {
+        if (useUIStore.getState().marchDrawMode || useUIStore.getState().isWarRoomOpen) {
           return;
         }
         L.DomEvent.stopPropagation(e);
@@ -345,6 +349,27 @@ export const useDistrictPolygons = ({
   // 2. Cập nhật Style highlight trực tiếp (0ms latency, không redraw)
   useEffect(() => {
     polygonsMapRef.current.forEach((poly, did) => {
+      if (isWarRoomOpen) {
+        const city = cities.find(c => c.id === did);
+        const isScouted =
+          did === 'lam_son' ||
+          city?.faction === 'lam_son' ||
+          Boolean(city?.hasBase) ||
+          Boolean(scoutedRegionIds[did]);
+        if (!isScouted) {
+          poly.setStyle({ opacity: 0, fillOpacity: 0 });
+        } else {
+          poly.setStyle({
+            color: '#5c4028',
+            weight: 1.5,
+            opacity: 0.88,
+            fillColor: '#f5ebd6',
+            fillOpacity: 0.14,
+          });
+        }
+        return;
+      }
+
       const isSelected = !marchDrawMode && selectedCityId === did;
       const isHovered = !marchDrawMode && hoveredDistrictId === did;
 
@@ -376,7 +401,7 @@ export const useDistrictPolygons = ({
         });
       }
     });
-  }, [selectedCityId, hoveredDistrictId, showDistricts, parchmentMode, polygonsMapRef, marchDrawMode]);
+  }, [selectedCityId, hoveredDistrictId, showDistricts, parchmentMode, polygonsMapRef, marchDrawMode, isWarRoomOpen, cities, scoutedRegionIds]);
 
   // 3. Chế độ chỉnh sửa ranh giới bằng tay (Edit Mode)
   useEffect(() => {
@@ -590,6 +615,37 @@ export const useDistrictPolygons = ({
 
     labelsLayer.clearLayers();
 
+    if (isWarRoomOpen) {
+      districtsList.forEach(district => {
+        const city = cities.find(c => c.id === district.id);
+        const isScouted =
+          district.id === 'lam_son' ||
+          city?.faction === 'lam_son' ||
+          Boolean(city?.hasBase) ||
+          Boolean(scoutedRegionIds[district.id]);
+        if (!isScouted) return;
+        const centerLatLng = percentToLatLng(district.center[0], district.center[1]);
+        const labelHtml = `
+          <div class="pointer-events-none select-none whitespace-nowrap font-serif font-bold tracking-wider"
+               style="font-size: 12px; transform: translate(-50%, -50%); color: rgba(74, 40, 16, 0.72); text-shadow: 0 1px 0 rgba(252,244,228,0.85);">
+            ${district.name}
+          </div>
+        `;
+        const labelIcon = L.divIcon({
+          className: 'district-warroom-label',
+          html: labelHtml,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+        L.marker(centerLatLng, {
+          icon: labelIcon,
+          interactive: false,
+          pane: 'districtLabelsPane',
+        }).addTo(labelsLayer);
+      });
+      return;
+    }
+
     if (!showDistricts || parchmentMode === 'off' || marchDrawMode) return;
 
     districtsList.forEach(district => {
@@ -639,7 +695,7 @@ export const useDistrictPolygons = ({
         labelMarker.addTo(labelsLayer);
       }
     });
-  }, [mapInstance, showDistricts, parchmentMode, selectedCityId, hoveredDistrictId, cities, districtsList, labelsLayerRef, marchDrawMode]);
+  }, [mapInstance, showDistricts, parchmentMode, selectedCityId, hoveredDistrictId, cities, districtsList, labelsLayerRef, marchDrawMode, isWarRoomOpen, scoutedRegionIds]);
 
   // Helper reset single district
   const resetSingleDistrict = (districtId: string) => {

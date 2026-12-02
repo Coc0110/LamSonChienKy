@@ -25,6 +25,9 @@ import { TerrainGridOverlay } from './TerrainGridOverlay';
 import { PlacementControlBar } from './overlay/PlacementControlBar';
 import { TerrainInspectHUD } from './overlay/TerrainInspectHUD';
 import { MarchRouteDrawerOverlay } from './overlay/MarchRouteDrawerOverlay';
+import { WarRoomCanvasOverlay } from './warroom/WarRoomCanvasOverlay';
+import { WarRoomHUD } from './warroom/WarRoomHUD';
+import type { SketchTool } from '../../types/inkWar';
 import { useDistrictPolygons, DISTRICT_STORAGE_KEY } from './hooks/useDistrictPolygons';
 import { useProvincePolygons, PROVINCE_STORAGE_KEY } from './hooks/useProvincePolygons';
 import { useCloudFogLayer } from './hooks/useCloudFogLayer';
@@ -181,6 +184,8 @@ export const WorldMap: React.FC = React.memo(() => {
   const placeStructure = useGameStore(state => state.placeStructure);
 
   const isEditMode = useUIStore(state => state.isEditMode);
+  const isWarRoomOpen = useUIStore(state => state.isWarRoomOpen);
+  const [warRoomTool, setWarRoomTool] = useState<SketchTool>('select');
   const toggleEditMode = useUIStore(state => state.toggleEditMode);
   const selectedCityId = useUIStore(state => state.selectedCityId);
   const selectCity = useUIStore(state => state.selectCity);
@@ -533,11 +538,26 @@ export const WorldMap: React.FC = React.memo(() => {
     };
   }, []);
 
-  // Chuyển đổi chế độ hiển thị Sa bàn Giấy Da Cừu
+  // Chuyển đổi chế độ hiển thị Sa bàn Giấy Da Cừu (hoặc nền giấy Sa bàn Chiến Sự)
   useEffect(() => {
     const cutout = parchmentCutoutRef.current;
     const sheet = parchmentSheetRef.current;
+    const sat = satelliteOverlayRef.current;
     if (!cutout || !sheet) return;
+
+    if (isWarRoomOpen) {
+      cutout.setOpacity(0);
+      sheet.setOpacity(0.32);
+      if (sat) sat.setOpacity(0);
+      if (mapContainerRef.current) {
+        mapContainerRef.current.style.background = '#e6d8be';
+      }
+      return;
+    }
+
+    if (mapContainerRef.current) {
+      mapContainerRef.current.style.background = '#16171a';
+    }
 
     if (parchmentMode === 'cutout') {
       cutout.setOpacity(1.0);
@@ -549,7 +569,7 @@ export const WorldMap: React.FC = React.memo(() => {
       cutout.setOpacity(0);
       sheet.setOpacity(0);
     }
-  }, [parchmentMode]);
+  }, [parchmentMode, isWarRoomOpen]);
 
   const isFirstMountRef = useRef(true);
 
@@ -598,7 +618,7 @@ export const WorldMap: React.FC = React.memo(() => {
     mapInstance,
     districtsList,
     setDistrictsList,
-    showDistricts: showDistricts && !isZoomedOutOverview && !isEditingProvinces,
+    showDistricts: showDistricts && !isEditingProvinces,
     parchmentMode,
     hoveredDistrictId,
     setHoveredDistrictId,
@@ -610,6 +630,8 @@ export const WorldMap: React.FC = React.memo(() => {
     labelsLayerRef,
     vertexHandlesLayerRef,
     handlePlacementAtRef,
+    isWarRoomOpen,
+    scoutedRegionIds,
   });
 
   // Hook quản lý Polygon & Chỉnh sửa Ranh giới các Tỉnh
@@ -885,8 +907,10 @@ export const WorldMap: React.FC = React.memo(() => {
         percentToLatLng(bordersBounds.xMax, bordersBounds.yMin)
       )
     );
-    overlay.setOpacity(showCountryBorders && (showDistricts || isZoomedOutOverview) ? 0.9 : 0);
-  }, [bordersBounds, showCountryBorders, showDistricts, isZoomedOutOverview]);
+    overlay.setOpacity(
+      !isWarRoomOpen && showCountryBorders && (showDistricts || isZoomedOutOverview) ? 0.9 : 0
+    );
+  }, [bordersBounds, showCountryBorders, showDistricts, isZoomedOutOverview, isWarRoomOpen]);
 
   // Cắt bản đồ theo ranh giới huyện khi di chuột vào để khu vực đó nổi lên khỏi mặt bản đồ
   useEffect(() => {
@@ -897,7 +921,7 @@ export const WorldMap: React.FC = React.memo(() => {
 
     const updateCutout = () => {
       shadowLayer.clearLayers();
-      if (!hoveredDistrictId || !showDistricts || isZoomedOutOverview || isEditMode) {
+      if (isWarRoomOpen || !hoveredDistrictId || !showDistricts || isZoomedOutOverview || isEditMode) {
         pane.style.display = 'none';
         pane.style.clipPath = '';
         return;
@@ -951,9 +975,9 @@ export const WorldMap: React.FC = React.memo(() => {
       map.off('zoomstart', hideDuringZoom);
       map.off('zoomend viewreset', updateCutout);
     };
-  }, [hoveredDistrictId, showDistricts, isZoomedOutOverview, isEditMode, cities, scoutedRegionIds]);
+  }, [hoveredDistrictId, showDistricts, isZoomedOutOverview, isEditMode, cities, scoutedRegionIds, isWarRoomOpen]);
 
-  // Lớp mây mù tự nhiên phủ kín các tỉnh thành & huyện chưa được do thám (vẫn cho phép rê chuột xem tên)
+  // Lớp mây mù tự nhiên phủ kín các tỉnh thành & huyện chưa được do thám (ẩn khi vào Sa bàn Chiến sự)
   useCloudFogLayer({
     mapInstance,
     cloudFogPaneRef,
@@ -962,6 +986,7 @@ export const WorldMap: React.FC = React.memo(() => {
     scoutedRegionIds,
     isEditMode,
     parchmentMode,
+    isWarRoomOpen,
   });
 
   return (
@@ -1018,42 +1043,63 @@ export const WorldMap: React.FC = React.memo(() => {
       )}
 
       {/* Thanh điều khiển Chế độ Di dời Căn cứ & Cắm mốc Xây dựng */}
-      <PlacementControlBar
-        baseRelocateMode={baseRelocateMode}
-        placementMode={placementMode}
-        cities={cities}
-        structures={structures}
-        onCancelBaseRelocate={() => setBaseRelocateMode(null)}
-        onCancelPlacement={() => setPlacementMode(null)}
-        onSetPlacementGridSize={(gridSize, farmTier) => {
-          if (placementMode) {
-            setPlacementMode({
-              ...placementMode,
-              gridSize,
-              farmTier,
-            });
-          }
-        }}
-      />
+      {!isWarRoomOpen && (
+        <PlacementControlBar
+          baseRelocateMode={baseRelocateMode}
+          placementMode={placementMode}
+          cities={cities}
+          structures={structures}
+          onCancelBaseRelocate={() => setBaseRelocateMode(null)}
+          onCancelPlacement={() => setPlacementMode(null)}
+          onSetPlacementGridSize={(gridSize, farmTier) => {
+            if (placementMode) {
+              setPlacementMode({
+                ...placementMode,
+                gridSize,
+                farmTier,
+              });
+            }
+          }}
+        />
+      )}
 
       {/* Tấm Lưới Ô Địa Hình Canvas (Grid 0.5% & Sơn Địa Hình) */}
-      <TerrainGridOverlay map={mapInstance} />
+      {!isWarRoomOpen && <TerrainGridOverlay map={mapInstance} />}
 
       {/* HUD Thông tin Ô Lưới Địa Hình & Tác Chiến khi rê chuột */}
-      <TerrainInspectHUD
-        showGrid={showGrid}
-        hoveredCell={hoveredCell}
-        placementMode={placementMode}
-        isEditMode={isEditMode}
-      />
+      {!isWarRoomOpen && (
+        <TerrainInspectHUD
+          showGrid={showGrid}
+          hoveredCell={hoveredCell}
+          placementMode={placementMode}
+          isEditMode={isEditMode}
+        />
+      )}
 
       {/* Thanh chuyển đổi chế độ xem Sa bàn Giấy Da Cừu */}
-      <ParchmentControls
-        parchmentMode={parchmentMode}
-        onChangeMode={setParchmentMode}
-        showDistricts={showDistricts}
-        onToggleDistricts={() => setShowDistricts(prev => !prev)}
-      />
+      {!isWarRoomOpen && (
+        <ParchmentControls
+          parchmentMode={parchmentMode}
+          onChangeMode={setParchmentMode}
+          showDistricts={showDistricts}
+          onToggleDistricts={() => setShowDistricts(prev => !prev)}
+        />
+      )}
+
+      {/* Sa Bàn Chiến Sự 2D: Dòng Mực Chảy & Tình Báo Sống */}
+      {isWarRoomOpen && (
+        <>
+          <WarRoomCanvasOverlay
+            map={mapInstance}
+            activeTool={warRoomTool}
+            onToolUsed={() => setWarRoomTool('select')}
+          />
+          <WarRoomHUD
+            activeTool={warRoomTool}
+            onChangeTool={setWarRoomTool}
+          />
+        </>
+      )}
 
       {/* Container của Leaflet Map - Hỗ trợ kéo thả công trình từ panel */}
       <div 

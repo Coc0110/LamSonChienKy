@@ -22,6 +22,7 @@ interface UseCloudFogLayerProps {
   scoutedRegionIds: Record<string, number>;
   isEditMode: boolean;
   parchmentMode: ParchmentMode;
+  isWarRoomOpen?: boolean;
 }
 
 let cachedCloudTileData: Uint8ClampedArray | null = null;
@@ -93,6 +94,7 @@ export function useCloudFogLayer({
   scoutedRegionIds,
   isEditMode,
   parchmentMode,
+  isWarRoomOpen = false,
 }: UseCloudFogLayerProps) {
   const outerSvgRef = useRef<L.SVGOverlay | null>(null);
   const patchOverlayRef = useRef<L.ImageOverlay | null>(null);
@@ -120,7 +122,7 @@ export function useCloudFogLayer({
       }
     };
 
-    if (isEditMode || parchmentMode === 'off') {
+    if (isEditMode || parchmentMode === 'off' || isWarRoomOpen) {
       cleanup();
       fogPane.style.display = 'none';
       return;
@@ -457,5 +459,5 @@ export function useCloudFogLayer({
       cancelled = true;
       cleanup();
     };
-  }, [mapInstance, cloudFogPaneRef, districtsList, cities, scoutedRegionIds, isEditMode, parchmentMode]);
+  }, [mapInstance, cloudFogPaneRef, districtsList, cities, scoutedRegionIds, isEditMode, parchmentMode, isWarRoomOpen]);
 }

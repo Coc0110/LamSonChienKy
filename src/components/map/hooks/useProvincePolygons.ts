@@ -203,7 +203,7 @@ export const useProvincePolygons = ({
     polyLayer.clearLayers();
     provincePolygonsMapRef.current.clear();
 
-    if (!isZoomedOutOverview && !isEditingProvinces) return;
+    if (!isEditingProvinces) return;
 
     provinceList.forEach(region => {
       const latlngs = region.polygon.map(([rx, ry]) => relToLatLng(rx, ry));
@@ -246,7 +246,7 @@ export const useProvincePolygons = ({
 
   // 2. Highlight chỉ đường ranh giới + hiện tên tỉnh khi hover / chọn
   useEffect(() => {
-    const showOverlay = isZoomedOutOverview || isEditingProvinces;
+    const showOverlay = isEditingProvinces;
     provincePolygonsMapRef.current.forEach((poly, pid) => {
       const region = provinceList.find(r => r.id === pid);
       const isSelected = isEditingProvinces && selectedProvinceId === pid;

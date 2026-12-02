@@ -129,6 +129,7 @@ export interface MilitarySlice {
 }
 
 import type { RegionSlice } from './regionSlice';
+import type { InkWarSlice } from './inkWarSlice';
 
-export type { ArmySlice, SaveSlice, GameStatus, RegionSlice };
-export type GameStore = TimeSlice & CitySlice & StructureSlice & MilitarySlice & ArmySlice & SaveSlice & RegionSlice;
+export type { ArmySlice, SaveSlice, GameStatus, RegionSlice, InkWarSlice };
+export type GameStore = TimeSlice & CitySlice & StructureSlice & MilitarySlice & ArmySlice & SaveSlice & RegionSlice & InkWarSlice;

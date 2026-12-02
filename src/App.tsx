@@ -39,6 +39,8 @@ function App() {
   const tickCanh = useGameStore(state => state.tickCanh);
   const stepArmies = useGameStore(state => state.stepArmies);
   const stepScoutMissions = useGameStore(state => state.stepScoutMissions);
+  const stepInkWar = useGameStore(state => state.stepInkWar);
+  const warRoomRealtime = useGameStore(state => state.warRoomRealtime);
   const formations = useGameStore(state => state.formations);
   const activeSiegeBattle = useGameStore(state => state.activeSiegeBattle);
   const resolveSiege3D = useGameStore(state => state.resolveSiege3D);
@@ -71,6 +73,8 @@ function App() {
   const selectCity = useUIStore(state => state.selectCity);
   const showMainMenu = useUIStore(state => state.showMainMenu);
   const showIntroCinematic = useUIStore(state => state.showIntroCinematic);
+  const isWarRoomOpen = useUIStore(state => state.isWarRoomOpen);
+  const setWarRoomOpen = useUIStore(state => state.setWarRoomOpen);
 
   // Tự động ngưng thời gian khi mở các chế độ toàn màn hình không xem bản đồ
   // (menu chính, đoạn dẫn đầu game, xây dựng ô lưới, di dời căn cứ, xem danh tướng toàn màn hình, sa bàn)
@@ -82,7 +86,8 @@ function App() {
     activeModal === 'generals' ||
     activeModal === 'tactical_grid' ||
     selectedStructureModal ||
-    activeForgeModalStructureId
+    activeForgeModalStructureId ||
+    (isWarRoomOpen && !warRoomRealtime)
   );
 
   const prevOutOfTimeRef = useRef(false);
@@ -136,24 +141,30 @@ function App() {
   // Ban đêm (3 Canh nửa đêm: Giờ Tý index 0, Sửu 1, Dần 2 -> từ 23:00 đến 05:00 sáng):
   // Nghĩa quân tạm hạ trại nghỉ ngơi qua đêm, bắt đầu hành quân lại vào bình minh (Giờ Mão 05:00)
   useEffect(() => {
-    if (isPaused) return;
+    const canRunWarRoom = isWarRoomOpen && warRoomRealtime;
+    if (isPaused && !canRunWarRoom) return;
 
-    const isHourMode = timeMode === 'hour' || isWarMode;
-    const isNightTime = isHourMode && (canhHour >= 0 && canhHour <= 2);
+    const isHourMode = timeMode === 'hour' || isWarMode || canRunWarRoom;
+    const isNightTime = isHourMode && !canRunWarRoom && (canhHour >= 0 && canhHour <= 2);
     if (isNightTime) return; // Tạm dừng bước chân hành quân khi đêm xuống để hạ trại nghỉ ngơi (3 canh: Tý, Sửu, Dần)
 
     const stepMs = 50; // Tần số 20 FPS cho bước di chuyển mượt mà
     // Nếu ở Chế độ Giờ: 5 giây thực = 1 canh giờ => 60 giây = 1 ngày
     // Nếu ở Chế độ Ngày: 1 giây thực = 1 ngày
-    const dayFractionPerSec = isHourMode ? (1 / 60) : 1;
+    const dayFractionPerSec = canRunWarRoom ? (1 / 12) : isHourMode ? (1 / 60) : 1;
     const deltaDays = (stepMs / 1000) * dayFractionPerSec;
 
     const armyInterval = setInterval(() => {
-      stepArmies(deltaDays);
-      stepScoutMissions(deltaDays);
+      if (!isWarRoomOpen) {
+        stepArmies(deltaDays);
+        stepScoutMissions(deltaDays);
+      }
+      if (useGameStore.getState().inkStreams.length > 0) {
+        stepInkWar(deltaDays);
+      }
     }, stepMs);
     return () => clearInterval(armyInterval);
-  }, [isPaused, timeMode, isWarMode, canhHour, stepArmies, stepScoutMissions]);
+  }, [isPaused, timeMode, isWarMode, canhHour, stepArmies, stepScoutMissions, stepInkWar, isWarRoomOpen, warRoomRealtime]);
 
   // Phím tắt điều khiển nhanh: Space (Ngưng/Chạy), Esc (Đóng bảng), B (Căn cứ 3D), M (Quân Thư)
   useEffect(() => {
@@ -169,7 +180,9 @@ function App() {
         e.preventDefault();
         togglePause();
       } else if (e.key === 'Escape') {
-        if (activeModal) {
+        if (isWarRoomOpen) {
+          setWarRoomOpen(false);
+        } else if (activeModal) {
           setActiveModal(null);
         } else if (isMilitaryBookOpen) {
           setMilitaryBookOpen(false);
@@ -214,6 +227,8 @@ function App() {
     selectCity,
     setActiveRegion3D,
     toggleMilitaryBook,
+    isWarRoomOpen,
+    setWarRoomOpen,
   ]);
 
   const isFullscreen3DOpen = Boolean(
@@ -225,11 +240,11 @@ function App() {
       <div className={isFullscreen3DOpen ? 'w-full h-full invisible pointer-events-none' : 'w-full h-full'}>
         <WorldMap />
       </div>
-      <TopBar />
-      <TimelineWheelScrubber />
-      <LeftPanel />
-      {activeRegion3D && <LeftCommandDock />}
-      <QuestTrackerHUD />
+      {!isWarRoomOpen && <TopBar />}
+      {!isWarRoomOpen && <TimelineWheelScrubber />}
+      {!isWarRoomOpen && <LeftPanel />}
+      {!isWarRoomOpen && activeRegion3D && <LeftCommandDock />}
+      {!isWarRoomOpen && <QuestTrackerHUD />}
       <Suspense fallback={null}>
         <GeneralsModal />
       </Suspense>

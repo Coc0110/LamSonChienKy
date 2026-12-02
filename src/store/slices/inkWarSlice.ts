@@ -1,0 +1,474 @@
+import type { StateCreator } from 'zustand';
+import type { GameStore } from './types';
+import type {
+  InkFormMode,
+  InkPoint,
+  InkSpeedMode,
+  InkStream,
+  IntelClue,
+  MapIntelFragment,
+  MingCampaignPlan,
+  SketchStroke,
+} from '../../types/inkWar';
+import type { DistrictInfo } from '../../types/map';
+import districtData from '../../data/districtPolygons.json';
+import { getGridTerrainAt } from '../../data/terrainGrid';
+import { getFormationMapPos } from '../../utils/marchPathUtils';
+import {
+  advanceMingCampaign,
+  decodeClueToFragment,
+  generateDynamicMingCampaign,
+  generateLiveIntelClue,
+  mergeInkStreams,
+  splitInkStream,
+  stepInkStreams,
+} from '../../utils/inkFlowEngine';
+import { notify } from '../dialogStore';
+
+const ALL_DISTRICTS: DistrictInfo[] = ((districtData as unknown as { districts?: DistrictInfo[] }).districts) || [];
+
+function formatDateLabel(day: number, month: number, year: number): string {
+  return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+}
+
+function getTotalDays(day: number, month: number, year: number): number {
+  return (year - 1418) * 365 + (month - 1) * 30 + day;
+}
+
+function getHighestWatchtowerLevel(state: GameStore): number {
+  let maxLv = 1;
+  const layouts = state.regionLayouts || {};
+  for (const layout of Object.values(layouts)) {
+    for (const b of layout.buildings || []) {
+      if (b.type === 'watchtower') {
+        maxLv = Math.max(maxLv, b.level || 1);
+      }
+    }
+  }
+  return maxLv;
+}
+
+export interface InkWarSlice {
+  inkStreams: InkStream[];
+  mingCampaigns: MingCampaignPlan[];
+  intelClues: IntelClue[];
+  mapFragments: MapIntelFragment[];
+  sketchStrokes: SketchStroke[];
+  selectedInkStreamId: string | null;
+  warRoomRealtime: boolean;
+  inkPassiveClueTimer: number;
+  inkCampaignSeed: number;
+
+  initWarRoomSession: () => void;
+  setWarRoomRealtime: (active: boolean) => void;
+  toggleWarRoomRealtime: () => void;
+  selectInkStream: (id: string | null) => void;
+  setInkStreamWaypoints: (streamId: string, waypoints: InkPoint[]) => void;
+  setInkStreamModes: (
+    streamId: string,
+    modes: { formMode?: InkFormMode; speedMode?: InkSpeedMode }
+  ) => void;
+  splitPlayerInkStream: (
+    streamId: string,
+    ratio?: number,
+    branchWaypoints?: InkPoint[]
+  ) => { success: boolean; message: string };
+  mergePlayerInkStreams: (
+    targetId: string,
+    sourceId: string
+  ) => { success: boolean; message: string };
+  dispatchWatchtowerIntelScout: () => { success: boolean; message: string };
+  decodeIntelClue: (clueId: string) => InkPoint | null;
+  addSketchStroke: (stroke: Omit<SketchStroke, 'id'>) => void;
+  undoSketchStroke: () => void;
+  clearSketchStrokes: () => void;
+  spawnNewMingCampaign: () => void;
+  stepInkWar: (deltaDays: number) => void;
+}
+
+export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (set, get) => ({
+  inkStreams: [],
+  mingCampaigns: [],
+  intelClues: [],
+  mapFragments: [],
+  sketchStrokes: [],
+  selectedInkStreamId: null,
+  warRoomRealtime: false,
+  inkPassiveClueTimer: 0,
+  inkCampaignSeed: 1418,
+
+  initWarRoomSession: () => {
+    const state = get();
+    const lamSonBase =
+      state.cities.find(c => c.id === 'lam_son') ||
+      state.cities.find(c => c.faction === 'lam_son') ||
+      state.cities[0];
+
+    let nextStreams = [...state.inkStreams];
+    let nextSelectedId = state.selectedInkStreamId;
+
+    // Ensure Lam Son player ink streams exist (sync from active formations or create starter streams)
+    const hasPlayerStream = nextStreams.some(s => s.faction === 'lam_son' && s.troops > 0);
+    if (!hasPlayerStream && lamSonBase) {
+      const playerFormations = state.formations.filter(
+        f => f.faction === 'lam_son' && f.totalTroops > 0
+      );
+
+      if (playerFormations.length > 0) {
+        for (const f of playerFormations) {
+          const pos = getFormationMapPos(f, state.cities);
+          const wps: InkPoint[] =
+            f.marchOrder?.cells?.slice(f.marchOrder.currentCellIndex + 1).map(c => ({
+              x: c.x,
+              y: c.y,
+            })) || [];
+          nextStreams.push({
+            id: `ink_ls_${f.id}`,
+            name: f.name,
+            faction: 'lam_son',
+            role: 'combat',
+            formationId: f.id,
+            troops: f.totalTroops,
+            maxTroops: Math.max(f.totalTroops, 1000),
+            morale: f.morale ?? 100,
+            supplyLevel: 100,
+            stamina: 100,
+            formMode: 'balanced',
+            speedMode: 'normal',
+            trail: [{ x: pos.x, y: pos.y }],
+            waypoints: wps,
+            ambushCharge: 0,
+            isSupplyCut: false,
+            isTrapped: false,
+          });
+        }
+      } else {
+        const baseTroops = Math.max(600, lamSonBase.troops || 1200);
+        const mainTroops = Math.round(baseTroops * 0.65);
+        const scoutTroops = Math.max(200, baseTroops - mainTroops);
+        nextStreams.push(
+          {
+            id: 'ink_ls_main',
+            name: 'Trung Quân Lam Sơn',
+            faction: 'lam_son',
+            role: 'combat',
+            troops: mainTroops,
+            maxTroops: mainTroops,
+            morale: 100,
+            supplyLevel: 100,
+            stamina: 100,
+            formMode: 'balanced',
+            speedMode: 'normal',
+            trail: [{ x: lamSonBase.x, y: lamSonBase.y }],
+            waypoints: [],
+            ambushCharge: 0,
+            isSupplyCut: false,
+            isTrapped: false,
+          },
+          {
+            id: 'ink_ls_vanguard',
+            name: 'Tiền Quân Phục Kích',
+            faction: 'lam_son',
+            role: 'combat',
+            troops: scoutTroops,
+            maxTroops: scoutTroops,
+            morale: 100,
+            supplyLevel: 100,
+            stamina: 100,
+            formMode: 'narrow',
+            speedMode: 'normal',
+            trail: [{ x: Math.min(96, lamSonBase.x + 1.2), y: Math.max(4, lamSonBase.y - 0.8) }],
+            waypoints: [],
+            ambushCharge: 0,
+            isSupplyCut: false,
+            isTrapped: false,
+          }
+        );
+      }
+    }
+
+    if (!nextSelectedId || !nextStreams.some(s => s.id === nextSelectedId)) {
+      nextSelectedId = nextStreams.find(s => s.faction === 'lam_son')?.id || null;
+    }
+
+    let nextCampaigns = [...state.mingCampaigns];
+    let nextClues = [...state.intelClues];
+    let nextSeed = state.inkCampaignSeed;
+
+    const hasActiveMing = nextCampaigns.some(c => c.active) && nextStreams.some(s => s.faction === 'ming' && s.troops > 0);
+    if (!hasActiveMing) {
+      nextSeed += 37;
+      const dateLabel = formatDateLabel(state.day, state.month, state.year);
+      const totalDays = getTotalDays(state.day, state.month, state.year);
+      const { plan, streams: mingStreams, initialClue } = generateDynamicMingCampaign(
+        state.cities,
+        totalDays,
+        dateLabel,
+        ALL_DISTRICTS,
+        nextSeed
+      );
+      nextCampaigns = [...nextCampaigns.filter(c => c.active), plan];
+      nextStreams = [...nextStreams, ...mingStreams];
+      nextClues = [initialClue, ...nextClues];
+    }
+
+    set({
+      inkStreams: nextStreams,
+      mingCampaigns: nextCampaigns,
+      intelClues: nextClues,
+      selectedInkStreamId: nextSelectedId,
+      inkCampaignSeed: nextSeed,
+    });
+  },
+
+  setWarRoomRealtime: (active) => set({ warRoomRealtime: active }),
+  toggleWarRoomRealtime: () => set(s => ({ warRoomRealtime: !s.warRoomRealtime })),
+  selectInkStream: (id) => set({ selectedInkStreamId: id }),
+
+  setInkStreamWaypoints: (streamId, waypoints) =>
+    set(state => ({
+      inkStreams: state.inkStreams.map(s =>
+        s.id === streamId && s.faction === 'lam_son'
+          ? { ...s, waypoints: waypoints.map(p => ({ ...p })) }
+          : s
+      ),
+    })),
+
+  setInkStreamModes: (streamId, modes) =>
+    set(state => ({
+      inkStreams: state.inkStreams.map(s =>
+        s.id === streamId && s.faction === 'lam_son'
+          ? {
+              ...s,
+              formMode: modes.formMode ?? s.formMode,
+              speedMode: modes.speedMode ?? s.speedMode,
+            }
+          : s
+      ),
+    })),
+
+  splitPlayerInkStream: (streamId, ratio = 0.4, branchWaypoints = []) => {
+    const state = get();
+    const target = state.inkStreams.find(s => s.id === streamId && s.faction === 'lam_son');
+    if (!target) {
+      return { success: false, message: 'Không tìm thấy dòng mực để tách nhánh.' };
+    }
+    const res = splitInkStream(target, ratio, branchWaypoints);
+    if (!res) {
+      return { success: false, message: 'Quân số quá ít (cần tối thiểu 40 quân) để tách nhánh.' };
+    }
+    const [primary, branch] = res;
+    set({
+      inkStreams: state.inkStreams.flatMap(s => (s.id === streamId ? [primary, branch] : [s])),
+      selectedInkStreamId: branch.id,
+    });
+    return { success: true, message: `Đã tách nhánh ${branch.name} (${branch.troops} quân).` };
+  },
+
+  mergePlayerInkStreams: (targetId, sourceId) => {
+    const state = get();
+    const target = state.inkStreams.find(s => s.id === targetId && s.faction === 'lam_son');
+    const source = state.inkStreams.find(s => s.id === sourceId && s.faction === 'lam_son');
+    if (!target || !source || target.id === source.id) {
+      return { success: false, message: 'Cần 2 dòng mực Lam Sơn khác nhau để hợp lưu.' };
+    }
+    const merged = mergeInkStreams(target, source);
+    set({
+      inkStreams: state.inkStreams
+        .filter(s => s.id !== source.id)
+        .map(s => (s.id === target.id ? merged : s)),
+      selectedInkStreamId: merged.id,
+    });
+    return { success: true, message: `Đã hợp lưu thành ${merged.name} (${merged.troops} quân).` };
+  },
+
+  dispatchWatchtowerIntelScout: () => {
+    const state = get();
+    const foodCost = 20;
+    if (state.resources.food < foodCost) {
+      return { success: false, message: `Không đủ lương thảo (cần ${foodCost} lương) để cử trinh sát.` };
+    }
+
+    const activePlan = state.mingCampaigns.find(c => c.active);
+    if (!activePlan) {
+      return { success: false, message: 'Hiện chưa có đợt hành quân Minh nào để do thám.' };
+    }
+
+    const watchtowerLv = getHighestWatchtowerLevel(state);
+    const dateLabel = formatDateLabel(state.day, state.month, state.year);
+    const existingIds = new Set(
+      state.intelClues.map(c => c.sourceEventId).filter((x): x is string => Boolean(x))
+    );
+    const clue = generateLiveIntelClue(
+      activePlan,
+      state.inkStreams,
+      dateLabel,
+      existingIds,
+      ALL_DISTRICTS
+    );
+    if (!clue) {
+      return { success: false, message: 'Trinh sát chưa thu thêm được manh mối mới lúc này.' };
+    }
+
+    set({
+      resources: { ...state.resources, food: state.resources.food - foodCost },
+      intelClues: [clue, ...state.intelClues],
+    });
+    notify.info(`Vọng Gác (Cấp ${watchtowerLv}) thu được manh mối: ${clue.title}`);
+    return { success: true, message: `Đã thu thập manh mối: ${clue.title}` };
+  },
+
+  decodeIntelClue: (clueId) => {
+    const state = get();
+    const clue = state.intelClues.find(c => c.id === clueId);
+    if (!clue) return null;
+    if (clue.decoded && clue.fragmentId) {
+      const existingFrag = state.mapFragments.find(f => f.id === clue.fragmentId);
+      return existingFrag?.center ?? clue.targetPos;
+    }
+
+    const dateLabel = formatDateLabel(state.day, state.month, state.year);
+    const fragment = decodeClueToFragment(clue, state.inkStreams, dateLabel);
+
+    set({
+      intelClues: state.intelClues.map(c =>
+        c.id === clueId ? { ...c, decoded: true, fragmentId: fragment.id } : c
+      ),
+      mapFragments: [...state.mapFragments, fragment],
+    });
+
+    return fragment.center;
+  },
+
+  addSketchStroke: (stroke) =>
+    set(state => ({
+      sketchStrokes: [
+        ...state.sketchStrokes,
+        {
+          ...stroke,
+          id: `sketch_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`,
+        },
+      ],
+    })),
+
+  undoSketchStroke: () =>
+    set(state => ({
+      sketchStrokes: state.sketchStrokes.slice(0, -1),
+    })),
+
+  clearSketchStrokes: () => set({ sketchStrokes: [] }),
+
+  spawnNewMingCampaign: () => {
+    const state = get();
+    const nextSeed = state.inkCampaignSeed + 97;
+    const dateLabel = formatDateLabel(state.day, state.month, state.year);
+    const totalDays = getTotalDays(state.day, state.month, state.year);
+    const { plan, streams: mingStreams, initialClue } = generateDynamicMingCampaign(
+      state.cities,
+      totalDays,
+      dateLabel,
+      ALL_DISTRICTS,
+      nextSeed
+    );
+
+    const playerOnly = state.inkStreams.filter(s => s.faction === 'lam_son');
+    set({
+      inkCampaignSeed: nextSeed,
+      mingCampaigns: [plan],
+      inkStreams: [...playerOnly, ...mingStreams],
+      intelClues: [initialClue, ...state.intelClues],
+      mapFragments: [],
+    });
+    notify.info(`Đợt quân Minh mới (${plan.generalName}) đang chuẩn bị tiến công!`);
+  },
+
+  stepInkWar: (deltaDays) => {
+    if (deltaDays <= 0) return;
+    const state = get();
+    if (state.inkStreams.length === 0 && state.mingCampaigns.length === 0) return;
+
+    const totalDays = getTotalDays(state.day, state.month, state.year);
+    const dateLabel = formatDateLabel(state.day, state.month, state.year);
+    let workingStreams = state.inkStreams;
+    const nextCampaigns: MingCampaignPlan[] = [];
+    const newClues: IntelClue[] = [];
+
+    for (const camp of state.mingCampaigns) {
+      if (!camp.active) {
+        nextCampaigns.push(camp);
+        continue;
+      }
+      const adv = advanceMingCampaign(camp, workingStreams, totalDays, ALL_DISTRICTS);
+      workingStreams = adv.streams;
+      const stillHasMing = workingStreams.some(
+        s => s.faction === 'ming' && s.troops > 0 && (s.id === adv.plan.mainStreamId || s.id === adv.plan.branchStreamId)
+      );
+      nextCampaigns.push({ ...adv.plan, active: stillHasMing });
+    }
+
+    const simResult = stepInkStreams(workingStreams, deltaDays, (x, y) => getGridTerrainAt(x, y));
+
+    // Passive watchtower intel trickle
+    const watchtowerLv = getHighestWatchtowerLevel(state);
+    let nextTimer = state.inkPassiveClueTimer + deltaDays;
+    const intervalDays = Math.max(0.9, 2.6 - watchtowerLv * 0.35);
+    if (nextTimer >= intervalDays) {
+      nextTimer = 0;
+      const activePlan = nextCampaigns.find(c => c.active);
+      if (activePlan) {
+        const existingIds = new Set(
+          state.intelClues.map(c => c.sourceEventId).filter((x): x is string => Boolean(x))
+        );
+        const autoClue = generateLiveIntelClue(
+          activePlan,
+          simResult.streams,
+          dateLabel,
+          existingIds,
+          ALL_DISTRICTS
+        );
+        if (autoClue) {
+          newClues.push(autoClue);
+        }
+      }
+    }
+
+    for (const msg of simResult.notices) {
+      notify.info(msg);
+    }
+
+    // Sync linked TacticalFormation troop counts if any
+    let nextFormations = state.formations;
+    let formationsChanged = false;
+    const byFormationId = new Map<string, InkStream>();
+    for (const s of simResult.streams) {
+      if (s.formationId) byFormationId.set(s.formationId, s);
+    }
+    if (byFormationId.size > 0) {
+      nextFormations = state.formations.map(f => {
+        const linked = byFormationId.get(f.id);
+        if (!linked) return f;
+        const head = linked.trail[linked.trail.length - 1];
+        if (linked.troops === f.totalTroops && Math.round(linked.morale) === Math.round(f.morale ?? 100)) {
+          return f;
+        }
+        formationsChanged = true;
+        return {
+          ...f,
+          totalTroops: linked.troops,
+          morale: Math.round(linked.morale),
+          ...(head && f.mapPosition
+            ? { mapPosition: { ...f.mapPosition, x: head.x, y: head.y } }
+            : {}),
+        };
+      });
+    }
+
+    set({
+      inkStreams: simResult.streams,
+      mingCampaigns: nextCampaigns,
+      intelClues: newClues.length > 0 ? [...newClues, ...state.intelClues] : state.intelClues,
+      inkPassiveClueTimer: nextTimer,
+      ...(formationsChanged ? { formations: nextFormations } : {}),
+    });
+  },
+});

@@ -263,6 +263,16 @@ export const Region3DOverlay: React.FC = () => {
         onClickCell={handleClickCell}
         onZoomOutThreshold={handleZoomOut}
       />
+      <button
+        onClick={() => {
+          useGameStore.getState().initWarRoomSession();
+          useUIStore.getState().setWarRoomOpen(true);
+        }}
+        className="fixed bottom-4 right-4 z-[2350] flex items-center gap-1.5 rounded-lg border border-[#7c5c36] bg-[#141b2d]/90 px-3.5 py-2 font-serif text-xs font-bold text-[#fcf4e4] shadow-lg hover:bg-[#1e293b] cursor-pointer"
+        title="Mở Sa Bàn Chiến Sự 2D để điều chỉnh dòng mực"
+      >
+        <span>Sa Bàn Chiến Sự</span>
+      </button>
       <RegionBuildHUD
         cityName={city?.name || activeRegion3D.cityId}
         mode={activeRegion3D.mode}
