@@ -6,15 +6,16 @@ import {
   Castle,
   Compass,
   Coins,
+  Eye,
   FastForward,
-  Flame,
   FlaskConical,
+  GitBranch,
   Grid3X3,
   Hammer,
   Map as MapIcon,
+  Package,
   RotateCcw,
   RotateCw,
-  Shield,
   Sun,
   Sunset,
   Swords,
@@ -23,22 +24,19 @@ import {
   X,
 } from 'lucide-react';
 import { BASE_BUILDING_CATALOG, REGION_GRID_SIZE, getBuildingMaxHp } from '../../data/regionBuildings';
-import type { CityNode } from '../../types';
-import type { TacticalFormation } from '../../types/armyFormation';
+import districtPolygonsJson from '../../data/districtPolygons.json';
+import type { DistrictInfo } from '../../types/map';
+import type { InkStream, IntelClue, MapIntelFragment, MingDoctrine } from '../../types/inkWar';
 import type {
-  AmbushBattleState,
   BaseBuilding,
   BaseBuildingType,
-  DefenseBattleState,
   RegionCombatUnit,
   RegionLayout,
-  SiegeBattleState,
 } from '../../types/region';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
-import { createAmbushBattle } from '../../utils/ambushCombatEngine';
-import { createDefenseBattle } from '../../utils/defenseCombatEngine';
-import { canPlaceOnRegionGrid, generateEnemyCityLayout } from '../../utils/regionLayoutGenerator';
+import { canPlaceOnRegionGrid } from '../../utils/regionLayoutGenerator';
+import { generateDynamicMingCampaign } from '../../utils/inkFlowEngine';
 import {
   animateSoldierChop,
   animateSoldierWalk,
@@ -51,11 +49,7 @@ import {
   createVietnameseTree,
   type VietnameseTreeKind,
 } from '../../utils/region3DModels';
-import { createSiegeBattle } from '../../utils/siegeCombatEngine';
 import { animateRiggedSoldierWalk, onSoldierBaseLoaded, preloadSoldierBaseModel } from '../../utils/soldierRigLoader';
-import { Ambush3DModal } from '../region/Ambush3DModal';
-import { Defense3DModal } from '../region/Defense3DModal';
-import { Siege3DModal } from '../region/Siege3DModal';
 
 type SandboxTab = 'models' | 'combat' | 'mechanics';
 type ModelCategory = 'buildings' | 'units' | 'nature' | 'gallery';
@@ -103,10 +97,8 @@ const NATURE_CATALOG: NatureCatalogEntry[] = [
   { id: 'boulder_1', label: 'Tảng Đá Tự Nhiên', kind: 'boulder' },
 ];
 
-type ActiveTestBattle =
-  | { type: 'ambush'; state: AmbushBattleState }
-  | { type: 'defense'; state: DefenseBattleState }
-  | { type: 'siege'; state: SiegeBattleState };
+const ALL_DISTRICTS: DistrictInfo[] =
+  (districtPolygonsJson as unknown as { districts?: DistrictInfo[] }).districts || [];
 
 function buildShowcaseLayout(cityId = 'lam_son'): RegionLayout {
   const buildings: BaseBuilding[] = [];
@@ -175,42 +167,6 @@ function buildShowcaseLayout(cityId = 'lam_son'): RegionLayout {
   };
 }
 
-function createMockFormation(troops: number): TacticalFormation {
-  const emptyGrid = Array.from({ length: 32 }, () => Array.from({ length: 32 }, () => null));
-  return {
-    id: 'test_formation_1',
-    name: 'Đạo Quân Thử Nghiệm',
-    cityId: 'lam_son',
-    rows: 32,
-    cols: 32,
-    grid: emptyGrid,
-    assignedGeneralIds: ['le_loi'],
-    commanderGeneralId: 'le_loi',
-    status: 'idle',
-    createdAt: Date.now(),
-    totalTroops: troops,
-    totalWeapons: troops,
-    totalHorses: Math.round(troops * 0.15),
-    totalElephants: Math.max(0, Math.floor(troops / 250)),
-    totalFoodCarried: 2000,
-    faction: 'lam_son',
-  };
-}
-
-function createMockCity(id: string, name: string, faction: 'lam_son' | 'ming', troops: number): CityNode {
-  return {
-    id,
-    name,
-    type: faction === 'ming' ? 'city' : 'camp',
-    x: 50,
-    y: 50,
-    faction,
-    troops,
-    hasBase: faction === 'lam_son',
-    level: troops >= 5000 ? 4 : troops >= 1800 ? 3 : troops >= 900 ? 2 : 1,
-  };
-}
-
 export const TestSandboxOverlay: React.FC = () => {
   const setTestSandboxOpen = useUIStore((s) => s.setTestSandboxOpen);
   const setShowMainMenu = useUIStore((s) => s.setShowMainMenu);
@@ -218,12 +174,16 @@ export const TestSandboxOverlay: React.FC = () => {
   const setTutorialDismissed = useUIStore((s) => s.setTutorialDismissed);
   const setActiveRegion3D = useUIStore((s) => s.setActiveRegion3D);
 
+  const setWarRoomOpen = useUIStore((s) => s.setWarRoomOpen);
+
   const day = useGameStore((s) => s.day);
   const month = useGameStore((s) => s.month);
   const year = useGameStore((s) => s.year);
   const resources = useGameStore((s) => s.resources);
   const suspicion = useGameStore((s) => s.suspicion);
   const generals = useGameStore((s) => s.generals);
+  const inkStreams = useGameStore((s) => s.inkStreams);
+  const intelClues = useGameStore((s) => s.intelClues);
   const tick = useGameStore((s) => s.tick);
 
   const [activeTab, setActiveTab] = useState<SandboxTab>('models');
@@ -254,13 +214,10 @@ export const TestSandboxOverlay: React.FC = () => {
     size: '—',
   });
 
-  // === Tab 2: Combat State ===
-  const [ambushLsTroops, setAmbushLsTroops] = useState<number>(350);
-  const [ambushMingTroops, setAmbushMingTroops] = useState<number>(400);
-  const [defenseMingTroops, setDefenseMingTroops] = useState<number>(600);
-  const [siegeLsTroops, setSiegeLsTroops] = useState<number>(800);
-  const [siegeTier, setSiegeTier] = useState<1 | 2 | 3 | 4>(2);
-  const [activeTestBattle, setActiveTestBattle] = useState<ActiveTestBattle | null>(null);
+  // === Tab 2: Ink-Flow War Room Scenario State ===
+  const [testLsTroops, setTestLsTroops] = useState<number>(900);
+  const [testMingTroops, setTestMingTroops] = useState<number>(1800);
+  const [testDoctrine, setTestDoctrine] = useState<'random' | MingDoctrine>('random');
 
   // === Three.js Refs ===
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -290,9 +247,9 @@ export const TestSandboxOverlay: React.FC = () => {
     return onSoldierBaseLoaded(() => setRigTick((n) => n + 1));
   }, []);
 
-  // Initialize Three.js viewport when Tab 1 is mounted and no battle modal is overriding
+  // Initialize Three.js viewport when Tab 1 is mounted
   useEffect(() => {
-    if (activeTab !== 'models' || activeTestBattle !== null) return;
+    if (activeTab !== 'models') return;
     const container = mountRef.current;
     if (!container) return;
 
@@ -445,7 +402,7 @@ export const TestSandboxOverlay: React.FC = () => {
       controlsRef.current = null;
       modelRootRef.current = null;
     };
-  }, [activeTab, activeTestBattle]);
+  }, [activeTab]);
 
   // Toggle grid visibility
   useEffect(() => {
@@ -482,7 +439,7 @@ export const TestSandboxOverlay: React.FC = () => {
   // Build / swap the inspected 3D model on the stage (never dispose cached region3DModels geometries/materials)
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene || activeTab !== 'models' || activeTestBattle !== null) return;
+    if (!scene || activeTab !== 'models') return;
 
     if (modelRootRef.current) {
       scene.remove(modelRootRef.current);
@@ -595,7 +552,6 @@ export const TestSandboxOverlay: React.FC = () => {
     }
   }, [
     activeTab,
-    activeTestBattle,
     category,
     selectedBuilding,
     buildingLevel,
@@ -622,27 +578,284 @@ export const TestSandboxOverlay: React.FC = () => {
     controls.update();
   };
 
-  // === Tab 2: Combat Launchers ===
-  const launchAmbushTest = () => {
-    const formation = createMockFormation(ambushLsTroops);
-    const state = createAmbushBattle(formation, 'Rừng Mường Một (Test)', ambushMingTroops);
-    setActiveTestBattle({ type: 'ambush', state });
+  // === Tab 2: Ink-Flow War Room Scenario Launchers ===
+  const openWarRoomFromSandbox = () => {
+    setShowMainMenu(false);
+    setShowIntroCinematic(false);
+    setTutorialDismissed(true);
+    setTestSandboxOpen(false);
+    setWarRoomOpen(true);
   };
 
-  const launchDefenseTest = () => {
-    const city = createMockCity('test_lam_son', 'Lam Sơn (Test)', 'lam_son', 600);
-    const layout = buildShowcaseLayout('test_lam_son');
-    const state = createDefenseBattle(city, layout, defenseMingTroops);
-    setActiveTestBattle({ type: 'defense', state });
+  const launchStandardInkWar = () => {
+    grantAbundantResources();
+    const state = useGameStore.getState();
+    const dateLabel = `${String(state.day).padStart(2, '0')}/${String(state.month).padStart(2, '0')}/${state.year}`;
+    const totalDays = (state.year - 1418) * 365 + (state.month - 1) * 30 + state.day;
+    const seed = (state.inkCampaignSeed || 1418) + 97;
+    const { plan, streams: mingStreams, initialClue } = generateDynamicMingCampaign(
+      state.cities,
+      totalDays,
+      dateLabel,
+      ALL_DISTRICTS,
+      seed
+    );
+    if (testDoctrine !== 'random') {
+      plan.doctrine = testDoctrine;
+    }
+    if (mingStreams[0]) {
+      mingStreams[0].troops = testMingTroops;
+      mingStreams[0].maxTroops = testMingTroops;
+    }
+    const lamSonBase = state.cities.find(c => c.id === 'lam_son') || state.cities[0];
+    const mainTroops = Math.round(testLsTroops * 0.65);
+    const vanTroops = Math.max(150, testLsTroops - mainTroops);
+    const playerStreams: InkStream[] = [
+      {
+        id: 'ink_test_ls_main',
+        name: 'Trung Quân Lam Sơn',
+        faction: 'lam_son',
+        role: 'combat',
+        troops: mainTroops,
+        maxTroops: mainTroops,
+        morale: 100,
+        supplyLevel: 100,
+        stamina: 100,
+        formMode: 'balanced',
+        speedMode: 'normal',
+        trail: [{ x: lamSonBase.x, y: lamSonBase.y }],
+        waypoints: [],
+        ambushCharge: 0,
+        isSupplyCut: false,
+        isTrapped: false,
+      },
+      {
+        id: 'ink_test_ls_van',
+        name: 'Tiền Quân Phục Kích',
+        faction: 'lam_son',
+        role: 'combat',
+        troops: vanTroops,
+        maxTroops: vanTroops,
+        morale: 100,
+        supplyLevel: 100,
+        stamina: 100,
+        formMode: 'narrow',
+        speedMode: 'normal',
+        trail: [{ x: lamSonBase.x + 1.0, y: lamSonBase.y - 0.7 }],
+        waypoints: [],
+        ambushCharge: 0,
+        isSupplyCut: false,
+        isTrapped: false,
+      },
+    ];
+    useGameStore.setState({
+      inkStreams: [...playerStreams, ...mingStreams],
+      mingCampaigns: [plan],
+      intelClues: [initialClue],
+      mapFragments: [],
+      sketchStrokes: [],
+      selectedInkStreamId: 'ink_test_ls_main',
+      warRoomRealtime: false,
+    });
+    openWarRoomFromSandbox();
   };
 
-  const launchSiegeTest = () => {
-    const tierTroops = siegeTier === 4 ? 5200 : siegeTier === 3 ? 2200 : siegeTier === 2 ? 1100 : 500;
-    const enemyCity = createMockCity('test_tay_do', `Thành Tây Đô Cấp ${siegeTier} (Test)`, 'ming', tierTroops);
-    const enemyLayout = generateEnemyCityLayout(enemyCity);
-    const formation = createMockFormation(siegeLsTroops);
-    const state = createSiegeBattle(enemyCity.id, enemyCity.name, formation, enemyLayout, tierTroops);
-    setActiveTestBattle({ type: 'siege', state });
+  const launchFlankAmbushScenario = () => {
+    grantAbundantResources();
+    const mingLong: InkStream = {
+      id: 'ink_test_ming_column',
+      name: 'Chủ Lực Minh Hành Quân',
+      faction: 'ming',
+      role: 'combat',
+      troops: testMingTroops,
+      maxTroops: testMingTroops,
+      morale: 95,
+      supplyLevel: 90,
+      stamina: 100,
+      formMode: 'wide',
+      speedMode: 'normal',
+      trail: [
+        { x: 58.6, y: 47.2 },
+        { x: 57.9, y: 47.4 },
+        { x: 57.2, y: 47.6 },
+        { x: 56.5, y: 47.8 },
+        { x: 55.8, y: 48.0 },
+        { x: 55.1, y: 48.1 },
+      ],
+      waypoints: [{ x: 53.5, y: 48.2 }],
+      ambushCharge: 0,
+      isSupplyCut: false,
+      isTrapped: false,
+    };
+    const lsAmbush: InkStream = {
+      id: 'ink_test_ls_ambush',
+      name: 'Mũi Tập Kích Bắc Sườn',
+      faction: 'lam_son',
+      role: 'combat',
+      troops: Math.round(testLsTroops * 0.55),
+      maxTroops: Math.round(testLsTroops * 0.55),
+      morale: 100,
+      supplyLevel: 100,
+      stamina: 100,
+      formMode: 'narrow',
+      speedMode: 'ambush',
+      trail: [{ x: 56.8, y: 46.8 }],
+      waypoints: [{ x: 56.8, y: 47.7 }],
+      ambushCharge: 0.95,
+      isSupplyCut: false,
+      isTrapped: false,
+    };
+    const lsPincer: InkStream = {
+      id: 'ink_test_ls_pincer',
+      name: 'Mũi Gọng Kìm Nam Sườn',
+      faction: 'lam_son',
+      role: 'combat',
+      troops: Math.max(200, Math.round(testLsTroops * 0.45)),
+      maxTroops: Math.max(200, Math.round(testLsTroops * 0.45)),
+      morale: 100,
+      supplyLevel: 100,
+      stamina: 100,
+      formMode: 'narrow',
+      speedMode: 'fast',
+      trail: [{ x: 56.5, y: 48.9 }],
+      waypoints: [{ x: 56.5, y: 47.8 }],
+      ambushCharge: 0,
+      isSupplyCut: false,
+      isTrapped: false,
+    };
+    const frag: MapIntelFragment = {
+      id: 'frag_test_ambush',
+      clueId: 'clue_test_ambush',
+      label: 'Thọ Xuân (Mật báo)',
+      capturedDateLabel: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`,
+      center: { x: 56.8, y: 47.7 },
+      radiusPct: 5.5,
+      seed: 42,
+      liveReveal: true,
+      snapshotTrails: [
+        { role: 'combat', points: mingLong.trail.slice(0, 4), widthPct: 1.2, opacity: 0.65 },
+      ],
+    };
+    useGameStore.setState({
+      inkStreams: [lsAmbush, lsPincer, mingLong],
+      mingCampaigns: [],
+      intelClues: [],
+      mapFragments: [frag],
+      sketchStrokes: [],
+      selectedInkStreamId: 'ink_test_ls_ambush',
+      warRoomRealtime: false,
+    });
+    openWarRoomFromSandbox();
+  };
+
+  const launchSupplyCutScenario = () => {
+    grantAbundantResources();
+    const mingMain: InkStream = {
+      id: 'ink_test_ming_starve',
+      name: 'Chủ Lực Minh Chờ Lương',
+      faction: 'ming',
+      role: 'combat',
+      troops: testMingTroops,
+      maxTroops: testMingTroops,
+      morale: 90,
+      supplyLevel: 65,
+      stamina: 85,
+      formMode: 'balanced',
+      speedMode: 'slow',
+      trail: [{ x: 56.2, y: 47.8 }, { x: 55.6, y: 48.0 }],
+      waypoints: [{ x: 54.4, y: 48.2 }],
+      ambushCharge: 0,
+      isSupplyCut: false,
+      isTrapped: false,
+    };
+    const mingSupply: InkStream = {
+      id: 'ink_test_ming_supply',
+      name: 'Mạch Lương Tây Đô',
+      faction: 'ming',
+      role: 'supply',
+      troops: 240,
+      maxTroops: 240,
+      morale: 80,
+      supplyLevel: 100,
+      stamina: 100,
+      formMode: 'narrow',
+      speedMode: 'normal',
+      trail: [{ x: 59.2, y: 47.0 }, { x: 58.4, y: 47.3 }],
+      waypoints: [{ x: 55.8, y: 48.0 }],
+      ambushCharge: 0,
+      isSupplyCut: false,
+      linkedTargetStreamId: 'ink_test_ming_starve',
+      isTrapped: false,
+    };
+    const lsRaider: InkStream = {
+      id: 'ink_test_ls_raider',
+      name: 'Kỵ Binh Đoạn Lương',
+      faction: 'lam_son',
+      role: 'combat',
+      troops: Math.max(300, Math.round(testLsTroops * 0.6)),
+      maxTroops: Math.max(300, Math.round(testLsTroops * 0.6)),
+      morale: 100,
+      supplyLevel: 100,
+      stamina: 100,
+      formMode: 'narrow',
+      speedMode: 'fast',
+      trail: [{ x: 57.5, y: 48.8 }],
+      waypoints: [{ x: 57.6, y: 47.4 }],
+      ambushCharge: 0,
+      isSupplyCut: false,
+      isTrapped: false,
+    };
+    const frag: MapIntelFragment = {
+      id: 'frag_test_supply',
+      clueId: 'clue_test_supply',
+      label: 'Tuyến Tây Đô (Vận lương)',
+      capturedDateLabel: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`,
+      center: { x: 58.1, y: 47.4 },
+      radiusPct: 5.6,
+      seed: 99,
+      liveReveal: true,
+      snapshotTrails: [],
+    };
+    useGameStore.setState({
+      inkStreams: [lsRaider, mingMain, mingSupply],
+      mingCampaigns: [],
+      intelClues: [],
+      mapFragments: [frag],
+      sketchStrokes: [],
+      selectedInkStreamId: 'ink_test_ls_raider',
+      warRoomRealtime: false,
+    });
+    openWarRoomFromSandbox();
+  };
+
+  const launchIntelPuzzleScenario = () => {
+    launchStandardInkWar();
+    const dateLabel = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+    const extraClues: IntelClue[] = [
+      {
+        id: 'clue_puzzle_camp',
+        createdDayLabel: dateLabel,
+        kind: 'camp_supply',
+        title: 'Quân Minh hạ trại chờ lương ở Tây Đô',
+        body: `Trinh sát Vọng Gác báo tin chủ lực Minh đang giảm tốc tại Tây Đô chờ đoàn vận lương tiếp tế.`,
+        targetPos: { x: 59.29, y: 47.04 },
+        districtName: 'Tây Đô',
+        decoded: false,
+      },
+      {
+        id: 'clue_puzzle_split',
+        createdDayLabel: dateLabel,
+        kind: 'split_hint',
+        title: 'Dấu hiệu tách nhánh tại Ải Quan Du',
+        body: `Phát hiện dấu vết chia hai dòng mực: một nhánh mỏng trải rộng nghi binh về hướng bắc, chủ lực ngoặt về Lam Sơn.`,
+        targetPos: { x: 52.8, y: 43.3 },
+        districtName: 'Ải Quan Du',
+        decoded: false,
+      },
+    ];
+    useGameStore.setState((s) => ({
+      intelClues: [...extraClues, ...s.intelClues],
+    }));
   };
 
   // === Tab 3: Live Mechanics Sandbox Helpers ===
@@ -676,11 +889,20 @@ export const TestSandboxOverlay: React.FC = () => {
         if (c.id !== 'lam_son') return c;
         const pop = c.population ?? {
           combatTroops: c.troops,
+          trainedRoster: { swordsman: 0, spearman: 0, archer: 0, cavalry: 0, elephant: 0, scout: 0 },
           idleLaborers: 100,
           farmLaborers: 0,
           forgeLaborers: 0,
           swappedCombatants: 0,
           unfitPopulation: 80,
+        };
+        const prevRoster = pop.trainedRoster ?? {
+          swordsman: 0,
+          spearman: 0,
+          archer: 0,
+          cavalry: 0,
+          elephant: 0,
+          scout: 0,
         };
         return {
           ...c,
@@ -688,6 +910,12 @@ export const TestSandboxOverlay: React.FC = () => {
           population: {
             ...pop,
             combatTroops: pop.combatTroops + 500,
+            trainedRoster: {
+              ...prevRoster,
+              swordsman: (prevRoster.swordsman ?? 0) + 200,
+              spearman: (prevRoster.spearman ?? 0) + 150,
+              archer: (prevRoster.archer ?? 0) + 150,
+            },
             idleLaborers: pop.idleLaborers + 300,
           },
         };
@@ -711,19 +939,27 @@ export const TestSandboxOverlay: React.FC = () => {
     useGameStore.setState({ suspicion: value });
   };
 
-  const triggerTestMingRaid = () => {
-    setShowMainMenu(false);
-    setShowIntroCinematic(false);
-    setTutorialDismissed(true);
-    setTestSandboxOpen(false);
-    useGameStore.setState({
-      pendingMingRaid: {
-        sourceName: 'Thành Tây Đô (Test)',
-        cityId: 'lam_son',
-        cityName: 'Lam Sơn',
-        enemyTroops: 650,
-      },
-    });
+  const triggerTestMingCampaign = () => {
+    useGameStore.getState().spawnNewMingCampaign();
+    openWarRoomFromSandbox();
+  };
+
+  const scoutAllThanhHoa = () => {
+    const revealed: Record<string, number> = {};
+    for (const d of ALL_DISTRICTS) {
+      revealed[d.id] = 1;
+    }
+    useGameStore.setState((s) => ({
+      scoutedRegionIds: { ...s.scoutedRegionIds, ...revealed },
+    }));
+  };
+
+  const enterWarRoomSandbox = () => {
+    grantAbundantResources();
+    grantTroopsAndPop();
+    unlockAllGenerals();
+    useGameStore.getState().initWarRoomSession();
+    openWarRoomFromSandbox();
   };
 
   const enterShowcase3DBase = () => {
@@ -755,42 +991,6 @@ export const TestSandboxOverlay: React.FC = () => {
 
   const selectedBuildingSpec = useMemo(() => BASE_BUILDING_CATALOG[selectedBuilding], [selectedBuilding]);
   const unlockedGeneralsCount = useMemo(() => generals.filter((g) => g.unlocked).length, [generals]);
-
-  // If a 3D test battle is running, render the battle modal + an immediate Abort button
-  if (activeTestBattle) {
-    return (
-      <>
-        {activeTestBattle.type === 'ambush' && (
-          <Ambush3DModal
-            initialState={activeTestBattle.state}
-            onComplete={() => setActiveTestBattle(null)}
-            onRetreatToDefense={() => setActiveTestBattle(null)}
-          />
-        )}
-        {activeTestBattle.type === 'defense' && (
-          <Defense3DModal
-            initialState={activeTestBattle.state}
-            onComplete={() => setActiveTestBattle(null)}
-          />
-        )}
-        {activeTestBattle.type === 'siege' && (
-          <Siege3DModal
-            initialState={activeTestBattle.state}
-            onComplete={() => setActiveTestBattle(null)}
-            onClose={() => setActiveTestBattle(null)}
-          />
-        )}
-        <button
-          type="button"
-          onClick={() => setActiveTestBattle(null)}
-          className="fixed top-4 right-4 z-[2970] px-4 py-2 rounded-lg bg-[#8c2d19] hover:bg-[#a6361f] text-[#fcf4e4] text-xs font-bold shadow-xl border border-[#f59e0b]/40 flex items-center gap-2 cursor-pointer"
-        >
-          <X size={15} />
-          <span>Thoát Trận Test</span>
-        </button>
-      </>
-    );
-  }
 
   return (
     <div className="fixed inset-0 z-[2950] flex flex-col bg-[#161310] text-[#f4ead5] font-serif select-none">
@@ -828,7 +1028,7 @@ export const TestSandboxOverlay: React.FC = () => {
             }`}
           >
             <Swords size={14} />
-            <span>Chiến Đấu 3D</span>
+            <span>Dòng Mực Chiến Sự</span>
           </button>
           <button
             type="button"
@@ -1137,143 +1337,149 @@ export const TestSandboxOverlay: React.FC = () => {
       {activeTab === 'combat' && (
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-5xl mx-auto space-y-6">
-            <div className="p-4 rounded-lg bg-[#1f1a15] border border-[#8c6b44]/40 text-xs text-[#d6c6ac]">
-              Các trận chiến dưới đây chạy hoàn toàn trên trạng thái giả lập cục bộ — <strong className="text-[#fde68a]">không ảnh hưởng bản lưu chính</strong>. Bấm <strong>Thoát Trận Test</strong> bất kỳ lúc nào để quay lại.
+            <div className="p-4 rounded-lg bg-[#1f1a15] border border-[#8c6b44]/40 text-xs text-[#d6c6ac] space-y-2">
+              <div>
+                Khu vực thử nghiệm cơ chế <strong className="text-[#fde68a]">Sa Bàn Chiến Sự 2D — Dòng Mực Chảy &amp; Tình Báo Sống</strong>. Mỗi kịch bản sẽ nạp thẳng dữ liệu chiến sự mới vào Sa Bàn để test thực tế.
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-[#8c6b44]/25">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span>Quân Lam Sơn:</span>
+                    <strong className="text-[#fde68a]">{testLsTroops}</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={300}
+                    max={2500}
+                    step={50}
+                    value={testLsTroops}
+                    onChange={(e) => setTestLsTroops(Number(e.target.value))}
+                    className="w-full accent-[#f59e0b]"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span>Quân Minh:</span>
+                    <strong className="text-[#fca5a5]">{testMingTroops}</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={600}
+                    max={3500}
+                    step={100}
+                    value={testMingTroops}
+                    onChange={(e) => setTestMingTroops(Number(e.target.value))}
+                    className="w-full accent-[#ef4444]"
+                  />
+                </div>
+                <div>
+                  <div className="mb-1">Học thuyết Quân Minh:</div>
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        { id: 'random', label: 'Ngẫu nhiên' },
+                        { id: 'pincer', label: 'Gọng kìm' },
+                        { id: 'feint_flank', label: 'Nghi binh' },
+                        { id: 'supply_march', label: 'Chờ lương' },
+                        { id: 'blitz', label: 'Đánh nhanh' },
+                      ] as const
+                    ).map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => setTestDoctrine(d.id)}
+                        className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${
+                          testDoctrine === d.id
+                            ? 'bg-[#f59e0b] text-[#1a1209]'
+                            : 'bg-black/30 text-[#d6c6ac] hover:bg-white/10'
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {/* 1. Phục Kích 3D */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* 1. Sa Bàn Tiêu Chuẩn */}
               <div className="p-5 rounded-xl bg-[#1f1a15] border border-[#8c6b44]/45 flex flex-col justify-between gap-4">
-                <div className="space-y-3">
+                <div className="space-y-2">
                   <div className="flex items-center gap-2 text-[#fde68a] font-black text-base">
                     <Compass className="w-5 h-5 text-[#f59e0b]" />
-                    <span>1. Phục Kích 3D</span>
+                    <span>1. Sa Bàn Chiến Sự Tiêu Chuẩn</span>
                   </div>
                   <p className="text-xs text-[#c2b299] leading-relaxed">
-                    Địa hình rừng núi hẹp, điều khiển từng đội quân đánh chặn giặc Minh trên đường hành quân.
+                    Khởi tạo đợt tiến công Minh theo học thuyết đã chọn cùng 2 dòng mực Lam Sơn, tạm dừng để bạn vẽ lộ trình, đổi hình thái và thử Real-time.
                   </p>
-                  <div className="space-y-2 pt-2 text-xs">
-                    <label className="flex items-center justify-between">
-                      <span>Quân Lam Sơn:</span>
-                      <strong className="text-[#fde68a]">{ambushLsTroops}</strong>
-                    </label>
-                    <input
-                      type="range"
-                      min={100}
-                      max={1500}
-                      step={50}
-                      value={ambushLsTroops}
-                      onChange={(e) => setAmbushLsTroops(Number(e.target.value))}
-                      className="w-full accent-[#f59e0b]"
-                    />
-                    <label className="flex items-center justify-between">
-                      <span>Quân Minh:</span>
-                      <strong className="text-[#fca5a5]">{ambushMingTroops}</strong>
-                    </label>
-                    <input
-                      type="range"
-                      min={100}
-                      max={1500}
-                      step={50}
-                      value={ambushMingTroops}
-                      onChange={(e) => setAmbushMingTroops(Number(e.target.value))}
-                      className="w-full accent-[#ef4444]"
-                    />
-                  </div>
                 </div>
                 <button
                   type="button"
-                  onClick={launchAmbushTest}
+                  onClick={launchStandardInkWar}
                   className="w-full py-2.5 rounded-lg bg-[#8c2d19] hover:bg-[#a6361f] text-[#fef08a] font-bold text-xs cursor-pointer transition"
                 >
-                  Bắt Đầu Phục Kích 3D
+                  Vào Sa Bàn Tiêu Chuẩn
                 </button>
               </div>
 
-              {/* 2. Phòng Thủ Căn Cứ 3D */}
+              {/* 2. Tập Kích Mạn Sườn & Gọng Kìm */}
               <div className="p-5 rounded-xl bg-[#1f1a15] border border-[#8c6b44]/45 flex flex-col justify-between gap-4">
-                <div className="space-y-3">
+                <div className="space-y-2">
                   <div className="flex items-center gap-2 text-[#fde68a] font-black text-base">
-                    <Shield className="w-5 h-5 text-[#38bdf8]" />
-                    <span>2. Phòng Thủ Căn Cứ 3D</span>
+                    <GitBranch className="w-5 h-5 text-[#2dd4bf]" />
+                    <span>2. Tập Kích Mạn Sườn &amp; Gọng Kìm</span>
                   </div>
                   <p className="text-xs text-[#c2b299] leading-relaxed">
-                    Thử nghiệm tường thành, cổng, chòi canh, bẫy chông và tung quân dự bị giữ căn cứ Lam Sơn mẫu.
+                    Đặt sẵn dòng mực Minh kéo dài ngang Thọ Xuân và 2 mũi Lam Sơn (1 mũi đã tụ phục kích 95% ở sườn Bắc, 1 mũi ép sườn Nam). Bật Real-time để xem hiệu ứng ngấm mạn sườn, gọng kìm x2 và chẻ đôi!
                   </p>
-                  <div className="space-y-2 pt-2 text-xs">
-                    <label className="flex items-center justify-between">
-                      <span>Quân Minh tấn công:</span>
-                      <strong className="text-[#fca5a5]">{defenseMingTroops}</strong>
-                    </label>
-                    <input
-                      type="range"
-                      min={200}
-                      max={2000}
-                      step={100}
-                      value={defenseMingTroops}
-                      onChange={(e) => setDefenseMingTroops(Number(e.target.value))}
-                      className="w-full accent-[#ef4444]"
-                    />
-                  </div>
                 </div>
                 <button
                   type="button"
-                  onClick={launchDefenseTest}
-                  className="w-full py-2.5 rounded-lg bg-[#8c2d19] hover:bg-[#a6361f] text-[#fef08a] font-bold text-xs cursor-pointer transition"
+                  onClick={launchFlankAmbushScenario}
+                  className="w-full py-2.5 rounded-lg bg-[#0f766e] hover:bg-[#0d9488] text-[#fefce8] font-bold text-xs cursor-pointer transition"
                 >
-                  Bắt Đầu Phòng Thủ 3D
+                  Mở Kịch Bản Tập Kích &amp; Gọng Kìm
                 </button>
               </div>
 
-              {/* 3. Công Thành 3D */}
+              {/* 3. Cắt Mạch Lương Thảo */}
               <div className="p-5 rounded-xl bg-[#1f1a15] border border-[#8c6b44]/45 flex flex-col justify-between gap-4">
-                <div className="space-y-3">
+                <div className="space-y-2">
                   <div className="flex items-center gap-2 text-[#fde68a] font-black text-base">
-                    <Flame className="w-5 h-5 text-[#fb923c]" />
-                    <span>3. Công Thành 3D</span>
+                    <Package className="w-5 h-5 text-[#eab308]" />
+                    <span>3. Cắt Mạch Lương Thảo (Mực Vàng)</span>
                   </div>
                   <p className="text-xs text-[#c2b299] leading-relaxed">
-                    Triển khai Đao/Giáo/Cung/Kỵ/Tượng Binh công phá thành lũy quân Minh theo từng cấp độ kiên cố.
+                    Chủ lực Minh đang đi chậm chờ tiếp tế từ Thành Tây Đô; đoàn vận lương mảnh màu vàng đang nối ra. Cho mũi kỵ binh Lam Sơn cắt ngang để thấy chủ lực địch bị khô mực.
                   </p>
-                  <div className="space-y-2 pt-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span>Cấp Thành Minh:</span>
-                      <div className="flex gap-1">
-                        {([1, 2, 3, 4] as const).map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => setSiegeTier(t)}
-                            className={`px-2 py-0.5 rounded font-bold cursor-pointer ${
-                              siegeTier === t ? 'bg-[#f59e0b] text-[#1a1209]' : 'bg-black/30 text-[#d6c6ac]'
-                            }`}
-                          >
-                            {t}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <label className="flex items-center justify-between">
-                      <span>Quân Lam Sơn:</span>
-                      <strong className="text-[#fde68a]">{siegeLsTroops}</strong>
-                    </label>
-                    <input
-                      type="range"
-                      min={200}
-                      max={3000}
-                      step={100}
-                      value={siegeLsTroops}
-                      onChange={(e) => setSiegeLsTroops(Number(e.target.value))}
-                      className="w-full accent-[#f59e0b]"
-                    />
-                  </div>
                 </div>
                 <button
                   type="button"
-                  onClick={launchSiegeTest}
-                  className="w-full py-2.5 rounded-lg bg-[#8c2d19] hover:bg-[#a6361f] text-[#fef08a] font-bold text-xs cursor-pointer transition"
+                  onClick={launchSupplyCutScenario}
+                  className="w-full py-2.5 rounded-lg bg-[#a16207] hover:bg-[#ca8a04] text-[#fefce8] font-bold text-xs cursor-pointer transition"
                 >
-                  Bắt Đầu Công Thành 3D
+                  Mở Kịch Bản Cắt Mạch Lương
+                </button>
+              </div>
+
+              {/* 4. Trinh Thám & Giải Mã Mảnh Bản Đồ */}
+              <div className="p-5 rounded-xl bg-[#1f1a15] border border-[#8c6b44]/45 flex flex-col justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-[#fde68a] font-black text-base">
+                    <Eye className="w-5 h-5 text-[#38bdf8]" />
+                    <span>4. Giải Đố Tình Báo &amp; Bút Vẽ Suy Luận</span>
+                  </div>
+                  <p className="text-xs text-[#c2b299] leading-relaxed">
+                    Nạp sẵn 3 mật báo Vọng Gác chưa giải mã (xuất phát, hạ trại chờ lương, dấu hiệu tách nhánh) để test giải mã mảnh giấy xé, bút dự đoán địch và bút quân lương vàng.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={launchIntelPuzzleScenario}
+                  className="w-full py-2.5 rounded-lg bg-[#1e3a8a] hover:bg-[#1d4ed8] text-[#dbeafe] font-bold text-xs cursor-pointer transition"
+                >
+                  Mở Kịch Bản Tình Báo Sống
                 </button>
               </div>
             </div>
@@ -1285,7 +1491,7 @@ export const TestSandboxOverlay: React.FC = () => {
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Live Snapshot */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
               <div className="p-3 rounded-lg bg-[#1f1a15] border border-[#8c6b44]/35">
                 <div className="text-[#a8987e]">Thời gian hiện tại</div>
                 <div className="text-base font-black text-[#fde68a] mt-0.5">
@@ -1308,6 +1514,12 @@ export const TestSandboxOverlay: React.FC = () => {
                   {unlockedGeneralsCount} / {generals.length}
                 </div>
               </div>
+              <div className="p-3 rounded-lg bg-[#1f1a15] border border-[#8c6b44]/35">
+                <div className="text-[#a8987e]">Dòng mực / Mật báo</div>
+                <div className="text-base font-black text-[#fde68a] mt-0.5">
+                  {inkStreams.length} dòng · {intelClues.length} tin
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -1328,7 +1540,7 @@ export const TestSandboxOverlay: React.FC = () => {
                   onClick={grantTroopsAndPop}
                   className="w-full py-2 px-3 rounded bg-black/35 hover:bg-white/10 border border-[#8c6b44]/40 text-xs font-bold text-left cursor-pointer"
                 >
-                  +500 Quân &amp; +300 Dân tại Lam Sơn
+                  +500 Quân (Đao/Giáo/Cung) &amp; +300 Dân Lam Sơn
                 </button>
                 <button
                   type="button"
@@ -1339,10 +1551,10 @@ export const TestSandboxOverlay: React.FC = () => {
                 </button>
               </div>
 
-              {/* Thời gian & Sự kiện */}
+              {/* Thời gian, Trinh thám & Sự kiện */}
               <div className="p-5 rounded-xl bg-[#1f1a15] border border-[#8c6b44]/40 space-y-3">
                 <div className="flex items-center gap-2 font-black text-sm text-[#fde68a]">
-                  <FastForward size={16} /> <span>Thời Gian &amp; Độ Nghi Ngờ</span>
+                  <FastForward size={16} /> <span>Thời Gian, Do Thám &amp; Chiến Sự</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {[1, 10, 30].map((d) => (
@@ -1374,10 +1586,17 @@ export const TestSandboxOverlay: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={triggerTestMingRaid}
+                  onClick={scoutAllThanhHoa}
+                  className="w-full py-2 px-3 rounded bg-[#0f766e]/70 hover:bg-[#0d9488] border border-[#2dd4bf]/30 text-xs font-bold text-[#ccfbf1] text-left cursor-pointer"
+                >
+                  Do thám toàn bộ huyện Thanh Hóa ({ALL_DISTRICTS.length} huyện)
+                </button>
+                <button
+                  type="button"
+                  onClick={triggerTestMingCampaign}
                   className="w-full py-2 px-3 rounded bg-[#7f1d1d]/80 hover:bg-[#991b1b] border border-[#f87171]/40 text-xs font-bold text-[#fee2e2] text-left cursor-pointer"
                 >
-                  Kích hoạt Đợt Càn Quét Giặc Minh ngay
+                  Sinh Đợt Tiến Công Minh Mới (Dòng Mực)
                 </button>
               </div>
 
@@ -1386,6 +1605,13 @@ export const TestSandboxOverlay: React.FC = () => {
                 <div className="flex items-center gap-2 font-black text-sm text-[#fde68a]">
                   <MapIcon size={16} /> <span>Vào Cảnh Thực Tế</span>
                 </div>
+                <button
+                  type="button"
+                  onClick={enterWarRoomSandbox}
+                  className="w-full py-2.5 px-3 rounded bg-[#141b2d] hover:bg-[#1e293b] border border-[#f59e0b]/40 text-[#fef08a] text-xs font-bold text-left cursor-pointer"
+                >
+                  Mở Sa Bàn Chiến Sự 2D (Dòng Mực Chảy)
+                </button>
                 <button
                   type="button"
                   onClick={enterShowcase3DBase}
