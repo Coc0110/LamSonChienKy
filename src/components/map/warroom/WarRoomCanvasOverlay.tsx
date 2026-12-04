@@ -310,7 +310,8 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
               ctx.lineWidth = 2;
               ctx.font = 'bold 11px serif';
               ctx.textAlign = 'center';
-              const label = ms.role === 'supply' ? `Lương (${ms.troops})` : `${ms.troops}`;
+              const displayTroops = Math.ceil(ms.troops);
+              const label = ms.role === 'supply' ? `Lương (${displayTroops})` : `${displayTroops}`;
               ctx.strokeText(label, hp.x, hp.y - headWidthPx * 0.75 - 4);
               ctx.fillText(label, hp.x, hp.y - headWidthPx * 0.75 - 4);
             }
@@ -359,7 +360,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             ctx.font = 'bold 11px serif';
             ctx.textAlign = 'center';
             const badge = m.isStealthedAmbush ? ` [ẨN PHỤC]` : '';
-            const label = `${s.troops}${badge}`;
+            const label = `${Math.ceil(s.troops)}${badge}`;
             ctx.strokeStyle = '#fcf4e4';
             ctx.lineWidth = 3;
             ctx.strokeText(label, hp.x, hp.y - headWidthPx * 0.75 - 5);

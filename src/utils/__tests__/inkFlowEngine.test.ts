@@ -181,4 +181,71 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(frag.liveReveal === true && frag.radiusPct > 1.2, 'Expected valid torn-paper fragment');
 }
 
-console.log('PASS: inkFlowEngine.test.ts (all 7 test suites passed)');
+// 8. Real-time 50ms ticks (deltaDays = 0.00208): lone 400-troop branch charging into 1800 Ming loses & takes continuous real casualties
+{
+  let streams: InkStream[] = [
+    makeStream({
+      id: 'ls_lone',
+      faction: 'lam_son',
+      troops: 400,
+      formMode: 'narrow',
+      trail: [{ x: 50, y: 50 }],
+    }),
+    makeStream({
+      id: 'ming_big',
+      faction: 'ming',
+      troops: 1800,
+      formMode: 'balanced',
+      trail: [{ x: 49.4, y: 50 }, { x: 50, y: 50 }, { x: 50.6, y: 50 }, { x: 51.2, y: 50 }],
+    }),
+  ];
+
+  for (let tick = 0; tick < 300; tick++) {
+    streams = stepInkStreams(streams, 0.00208, () => 'plains').streams;
+  }
+  const lsAfter = streams.find(s => s.id === 'ls_lone');
+  const mingAfter = streams.find(s => s.id === 'ming_big')!;
+  const lsRemaining = lsAfter ? lsAfter.troops : 0;
+  assert(lsRemaining < 350, `Lone 400-troop branch must take real casualties at 50ms ticks (got ${lsRemaining})`);
+  assert(mingAfter.troops < 1800 && mingAfter.troops > 1400, `Large Ming force should take some flank damage but survive easily (got ${mingAfter.troops})`);
+  assert((400 - lsRemaining) / 400 > (1800 - mingAfter.troops) / 1800, 'Lone small branch must suffer higher relative loss than 1800 Ming');
+}
+
+// 9. True 2-sided pincer (450 + 450) inflicts dramatically more damage on Ming & saves Lam Son troops vs single 450 flank
+{
+  const makeMingTarget = () =>
+    makeStream({
+      id: 'ming_target',
+      faction: 'ming',
+      troops: 1500,
+      formMode: 'wide',
+      trail: [{ x: 49.4, y: 50 }, { x: 50, y: 50 }, { x: 50.4, y: 50 }, { x: 51.2, y: 50 }],
+    });
+
+  let singleStreams: InkStream[] = [
+    makeStream({ id: 'ls_a', faction: 'lam_son', troops: 450, formMode: 'narrow', trail: [{ x: 50, y: 50 }] }),
+    makeMingTarget(),
+  ];
+  let pincerStreams: InkStream[] = [
+    makeStream({ id: 'ls_a', faction: 'lam_son', troops: 450, formMode: 'narrow', trail: [{ x: 50, y: 50 }] }),
+    makeStream({ id: 'ls_b', faction: 'lam_son', troops: 450, formMode: 'narrow', trail: [{ x: 50.3, y: 50.05 }] }),
+    makeMingTarget(),
+  ];
+
+  for (let tick = 0; tick < 250; tick++) {
+    singleStreams = stepInkStreams(singleStreams, 0.00208, () => 'plains').streams;
+    pincerStreams = stepInkStreams(pincerStreams, 0.00208, () => 'plains').streams;
+  }
+
+  const mingSingle = singleStreams.find(s => s.id === 'ming_target')?.troops ?? 0;
+  const mingPincer = pincerStreams
+    .filter(s => s.faction === 'ming')
+    .reduce((sum, s) => sum + s.troops, 0);
+  const lsSingleA = singleStreams.find(s => s.id === 'ls_a')?.troops ?? 0;
+  const lsPincerA = pincerStreams.find(s => s.id === 'ls_a')?.troops ?? 0;
+
+  assert(mingPincer < mingSingle - 120, `2-sided pincer (${mingPincer}) must inflict much more Ming damage than single flank (${mingSingle})`);
+  assert(lsPincerA > lsSingleA + 20, `2-sided pincer must reduce counter-casualties on each branch (${lsPincerA} vs ${lsSingleA})`);
+}
+
+console.log('PASS: inkFlowEngine.test.ts (all 9 test suites passed)');

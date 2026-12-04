@@ -353,7 +353,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ activeTool, onChangeTool
             >
               {playerStreams.map(ps => (
                 <option key={ps.id} value={ps.id}>
-                  {ps.name} ({ps.troops})
+                  {ps.name} ({Math.ceil(ps.troops)})
                 </option>
               ))}
             </select>
@@ -410,7 +410,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ activeTool, onChangeTool
               title={`Hợp lưu với ${mergePartner.name}`}
             >
               <GitMerge size={13} />
-              <span>Hợp Lưu ({mergePartner.troops})</span>
+              <span>Hợp Lưu ({Math.ceil(mergePartner.troops)})</span>
             </button>
           )}
         </div>

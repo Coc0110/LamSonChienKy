@@ -448,13 +448,14 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
         const linked = byFormationId.get(f.id);
         if (!linked) return f;
         const head = linked.trail[linked.trail.length - 1];
-        if (linked.troops === f.totalTroops && Math.round(linked.morale) === Math.round(f.morale ?? 100)) {
+        const linkedTroops = Math.round(linked.troops);
+        if (linkedTroops === f.totalTroops && Math.round(linked.morale) === Math.round(f.morale ?? 100)) {
           return f;
         }
         formationsChanged = true;
         return {
           ...f,
-          totalTroops: linked.troops,
+          totalTroops: linkedTroops,
           morale: Math.round(linked.morale),
           ...(head && f.mapPosition
             ? { mapPosition: { ...f.mapPosition, x: head.x, y: head.y } }

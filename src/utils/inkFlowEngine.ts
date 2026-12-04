@@ -239,7 +239,7 @@ export function splitInkStream(
 }
 
 export function mergeInkStreams(primary: InkStream, secondary: InkStream): InkStream {
-  const total = primary.troops + secondary.troops;
+  const total = Math.round(primary.troops + secondary.troops);
   const w1 = primary.troops / Math.max(1, total);
   const w2 = secondary.troops / Math.max(1, total);
   return {
@@ -310,6 +310,18 @@ function isRetreatBlocked(
   return false;
 }
 
+function computeEffectivePower(stream: InkStream, metrics: StreamVisualMetrics): number {
+  const routMul = stream.morale <= 15 ? 0.5 : 1.0;
+  return (
+    Math.sqrt(Math.max(1, stream.troops)) *
+    (0.45 + 0.55 * metrics.density) *
+    (0.4 + 0.6 * (stream.morale / 100)) *
+    (0.55 + 0.45 * (stream.supplyLevel / 100)) *
+    (0.7 + 0.3 * (stream.stamina / 100)) *
+    routMul
+  );
+}
+
 export interface StepInkStreamsResult {
   streams: InkStream[];
   notices: string[];
@@ -323,6 +335,27 @@ export function stepInkStreams(
   const notices: string[] = [];
   if (deltaDays <= 0 || inputStreams.length === 0) {
     return { streams: inputStreams, notices };
+  }
+
+  // Detect active combat engagement before movement so colliding streams lock & fight
+  const preEngaged = new Set<string>();
+  for (let i = 0; i < inputStreams.length; i++) {
+    const a = inputStreams[i];
+    if (a.troops < 0.5 || a.role === 'supply') continue;
+    const aHead = a.trail[a.trail.length - 1];
+    if (!aHead) continue;
+    const aM = computeStreamVisualMetrics(a);
+    for (let j = 0; j < inputStreams.length; j++) {
+      if (i === j) continue;
+      const b = inputStreams[j];
+      if (b.troops < 0.5 || a.faction === b.faction || b.role === 'supply') continue;
+      const bM = computeStreamVisualMetrics(b);
+      const contact = (aM.widthPct + bM.widthPct) * 0.65 + 0.12;
+      if (b.trail.some(pt => distPt(aHead, pt) <= contact)) {
+        preEngaged.add(a.id);
+        preEngaged.add(b.id);
+      }
+    }
   }
 
   // 1. Movement, stamina, supply, and ambush charging
@@ -369,7 +402,8 @@ export function stepInkStreams(
     const modeMul = SPEED_MODE_MULTIPLIER[s.speedMode] ?? 1.0;
     const supplyMul = s.supplyLevel < 30 ? 0.55 : s.isSupplyCut ? 0.72 : 1.0;
     const staminaMul = s.stamina < 25 ? 0.65 : 1.0;
-    const speedPct = BASE_SPEED_PCT_PER_DAY * terrainMul * modeMul * supplyMul * staminaMul;
+    const combatDragMul = preEngaged.has(s.id) ? 0.2 : 1.0;
+    const speedPct = BASE_SPEED_PCT_PER_DAY * terrainMul * modeMul * supplyMul * staminaMul * combatDragMul;
 
     if (speedPct > 0 && s.waypoints.length > 0) {
       let remaining = speedPct * deltaDays;
@@ -406,13 +440,23 @@ export function stepInkStreams(
     damageAcc.set(id, prev);
   };
 
-  const bodyHitCount = new Map<string, number>();
+  interface FlankHit {
+    attackerIdx: number;
+    defenderIdx: number;
+    bestSeg: number;
+    bestPt: InkPoint;
+    bestDist: number;
+    contactDist: number;
+  }
+
+  const flankHits: FlankHit[] = [];
+  const flankersByTarget = new Map<string, number>();
   const pendingSplits: Array<{ targetId: string; segIdx: number; attackerId: string }> = [];
   const engagedIds = new Set<string>();
 
   for (let i = 0; i < movedStreams.length; i++) {
     const a = movedStreams[i];
-    if (a.troops <= 0) continue;
+    if (a.troops < 0.5) continue;
     const aMetrics = computeStreamVisualMetrics(a);
     const aHead = a.trail[a.trail.length - 1];
     if (!aHead) continue;
@@ -420,7 +464,7 @@ export function stepInkStreams(
     for (let j = 0; j < movedStreams.length; j++) {
       if (i === j) continue;
       const b = movedStreams[j];
-      if (b.troops <= 0 || a.faction === b.faction) continue;
+      if (b.troops < 0.5 || a.faction === b.faction) continue;
       const bMetrics = computeStreamVisualMetrics(b);
       const bHead = b.trail[b.trail.length - 1];
       if (!bHead) continue;
@@ -447,19 +491,25 @@ export function stepInkStreams(
 
       if (a.role === 'supply') continue;
 
-      // Rule A: Head-to-Head clash (avoid double counting by doing only when i < j for head-head)
+      // Rule A: Head-to-Head clash (avoid double counting by doing only when i < j)
       const headDist = distPt(aHead, bHead);
       if (headDist <= contactDist) {
         if (i < j) {
           engagedIds.add(a.id);
           engagedIds.add(b.id);
-          const aForce = aMetrics.density * (0.55 + a.morale / 160);
-          const bForce = bMetrics.density * (0.55 + b.morale / 160);
-          const ratioAB = clamp(aForce / Math.max(0.1, bForce), 0.35, 2.8);
-          const ratioBA = clamp(bForce / Math.max(0.1, aForce), 0.35, 2.8);
+          const aPower = computeEffectivePower(a, aMetrics);
+          const bPower = computeEffectivePower(b, bMetrics);
+          const aRoutVuln = a.morale <= 15 ? 1.4 : 1.0;
+          const bRoutVuln = b.morale <= 15 ? 1.4 : 1.0;
 
-          addDamage(b.id, BASE_BATTLE_RATE * ratioAB * deltaDays, 12 * ratioAB * deltaDays);
-          addDamage(a.id, BASE_BATTLE_RATE * ratioBA * deltaDays, 12 * ratioBA * deltaDays);
+          const dmgToB = BASE_BATTLE_RATE * clamp(aPower / Math.max(4, bPower), 0.25, 4.0) * (0.65 + aMetrics.density * 0.5) * bRoutVuln * deltaDays;
+          const dmgToA = BASE_BATTLE_RATE * clamp(bPower / Math.max(4, aPower), 0.25, 4.0) * (0.65 + bMetrics.density * 0.5) * aRoutVuln * deltaDays;
+
+          const moraleLossB = (dmgToB / Math.max(20, b.troops)) * 180 + 4 * deltaDays;
+          const moraleLossA = (dmgToA / Math.max(20, a.troops)) * 180 + 4 * deltaDays;
+
+          addDamage(b.id, dmgToB, moraleLossB);
+          addDamage(a.id, dmgToA, moraleLossA);
 
           a.combatFeedback = { kind: 'head', timer: 0.7, point: lerpPt(aHead, bHead, 0.5) };
           b.combatFeedback = { kind: 'head', timer: 0.7, point: lerpPt(aHead, bHead, 0.5) };
@@ -467,7 +517,7 @@ export function stepInkStreams(
         continue;
       }
 
-      // Rule B: Flank / Body Soaking (aHead hits b's body segments before head)
+      // Rule B (pass 1): Collect all flank/body hits so pincer count is symmetric for both branches
       if (b.trail.length >= 3) {
         let bestDist = Infinity;
         let bestSeg = -1;
@@ -485,54 +535,83 @@ export function stepInkStreams(
         if (bestDist <= contactDist) {
           engagedIds.add(a.id);
           engagedIds.add(b.id);
-          const hits = (bodyHitCount.get(b.id) ?? 0) + 1;
-          bodyHitCount.set(b.id, hits);
-
-          // Body defense is weak (0.42x) => soaking speed is ~2.4x faster
-          const ambushMul = a.ambushCharge >= 0.75 ? 1.65 : 1.0;
-          const pincerMul = hits >= 2 ? 2.0 : 1.0;
-          const aForce = aMetrics.density * (0.55 + a.morale / 160);
-          const bForce = bMetrics.density * (0.55 + b.morale / 160);
-          const ratioAB = clamp(aForce / Math.max(0.1, bForce), 0.45, 3.0);
-          const soakRate = BASE_BATTLE_RATE * 2.4 * ratioAB * ambushMul * pincerMul;
-
-          addDamage(b.id, soakRate * deltaDays, (24 * ambushMul * pincerMul) * deltaDays);
-          // Defender deals reduced counter-damage to flanker
-          addDamage(a.id, BASE_BATTLE_RATE * 0.38 * bMetrics.density * deltaDays, 5 * deltaDays);
-
-          if (a.ambushCharge >= 0.75) {
-            a.ambushCharge = 0.2;
-            a.speedMode = 'normal';
-            b.combatFeedback = { kind: 'ambush', timer: 1.5, point: bestPt };
-            notices.push(`${a.name} tập kích mạn sườn ${b.name}!`);
-          } else if (hits >= 2) {
-            b.combatFeedback = { kind: 'pincer', timer: 1.3, point: bestPt };
-          } else {
-            b.combatFeedback = { kind: 'flank', timer: 0.9, point: bestPt };
-          }
-
-          // Rule C: Piercing split if narrow & dense attacker cuts deep across long body
-          if (
-            b.trail.length >= 6 &&
-            b.troops >= 80 &&
-            aMetrics.density > bMetrics.density * 1.15 &&
-            bestDist <= contactDist * 0.65 &&
-            !pendingSplits.some(p => p.targetId === b.id)
-          ) {
-            pendingSplits.push({ targetId: b.id, segIdx: bestSeg, attackerId: a.id });
-          }
+          flankersByTarget.set(b.id, (flankersByTarget.get(b.id) ?? 0) + 1);
+          flankHits.push({
+            attackerIdx: i,
+            defenderIdx: j,
+            bestSeg,
+            bestPt,
+            bestDist,
+            contactDist,
+          });
         }
       }
     }
   }
 
+  // Rule B (pass 2) & Rule C: Apply genuine flank soaking, pincer x1.85, ambush burst, and counter-damage
+  for (const hit of flankHits) {
+    const a = movedStreams[hit.attackerIdx];
+    const b = movedStreams[hit.defenderIdx];
+    const aMetrics = computeStreamVisualMetrics(a);
+    const bMetrics = computeStreamVisualMetrics(b);
+    const aPower = computeEffectivePower(a, aMetrics);
+    const bPower = computeEffectivePower(b, bMetrics);
+    const aRoutVuln = a.morale <= 15 ? 1.4 : 1.0;
+    const bRoutVuln = b.morale <= 15 ? 1.4 : 1.0;
+
+    const totalFlankers = flankersByTarget.get(b.id) ?? 1;
+    const isPincer = totalFlankers >= 2;
+    const isAmbush = a.ambushCharge >= 0.75;
+    const ambushMul = isAmbush ? 1.5 : 1.0;
+    const pincerMul = isPincer ? 1.85 : 1.0;
+
+    // Flank attack has 2.15x tactical advantage on exposed body, scaled by real power ratio!
+    const powerRatioAB = clamp(aPower / Math.max(4, bPower), 0.25, 3.6);
+    const powerRatioBA = clamp(bPower / Math.max(4, aPower), 0.25, 3.6);
+
+    const dmgToB = BASE_BATTLE_RATE * 2.15 * powerRatioAB * ambushMul * pincerMul * bRoutVuln * deltaDays;
+    // Defender fights back with real numerical strength; disrupted to 0.42x per flanker under true pincer
+    const counterDisrupt = isPincer ? 0.42 : 1.0;
+    const dmgToA = BASE_BATTLE_RATE * 0.75 * powerRatioBA * counterDisrupt * aRoutVuln * deltaDays;
+
+    const moraleLossB = (dmgToB / Math.max(20, b.troops)) * 200 + (isPincer ? 28 : 10) * ambushMul * deltaDays;
+    const moraleLossA = (dmgToA / Math.max(20, a.troops)) * 160 + 3 * deltaDays;
+
+    addDamage(b.id, dmgToB, moraleLossB);
+    addDamage(a.id, dmgToA, moraleLossA);
+
+    if (isAmbush) {
+      a.ambushCharge = 0.2;
+      a.speedMode = 'normal';
+      b.combatFeedback = { kind: 'ambush', timer: 1.5, point: hit.bestPt };
+      notices.push(`${a.name} tập kích mạn sườn ${b.name}!`);
+    } else if (isPincer) {
+      b.combatFeedback = { kind: 'pincer', timer: 1.3, point: hit.bestPt };
+    } else {
+      b.combatFeedback = { kind: 'flank', timer: 0.9, point: hit.bestPt };
+    }
+
+    // Rule C: Piercing split requires meaningful troop mass (>=25% of defender) + higher density
+    if (
+      b.trail.length >= 6 &&
+      b.troops >= 80 &&
+      a.troops >= b.troops * 0.25 &&
+      aMetrics.density > bMetrics.density * 1.15 &&
+      hit.bestDist <= hit.contactDist * 0.65 &&
+      !pendingSplits.some(p => p.targetId === b.id)
+    ) {
+      pendingSplits.push({ targetId: b.id, segIdx: hit.bestSeg, attackerId: a.id });
+    }
+  }
+
   // Rule D: Trapped / Blocked retreat check
   for (const s of movedStreams) {
-    if (!engagedIds.has(s.id) || s.troops <= 0) continue;
-    const enemies = movedStreams.filter(e => e.faction !== s.faction && e.troops > 0);
+    if (!engagedIds.has(s.id) || s.troops < 0.5) continue;
+    const enemies = movedStreams.filter(e => e.faction !== s.faction && e.troops >= 0.5);
     if (isRetreatBlocked(s, enemies, getTerrainAt)) {
       s.isTrapped = true;
-      addDamage(s.id, BASE_BATTLE_RATE * 0.85 * deltaDays, 18 * deltaDays);
+      addDamage(s.id, BASE_BATTLE_RATE * 0.65 * deltaDays, 18 * deltaDays);
       if (!s.combatFeedback) {
         const tail = s.trail[0] ?? { x: 50, y: 50 };
         s.combatFeedback = { kind: 'trapped', timer: 1.1, point: tail };
@@ -540,15 +619,15 @@ export function stepInkStreams(
     }
   }
 
-  // Apply accumulated troop & morale losses
-  let nextStreams: InkStream[] = [];
+  // Apply accumulated troop & morale losses (keep float precision so 50ms ticks never truncate to 0!)
+  const nextStreams: InkStream[] = [];
   for (const s of movedStreams) {
     const acc = damageAcc.get(s.id);
     if (acc) {
-      s.troops = Math.max(0, Math.round(s.troops - acc.troopLoss));
+      s.troops = Math.max(0, s.troops - acc.troopLoss);
       s.morale = clamp(s.morale - acc.moraleLoss, 0, 100);
     }
-    if (s.troops > 0) {
+    if (s.troops >= 0.5) {
       nextStreams.push(s);
     } else if (s.role === 'combat') {
       notices.push(`${s.name} đã tan rã hoàn toàn.`);
@@ -855,7 +934,7 @@ export function generateLiveIntelClue(
     createdDayLabel: currentDateLabel,
     kind: 'movement',
     title: `Dấu vết ${mingCombat.name} qua ${distName}`,
-    body: `Thám mã phát hiện vệt hành quân khoảng ${mingCombat.troops} quân đang ${
+    body: `Thám mã phát hiện vệt hành quân khoảng ${Math.round(mingCombat.troops)} quân đang ${
       mingCombat.speedMode === 'slow' ? 'đi chậm' : mingCombat.speedMode === 'fast' ? 'hành quân gấp' : 'tiến bước'
     } qua địa phận ${distName} ngày ${currentDateLabel}.`,
     targetPos: { ...head },
