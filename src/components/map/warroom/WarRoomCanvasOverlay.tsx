@@ -47,20 +47,78 @@ function getTornPaperPoints(
   return pts;
 }
 
-function subdividePoints(pts: L.Point[]): Array<{ x: number; y: number }> {
-  if (pts.length <= 2) return pts.map(p => ({ x: p.x, y: p.y }));
-  const out: Array<{ x: number; y: number }> = [{ x: pts[0].x, y: pts[0].y }];
-  for (let i = 1; i < pts.length - 1; i++) {
-    const p0 = pts[i];
-    const p1 = pts[i + 1];
-    const mx = (p0.x + p1.x) * 0.5;
-    const my = (p0.y + p1.y) * 0.5;
-    out.push({ x: p0.x * 0.75 + mx * 0.25, y: p0.y * 0.75 + my * 0.25 });
-    out.push({ x: mx, y: my });
+const BRUSH_STAMP_CACHE = new Map<string, HTMLCanvasElement>();
+
+function getInkBrushSprite(colorRgb: string): HTMLCanvasElement | null {
+  const cached = BRUSH_STAMP_CACHE.get(colorRgb);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return null;
+
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+
+  const half = size * 0.5;
+  const grad = ctx.createRadialGradient(half, half, half * 0.08, half, half, half);
+  grad.addColorStop(0, `rgba(${colorRgb}, 1)`);
+  grad.addColorStop(0.58, `rgba(${colorRgb}, 0.92)`);
+  grad.addColorStop(0.82, `rgba(${colorRgb}, 0.42)`);
+  grad.addColorStop(1, `rgba(${colorRgb}, 0)`);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(half, half, half, 0, Math.PI * 2);
+  ctx.fill();
+
+  BRUSH_STAMP_CACHE.set(colorRgb, c);
+  return c;
+}
+
+function catmullRomSample(
+  pts: L.Point[],
+  samplesPerSeg = 6
+): Array<{ x: number; y: number; dist: number }> {
+  if (pts.length === 0) return [];
+  if (pts.length === 1) return [{ x: pts[0].x, y: pts[0].y, dist: 0 }];
+
+  const dense: Array<{ x: number; y: number; dist: number }> = [];
+  let totalDist = 0;
+  let prevX = pts[0].x;
+  let prevY = pts[0].y;
+
+  const n = pts.length;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(n - 1, i + 2)];
+
+    const startStep = i === 0 ? 0 : 1;
+    for (let s = startStep; s <= samplesPerSeg; s++) {
+      const t = s / samplesPerSeg;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const x =
+        0.5 *
+        (2 * p1.x +
+          (-p0.x + p2.x) * t +
+          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+      const y =
+        0.5 *
+        (2 * p1.y +
+          (-p0.y + p2.y) * t +
+          (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+          (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+      totalDist += Math.hypot(x - prevX, y - prevY);
+      dense.push({ x, y, dist: totalDist });
+      prevX = x;
+      prevY = y;
+    }
   }
-  const last = pts[pts.length - 1];
-  out.push({ x: last.x, y: last.y });
-  return out;
+  return dense;
 }
 
 function drawInkRibbon(
@@ -74,90 +132,89 @@ function drawInkRibbon(
 ) {
   if (points.length === 0) return;
   const rawPx = points.map(toPx);
+  const brush = getInkBrushSprite(colorRgb);
+  const baseA = isDecoy ? alpha * 0.55 : alpha;
 
   if (rawPx.length === 1) {
-    const r = Math.max(3, headWidthPx * 0.52);
+    const d = Math.max(4, headWidthPx * 1.15);
     ctx.save();
-    const grad = ctx.createRadialGradient(rawPx[0].x, rawPx[0].y, r * 0.1, rawPx[0].x, rawPx[0].y, r * 1.35);
-    grad.addColorStop(0, `rgba(${colorRgb}, ${Math.min(0.96, alpha)})`);
-    grad.addColorStop(0.7, `rgba(${colorRgb}, ${alpha * 0.65})`);
-    grad.addColorStop(1, `rgba(${colorRgb}, 0)`);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(rawPx[0].x, rawPx[0].y, r * 1.35, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalAlpha = Math.min(0.95, baseA);
+    if (brush) {
+      ctx.drawImage(brush, rawPx[0].x - d * 0.5, rawPx[0].y - d * 0.5, d, d);
+    } else {
+      ctx.fillStyle = `rgba(${colorRgb}, ${baseA})`;
+      ctx.beginPath();
+      ctx.arc(rawPx[0].x, rawPx[0].y, d * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
     return;
   }
 
-  const pts = subdividePoints(rawPx);
-  const n = pts.length;
-  const tail = pts[0];
-  const head = pts[n - 1];
-
-  const leftPts: Array<{ x: number; y: number }> = [];
-  const rightPts: Array<{ x: number; y: number }> = [];
-
-  for (let i = 0; i < n; i++) {
-    const prev = pts[Math.max(0, i - 1)];
-    const next = pts[Math.min(n - 1, i + 1)];
-    let tx = next.x - prev.x;
-    let ty = next.y - prev.y;
-    const len = Math.hypot(tx, ty) || 1;
-    tx /= len;
-    ty /= len;
-    const nx = -ty;
-    const ny = tx;
-
-    const t = i / Math.max(1, n - 1);
-    // Calligraphy profile: fine tail (0.12) -> organic bristle swell -> full brush belly at ~0.86 -> rounded tip
-    const tipTaper = t > 0.88 ? Math.cos(((t - 0.88) / 0.12) * (Math.PI * 0.42)) : 1.0;
-    const bristle = 1.0 + 0.08 * Math.sin(i * 1.9);
-    const halfW = Math.max(0.8, headWidthPx * 0.5 * (0.12 + 0.88 * Math.pow(t, 0.72)) * tipTaper * bristle);
-
-    leftPts.push({ x: pts[i].x + nx * halfW, y: pts[i].y + ny * halfW });
-    rightPts.push({ x: pts[i].x - nx * halfW, y: pts[i].y - ny * halfW });
-  }
+  const curve = catmullRomSample(rawPx, 6);
+  const totalLen = curve[curve.length - 1]?.dist || 1;
+  const stepPx = Math.max(1.5, headWidthPx * 0.16);
+  const maxStamps = 64;
+  const effectiveStep = Math.max(stepPx, totalLen / maxStamps);
 
   ctx.save();
+  let nextStampDist = 0;
+  let idx = 0;
 
-  // Gradient from fading tail (alpha=0) -> fresh wet head (alpha)
-  const grad = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
-  const baseA = isDecoy ? alpha * 0.6 : alpha;
-  grad.addColorStop(0, `rgba(${colorRgb}, 0)`);
-  grad.addColorStop(0.25, `rgba(${colorRgb}, ${(baseA * 0.28).toFixed(3)})`);
-  grad.addColorStop(0.65, `rgba(${colorRgb}, ${(baseA * 0.82).toFixed(3)})`);
-  grad.addColorStop(1, `rgba(${colorRgb}, ${Math.min(0.96, baseA + 0.08).toFixed(3)})`);
+  while (nextStampDist <= totalLen + 0.01) {
+    const targetDist = Math.min(totalLen, nextStampDist);
+    while (idx < curve.length - 1 && curve[idx + 1].dist < targetDist) {
+      idx++;
+    }
+    const a = curve[idx];
+    const b = curve[Math.min(curve.length - 1, idx + 1)];
+    const span = b.dist - a.dist;
+    const f = span > 1e-4 ? (targetDist - a.dist) / span : 0;
+    const x = a.x + (b.x - a.x) * f;
+    const y = a.y + (b.y - a.y) * f;
 
-  // Build continuous calligraphy brush polygon
-  ctx.beginPath();
-  ctx.moveTo(leftPts[0].x, leftPts[0].y);
-  for (let i = 1; i < n; i++) ctx.lineTo(leftPts[i].x, leftPts[i].y);
-  ctx.lineTo(head.x, head.y);
-  for (let i = n - 1; i >= 0; i--) ctx.lineTo(rightPts[i].x, rightPts[i].y);
-  ctx.closePath();
+    const t = totalLen > 1e-4 ? targetDist / totalLen : 1;
+    // Calligraphy taper: fine wet bristle tail -> swelling body -> rounded head
+    const profile = 0.2 + 0.8 * Math.pow(t, 0.65);
+    const stampDiameter = Math.max(2, headWidthPx * profile);
+    // Exponential fade at tail -> full dark ink at head (overlapping stamps blend smoothly)
+    const stampAlpha = Math.min(0.82, baseA * Math.pow(t, 1.85) * 0.55);
 
-  // Subtle wet-ink bleed halo
-  ctx.strokeStyle = `rgba(${colorRgb}, ${(baseA * 0.14).toFixed(3)})`;
-  ctx.lineWidth = Math.max(1.5, headWidthPx * 0.18);
-  ctx.stroke();
+    if (stampAlpha > 0.01) {
+      ctx.globalAlpha = stampAlpha;
+      if (brush) {
+        ctx.drawImage(
+          brush,
+          x - stampDiameter * 0.5,
+          y - stampDiameter * 0.5,
+          stampDiameter,
+          stampDiameter
+        );
+      } else {
+        ctx.fillStyle = `rgba(${colorRgb}, ${stampAlpha})`;
+        ctx.beginPath();
+        ctx.arc(x, y, stampDiameter * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
-  ctx.fillStyle = grad;
-  ctx.fill();
-
-  // Fine dry-brush bristle streaks near the fading tail
-  if (n >= 5) {
-    const midIdx = Math.floor(n * 0.48);
-    ctx.strokeStyle = `rgba(${colorRgb}, ${(baseA * 0.26).toFixed(3)})`;
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(leftPts[1].x, leftPts[1].y);
-    ctx.lineTo(leftPts[midIdx].x, leftPts[midIdx].y);
-    ctx.moveTo(rightPts[1].x, rightPts[1].y);
-    ctx.lineTo(rightPts[midIdx].x, rightPts[midIdx].y);
-    ctx.stroke();
+    if (targetDist >= totalLen) break;
+    nextStampDist += effectiveStep;
   }
 
+  // Final crisp dark ink drop at exact calligraphy head
+  const head = curve[curve.length - 1];
+  const headDiam = Math.max(3, headWidthPx * 0.96);
+  ctx.globalAlpha = Math.min(0.96, baseA);
+  if (brush) {
+    ctx.drawImage(
+      brush,
+      head.x - headDiam * 0.5,
+      head.y - headDiam * 0.5,
+      headDiam,
+      headDiam
+    );
+  }
   ctx.restore();
 }
 
@@ -301,9 +358,9 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
               ctx,
               snap.points,
               toPx,
-              Math.max(4, snap.widthPct * pxPerPct * 0.72),
+              Math.max(2.5, snap.widthPct * pxPerPct * 0.65),
               snapColor,
-              snap.opacity * 0.55,
+              snap.opacity * 0.28,
               snap.role === 'decoy'
             );
           }
@@ -350,7 +407,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
 
           for (const ms of mingStreams) {
             const m = computeStreamVisualMetrics(ms);
-            const headWidthPx = Math.max(3, m.widthPct * pxPerPct * 0.85);
+            const headWidthPx = Math.max(3, m.widthPct * pxPerPct);
             const alpha = ms.isSupplyCut
               ? Math.max(0.25, m.density * 0.55)
               : 0.35 + m.density * 0.6;
@@ -377,7 +434,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
         // 4. Player ink streams & planned waypoints
         const drawPlayerStream = (s: InkStream) => {
           const m = computeStreamVisualMetrics(s);
-          const headWidthPx = Math.max(3.5, m.widthPct * pxPerPct * 0.85);
+          const headWidthPx = Math.max(3.5, m.widthPct * pxPerPct);
           const alpha = m.isStealthedAmbush ? 0.52 : 0.38 + m.density * 0.6;
 
           // Planned route

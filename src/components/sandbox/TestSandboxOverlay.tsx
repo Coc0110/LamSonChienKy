@@ -675,12 +675,12 @@ export const TestSandboxOverlay: React.FC = () => {
       formMode: 'wide',
       speedMode: 'normal',
       trail: [
-        { x: 56.6, y: 47.6 },
-        { x: 56.4, y: 47.7 },
-        { x: 56.2, y: 47.8 },
-        { x: 56.0, y: 47.9 },
-        { x: 55.8, y: 48.0 },
-        { x: 55.6, y: 48.05 },
+        { x: 56.45, y: 47.62 },
+        { x: 56.35, y: 47.67 },
+        { x: 56.25, y: 47.72 },
+        { x: 56.15, y: 47.77 },
+        { x: 56.05, y: 47.82 },
+        { x: 55.95, y: 47.87 },
       ],
       waypoints: [{ x: 54.4, y: 48.2 }],
       ambushCharge: 0,
@@ -732,9 +732,7 @@ export const TestSandboxOverlay: React.FC = () => {
       radiusPct: 2.0,
       seed: 42,
       liveReveal: true,
-      snapshotTrails: [
-        { role: 'combat', points: mingLong.trail.slice(0, 4), widthPct: 1.2, opacity: 0.65 },
-      ],
+      snapshotTrails: [],
     };
     useGameStore.setState({
       inkStreams: [lsAmbush, lsPincer, mingLong],

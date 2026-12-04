@@ -133,11 +133,27 @@ export function computeStreamVisualMetrics(stream: InkStream): StreamVisualMetri
   return { widthPct, density, visionRadiusPct, isStealthedAmbush };
 }
 
-function maxTrailPointsForStream(stream: InkStream): number {
-  const base = 8 + Math.round(Math.sqrt(Math.max(1, stream.troops)) * 0.22);
-  const speedBonus = stream.speedMode === 'fast' ? 4 : stream.speedMode === 'ambush' ? -2 : 0;
-  const formBonus = stream.formMode === 'narrow' ? 2 : stream.formMode === 'wide' ? -1 : 0;
-  return clamp(base + speedBonus + formBonus, 8, 22);
+function maxTrailLengthPct(stream: InkStream): number {
+  const base = 0.28 + Math.sqrt(Math.max(1, stream.troops)) * 0.012;
+  const speedBonus = stream.speedMode === 'fast' ? 0.15 : stream.speedMode === 'ambush' ? -0.12 : 0;
+  const formBonus = stream.formMode === 'narrow' ? 0.06 : stream.formMode === 'wide' ? -0.05 : 0;
+  return clamp(base + speedBonus + formBonus, 0.35, 0.95);
+}
+
+export function trimTrailToMaxLength(trail: InkPoint[], maxLen: number): InkPoint[] {
+  if (trail.length <= 1) return trail;
+  let acc = 0;
+  for (let i = trail.length - 1; i >= 1; i--) {
+    const segLen = distPt(trail[i - 1], trail[i]);
+    if (acc + segLen >= maxLen) {
+      const remain = maxLen - acc;
+      const ratio = segLen > 1e-8 ? clamp(remain / segLen, 0, 1) : 0;
+      const newTail = lerpPt(trail[i], trail[i - 1], ratio);
+      return [newTail, ...trail.slice(i)];
+    }
+    acc += segLen;
+  }
+  return trail;
 }
 
 function appendTrailHead(stream: InkStream, nextHead: InkPoint): InkPoint[] {
@@ -152,11 +168,7 @@ function appendTrailHead(stream: InkStream, nextHead: InkPoint): InkPoint[] {
   } else {
     trail[trail.length - 1] = { ...nextHead };
   }
-  const maxPts = maxTrailPointsForStream(stream);
-  if (trail.length > maxPts) {
-    return trail.slice(trail.length - maxPts);
-  }
-  return trail;
+  return trimTrailToMaxLength(trail, maxTrailLengthPct(stream));
 }
 
 export function splitInkStreamAtIndex(
@@ -350,8 +362,19 @@ export function stepInkStreams(
       const b = inputStreams[j];
       if (b.troops < 0.5 || a.faction === b.faction || b.role === 'supply') continue;
       const bM = computeStreamVisualMetrics(b);
-      const contact = (aM.widthPct + bM.widthPct) * 0.75 + 0.05;
-      if (b.trail.some(pt => distPt(aHead, pt) <= contact)) {
+      const contact = (aM.widthPct + bM.widthPct) * 0.48;
+      let hit = false;
+      if (b.trail.length === 1) {
+        hit = distPt(aHead, b.trail[0]) <= contact;
+      } else {
+        for (let k = 0; k < b.trail.length - 1; k++) {
+          if (pointToSegmentDist(aHead, b.trail[k], b.trail[k + 1]).dist <= contact) {
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (hit) {
         preEngaged.add(a.id);
         preEngaged.add(b.id);
       }
@@ -469,7 +492,7 @@ export function stepInkStreams(
       const bHead = b.trail[b.trail.length - 1];
       if (!bHead) continue;
 
-      const contactDist = (aMetrics.widthPct + bMetrics.widthPct) * 0.75 + 0.05;
+      const contactDist = (aMetrics.widthPct + bMetrics.widthPct) * 0.48;
 
       // Supply stream interception
       if (b.role === 'supply' && a.role === 'combat') {

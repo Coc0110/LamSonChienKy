@@ -255,4 +255,43 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(lsPincerA > lsSingleA + 20, `2-sided pincer must reduce counter-casualties on each branch (${lsPincerA} vs ${lsSingleA})`);
 }
 
-console.log('PASS: inkFlowEngine.test.ts (all 9 test suites passed)');
+// 10. No premature combat outside visual ink edges AND geometric tail retracts as head advances
+{
+  // Separated by 0.25% (larger than 0.48 * (w1 + w2) ~ 0.12%) -> zero combat loss
+  const sepRes = stepInkStreams(
+    [
+      makeStream({ id: 'ls_sep', faction: 'lam_son', troops: 500, trail: [{ x: 50, y: 49.75 }] }),
+      makeStream({
+        id: 'ming_sep',
+        faction: 'ming',
+        troops: 1800,
+        trail: [{ x: 49.7, y: 50 }, { x: 50, y: 50 }, { x: 50.3, y: 50 }],
+      }),
+    ],
+    0.2,
+    () => 'plains'
+  );
+  assert(
+    sepRes.streams.find(s => s.id === 'ls_sep')!.troops === 500 &&
+      sepRes.streams.find(s => s.id === 'ming_sep')!.troops === 1800,
+    'Visually separated streams must take zero combat damage'
+  );
+
+  // Tail retracts geometrically as head moves forward
+  let mover = makeStream({
+    id: 'mover',
+    faction: 'lam_son',
+    troops: 600,
+    trail: [{ x: 50, y: 50 }],
+    waypoints: [{ x: 53, y: 50 }],
+  });
+  for (let i = 0; i < 40; i++) {
+    mover = stepInkStreams([mover], 0.05, () => 'plains').streams[0];
+  }
+  const tailAfter = mover.trail[0];
+  const headAfter = mover.trail[mover.trail.length - 1];
+  assert(tailAfter.x > 50.5, `Tail must retract forward as head advances (tail.x=${tailAfter.x})`);
+  assert(headAfter.x - tailAfter.x < 0.8, `Arc length must stay compact (<0.8%, got ${headAfter.x - tailAfter.x})`);
+}
+
+console.log('PASS: inkFlowEngine.test.ts (all 10 test suites passed)');
