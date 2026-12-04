@@ -420,4 +420,78 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   );
 }
 
-console.log('PASS: inkFlowEngine.test.ts (all 13 test suites passed)');
+// 14. 50ms real-time tick MUST grow a real moving calligraphy tail (even for small 400-troop armies!)
+{
+  let smallMover = makeStream({
+    id: 'small_50ms',
+    faction: 'lam_son',
+    troops: 400,
+    trail: [{ x: 50, y: 50 }],
+    waypoints: [{ x: 53, y: 50 }],
+  });
+  for (let i = 0; i < 40; i++) {
+    smallMover = stepInkStreams([smallMover], 0.00208, () => 'plains').streams[0];
+  }
+  const head = smallMover.trail[smallMover.trail.length - 1];
+  const tail = smallMover.trail[0];
+  assert(smallMover.trail.length >= 2, `Expected trail.length >= 2 at 50ms ticks (got ${smallMover.trail.length})`);
+  assert(Math.hypot(head.x - tail.x, head.y - tail.y) > 0.05, 'Small moving army must retain a visible tail');
+}
+
+// 15. Every Ming campaign (any doctrine) spawns a golden supply stream tracking mainStream
+{
+  const cities = [
+    { id: 'lam_son', name: 'Lam Sơn', faction: 'lam_son', x: 55.6, y: 48.1, troops: 1200 },
+    { id: 'tay_do', name: 'Tây Đô', faction: 'ming', x: 59.3, y: 47.0, troops: 3000 },
+  ] as CityNode[];
+  const districts = [
+    { id: 'tho_xuan', name: 'Thọ Xuân', faction: 'lam_son', center: [56, 48], polygon: [[50, 44], [62, 44], [62, 52], [50, 52]] },
+  ] as DistrictInfo[];
+
+  const camp = generateDynamicMingCampaign(cities, 100, '10/04/1418', districts, 4242);
+  const adv = advanceMingCampaign(camp.plan, camp.streams, 103, districts);
+  const supply = adv.streams.find(s => s.faction === 'ming' && s.role === 'supply');
+  assert(Boolean(supply) && supply!.linkedTargetStreamId === camp.plan.mainStreamId, 'Expected Ming supply stream linked to mainStream');
+}
+
+// 16. Ming Tactical Awareness: intercepts visible nearby player stream, ignores stealthed ambush stream
+{
+  const mingScout = makeStream({
+    id: 'ming_react',
+    faction: 'ming',
+    troops: 1800,
+    trail: [{ x: 50, y: 50 }],
+    waypoints: [{ x: 55, y: 50 }],
+  });
+  const lsVisible = makeStream({
+    id: 'ls_vis',
+    faction: 'lam_son',
+    troops: 500,
+    speedMode: 'normal',
+    trail: [{ x: 50.4, y: 49.4 }], // within Ming vision (~1.15%) and NOT stealthed
+  });
+  const resVis = stepInkStreams([mingScout, lsVisible], 0.05, () => 'plains');
+  const mingAfterVis = resVis.streams.find(s => s.id === 'ming_react')!;
+  assert(
+    mingAfterVis.waypoints[0].y < 49.8,
+    `Ming must redirect toward nearby visible player stream (wp.y=${mingAfterVis.waypoints[0].y})`
+  );
+
+  // Now with stealthed ambush player stream -> Ming walks straight past toward x=55, y=50
+  const lsHidden = makeStream({
+    id: 'ls_hid',
+    faction: 'lam_son',
+    troops: 500,
+    speedMode: 'ambush',
+    ambushCharge: 0.9,
+    trail: [{ x: 50.4, y: 49.4 }],
+  });
+  const resHid = stepInkStreams([mingScout, lsHidden], 0.05, () => 'forest');
+  const mingAfterHid = resHid.streams.find(s => s.id === 'ming_react')!;
+  assert(
+    Math.abs(mingAfterHid.waypoints[0].y - 50) < 1e-4,
+    `Ming must NOT detect stealthed ambush stream (wp.y=${mingAfterHid.waypoints[0].y})`
+  );
+}
+
+console.log('PASS: inkFlowEngine.test.ts (all 16 test suites passed)');

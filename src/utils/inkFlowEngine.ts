@@ -110,16 +110,16 @@ export interface StreamVisualMetrics {
 
 export function computeStreamVisualMetrics(stream: InkStream): StreamVisualMetrics {
   const troops = Math.max(1, stream.troops);
-  const baseWidth = 0.045 + Math.sqrt(troops) * 0.0022;
+  const baseWidth = 0.055 + Math.sqrt(troops) * 0.0038;
   const roleFactor = stream.role === 'supply' ? 0.55 : 1.0;
   const widthPct = clamp(
     baseWidth * FORM_WIDTH_MULTIPLIER[stream.formMode] * roleFactor,
-    0.035,
-    0.28
+    0.045,
+    0.42
   );
 
   // Co hẹp = đậm đặc; Trải rộng = mỏng nhạt (tổng lượng mực ~ quân số)
-  const rawDensity = troops / Math.max(0.035, widthPct * 11500);
+  const rawDensity = troops / Math.max(0.045, widthPct * 8000);
   const density = clamp(rawDensity, 0.15, 1.0);
 
   let visionRadiusPct = 1.15;
@@ -134,10 +134,10 @@ export function computeStreamVisualMetrics(stream: InkStream): StreamVisualMetri
 }
 
 function maxTrailLengthPct(stream: InkStream): number {
-  const base = 0.28 + Math.sqrt(Math.max(1, stream.troops)) * 0.012;
-  const speedBonus = stream.speedMode === 'fast' ? 0.15 : stream.speedMode === 'ambush' ? -0.12 : 0;
-  const formBonus = stream.formMode === 'narrow' ? 0.06 : stream.formMode === 'wide' ? -0.05 : 0;
-  return clamp(base + speedBonus + formBonus, 0.35, 0.95);
+  const base = 0.34 + Math.sqrt(Math.max(1, stream.troops)) * 0.014;
+  const speedBonus = stream.speedMode === 'fast' ? 0.18 : stream.speedMode === 'ambush' ? -0.1 : 0;
+  const formBonus = stream.formMode === 'narrow' ? 0.06 : stream.formMode === 'wide' ? -0.04 : 0;
+  return clamp(base + speedBonus + formBonus, 0.42, 1.15);
 }
 
 export function trimTrailToMaxLength(trail: InkPoint[], maxLen: number): InkPoint[] {
@@ -158,15 +158,28 @@ export function trimTrailToMaxLength(trail: InkPoint[], maxLen: number): InkPoin
 
 function appendTrailHead(stream: InkStream, nextHead: InkPoint): InkPoint[] {
   const trail = stream.trail.length > 0 ? [...stream.trail] : [{ ...nextHead }];
-  const last = trail[trail.length - 1];
-  const d = distPt(last, nextHead);
-  if (d >= TRAIL_STEP_PCT) {
-    const steps = Math.min(8, Math.floor(d / TRAIL_STEP_PCT));
-    for (let i = 1; i <= steps; i++) {
-      trail.push(lerpPt(last, nextHead, i / steps));
+  if (trail.length === 1) {
+    if (distPt(trail[0], nextHead) > 1e-4) {
+      trail.push({ ...nextHead });
     }
-  } else {
+    return trimTrailToMaxLength(trail, maxTrailLengthPct(stream));
+  }
+
+  const anchor = trail[trail.length - 2];
+  const dFromAnchor = distPt(anchor, nextHead);
+  if (dFromAnchor < TRAIL_STEP_PCT) {
     trail[trail.length - 1] = { ...nextHead };
+  } else {
+    const prev = trail[trail.length - 1];
+    const d = distPt(prev, nextHead);
+    if (d > TRAIL_STEP_PCT * 1.5) {
+      const steps = Math.min(8, Math.floor(d / TRAIL_STEP_PCT));
+      for (let i = 1; i <= steps; i++) {
+        trail.push(lerpPt(prev, nextHead, i / steps));
+      }
+    } else {
+      trail.push({ ...nextHead });
+    }
   }
   return trimTrailToMaxLength(trail, maxTrailLengthPct(stream));
 }
@@ -431,13 +444,45 @@ export function stepInkStreams(
       }
     }
 
+    const eng = engagedInfo.get(s.id);
+    // Ming Tactical Awareness: react to non-stealthed Lam Son streams inside Ming's vision instead of walking blindly past
+    if (s.faction === 'ming' && s.role === 'combat' && !eng) {
+      const sM = computeStreamVisualMetrics(s);
+      let closestVisible: { pt: InkPoint; troops: number; dist: number } | null = null;
+      let totalSpottedTroops = 0;
+      for (const other of inputStreams) {
+        if (other.faction !== 'lam_son' || other.role !== 'combat' || other.troops < 0.5) continue;
+        const oM = computeStreamVisualMetrics(other);
+        if (oM.isStealthedAmbush) continue;
+        const oHead = other.trail[other.trail.length - 1];
+        if (!oHead) continue;
+        const d = distPt(head, oHead);
+        if (d <= sM.visionRadiusPct) {
+          totalSpottedTroops += other.troops;
+          if (!closestVisible || d < closestVisible.dist) {
+            closestVisible = { pt: oHead, troops: other.troops, dist: d };
+          }
+        }
+      }
+      if (closestVisible) {
+        if (totalSpottedTroops > s.troops * 1.15) {
+          // Outnumbered: slow down and shift to balanced defensive posture while facing closest threat
+          s.speedMode = 'slow';
+          s.formMode = 'balanced';
+        }
+        const curWp = s.waypoints[0];
+        if (!curWp || distPt(curWp, closestVisible.pt) > 0.15) {
+          s.waypoints = [{ ...closestVisible.pt }, ...s.waypoints.slice(0, 2)];
+        }
+      }
+    }
+
     const terrainMul = TERRAIN_SPEED_MULTIPLIER[terrain] ?? 1.0;
     const modeMul = SPEED_MODE_MULTIPLIER[s.speedMode] ?? 1.0;
     const supplyMul = s.supplyLevel < 30 ? 0.55 : s.isSupplyCut ? 0.72 : 1.0;
     const staminaMul = s.stamina < 25 ? 0.65 : 1.0;
 
     let combatDragMul = 1.0;
-    const eng = engagedInfo.get(s.id);
     if (eng && s.waypoints.length > 0) {
       const wp = s.waypoints[0];
       const mdx = wp.x - head.x;
@@ -804,6 +849,19 @@ export function generateDynamicMingCampaign(
     });
   }
 
+  // Every campaign (not just supply_march) dispatches a slender golden supply convoy behind the main column
+  if (doctrine !== 'supply_march') {
+    events.push({
+      id: `${campaignId}_ev_supply`,
+      kind: 'launch_supply',
+      triggerDayOffset: 0.35,
+      pos: srcPt,
+      districtName: srcDistrict,
+      triggered: false,
+      summary: `Đoàn vận lương rời ${sourceCity.name} tiếp tế theo sau chủ lực ${generalName}.`,
+    });
+  }
+
   events.push({
     id: `${campaignId}_ev_assault`,
     kind: 'assault',
@@ -940,6 +998,19 @@ export function advanceMingCampaign(
         ...main,
         speedMode: 'fast',
         formMode: 'narrow',
+      };
+    }
+  }
+
+  // Keep active supply streams continuously tracking the moving main army head
+  if (supplyStreamId) {
+    const supIdx = nextStreams.findIndex(s => s.id === supplyStreamId && s.troops > 0);
+    const mainNow = nextStreams.find(s => s.id === plan.mainStreamId && s.troops > 0);
+    if (supIdx !== -1 && mainNow && mainNow.trail.length > 0) {
+      const mHead = mainNow.trail[mainNow.trail.length - 1];
+      nextStreams[supIdx] = {
+        ...nextStreams[supIdx],
+        waypoints: [{ ...mHead }],
       };
     }
   }
