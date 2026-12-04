@@ -104,7 +104,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ activeTool, onChangeTool
       playerStreams.find(other => {
         if (other.id === selectedStream.id || other.trail.length === 0) return false;
         const oh = other.trail[other.trail.length - 1];
-        return Math.hypot(oh.x - head.x, oh.y - head.y) <= 4.5;
+        return Math.hypot(oh.x - head.x, oh.y - head.y) <= 1.6;
       }) || null
     );
   }, [playerStreams, selectedStream]);

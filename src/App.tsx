@@ -155,7 +155,7 @@ function App() {
     const stepMs = 50; // Tần số 20 FPS cho bước di chuyển mượt mà
     // Nếu ở Chế độ Giờ: 5 giây thực = 1 canh giờ => 60 giây = 1 ngày
     // Nếu ở Chế độ Ngày: 1 giây thực = 1 ngày
-    const dayFractionPerSec = canRunWarRoom ? (1 / 12) : isHourMode ? (1 / 60) : 1;
+    const dayFractionPerSec = canRunWarRoom ? (1 / 24) : isHourMode ? (1 / 60) : 1;
     const deltaDays = (stepMs / 1000) * dayFractionPerSec;
 
     const armyInterval = setInterval(() => {

@@ -66,8 +66,8 @@ const FORM_WIDTH_MULTIPLIER: Record<InkFormMode, number> = {
   wide: 1.75,
 };
 
-const BASE_SPEED_PCT_PER_DAY = 3.2;
-const TRAIL_STEP_PCT = 0.35;
+const BASE_SPEED_PCT_PER_DAY = 0.85;
+const TRAIL_STEP_PCT = 0.1;
 const BASE_BATTLE_RATE = 240; // troops/day baseline at equal density
 
 const MING_GENERALS = [
@@ -110,22 +110,22 @@ export interface StreamVisualMetrics {
 
 export function computeStreamVisualMetrics(stream: InkStream): StreamVisualMetrics {
   const troops = Math.max(1, stream.troops);
-  const baseWidth = 0.38 + Math.sqrt(troops) * 0.018;
+  const baseWidth = 0.11 + Math.sqrt(troops) * 0.0055;
   const roleFactor = stream.role === 'supply' ? 0.55 : 1.0;
   const widthPct = clamp(
     baseWidth * FORM_WIDTH_MULTIPLIER[stream.formMode] * roleFactor,
-    0.26,
-    2.6
+    0.08,
+    0.72
   );
 
   // Co hẹp = đậm đặc; Trải rộng = mỏng nhạt (tổng lượng mực ~ quân số)
-  const rawDensity = troops / Math.max(0.25, widthPct * 1400);
+  const rawDensity = troops / Math.max(0.08, widthPct * 4200);
   const density = clamp(rawDensity, 0.15, 1.0);
 
-  let visionRadiusPct = 3.2;
-  if (stream.formMode === 'wide') visionRadiusPct += 1.6;
-  if (stream.speedMode === 'ambush') visionRadiusPct -= 0.8;
-  if (stream.role === 'supply') visionRadiusPct = 1.8;
+  let visionRadiusPct = 1.15;
+  if (stream.formMode === 'wide') visionRadiusPct += 0.55;
+  if (stream.speedMode === 'ambush') visionRadiusPct -= 0.3;
+  if (stream.role === 'supply') visionRadiusPct = 0.65;
 
   const isStealthedAmbush =
     stream.ambushCharge >= 0.75 && stream.speedMode === 'ambush';
@@ -288,8 +288,8 @@ function isRetreatBlocked(
     backY /= len;
   }
   const probe: InkPoint = {
-    x: clamp(tail.x + backX * 1.4, 0, 100),
-    y: clamp(tail.y + backY * 1.4, 0, 100),
+    x: clamp(tail.x + backX * 0.45, 0, 100),
+    y: clamp(tail.y + backY * 0.45, 0, 100),
   };
   const terrain = getTerrainAt(probe.x, probe.y);
   if (terrain === 'water' || terrain === 'cliff') {
@@ -301,7 +301,7 @@ function isRetreatBlocked(
       for (const pt of enemy.trail) {
         const toEnemyX = pt.x - tail.x;
         const toEnemyY = pt.y - tail.y;
-        if (toEnemyX * backX + toEnemyY * backY > 0.1 && distPt(probe, pt) < 1.35) {
+        if (toEnemyX * backX + toEnemyY * backY > 0.05 && distPt(probe, pt) < 0.45) {
           return true;
         }
       }
@@ -425,7 +425,7 @@ export function stepInkStreams(
       const bHead = b.trail[b.trail.length - 1];
       if (!bHead) continue;
 
-      const contactDist = (aMetrics.widthPct + bMetrics.widthPct) * 0.58 + 0.35;
+      const contactDist = (aMetrics.widthPct + bMetrics.widthPct) * 0.65 + 0.12;
 
       // Supply stream interception
       if (b.role === 'supply' && a.role === 'combat') {
@@ -596,8 +596,8 @@ export function generateDynamicMingCampaign(
   const srcPt: InkPoint = { x: sourceCity.x, y: sourceCity.y };
   const tgtPt: InkPoint = { x: lamSonBase.x, y: lamSonBase.y };
   const midPt = lerpPt(srcPt, tgtPt, 0.48);
-  const offsetX = (rng() - 0.5) * 4.5;
-  const offsetY = (rng() - 0.5) * 4.5;
+  const offsetX = (rng() - 0.5) * 1.8;
+  const offsetY = (rng() - 0.5) * 1.8;
   const waypointMid: InkPoint = {
     x: clamp(midPt.x + offsetX, 5, 95),
     y: clamp(midPt.y + offsetY, 5, 95),
@@ -768,8 +768,8 @@ export function advanceMingCampaign(
     } else if (ev.kind === 'split' || ev.kind === 'feint') {
       const mainHead = main.trail[main.trail.length - 1] ?? ev.pos;
       const flankPt: InkPoint = {
-        x: clamp((mainHead.x + plan.targetPos.x) * 0.5 + 3.2, 5, 95),
-        y: clamp((mainHead.y + plan.targetPos.y) * 0.5 - 3.2, 5, 95),
+        x: clamp((mainHead.x + plan.targetPos.x) * 0.5 + 1.4, 5, 95),
+        y: clamp((mainHead.y + plan.targetPos.y) * 0.5 - 1.4, 5, 95),
       };
       const isFeint = ev.kind === 'feint';
       const splitRes = splitInkStream(main, isFeint ? 0.25 : 0.45, [flankPt, plan.targetPos]);
@@ -869,7 +869,7 @@ export function decodeClueToFragment(
   streams: InkStream[],
   dateLabel: string
 ): MapIntelFragment {
-  const radiusPct = clue.kind === 'camp_supply' ? 5.8 : 4.8;
+  const radiusPct = clue.kind === 'camp_supply' ? 2.1 : 1.7;
   const snapshotTrails: MapIntelSnapshotTrail[] = [];
 
   for (const s of streams) {

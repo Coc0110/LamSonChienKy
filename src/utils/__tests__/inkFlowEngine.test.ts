@@ -82,12 +82,12 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     speedMode: 'ambush',
     trail: [{ x: 50, y: 50 }],
   });
-  const ls2 = makeStream({ id: 'ls2', faction: 'lam_son', troops: 600, trail: [{ x: 51, y: 50.2 }] });
+  const ls2 = makeStream({ id: 'ls2', faction: 'lam_son', troops: 600, trail: [{ x: 50.25, y: 50.08 }] });
   const ming = makeStream({
     id: 'ming_pincer',
     faction: 'ming',
     troops: 1400,
-    trail: [{ x: 48, y: 50 }, { x: 50, y: 50 }, { x: 51, y: 50 }, { x: 54, y: 50 }],
+    trail: [{ x: 49.4, y: 50 }, { x: 50, y: 50 }, { x: 50.3, y: 50 }, { x: 51.2, y: 50 }],
   });
   const res = stepInkStreams([ls1, ls2, ming], 0.5, () => 'forest');
   const mingAfter = res.streams.find(s => s.id === 'ming_pincer')!;
@@ -178,7 +178,7 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(clue !== null, 'Expected generated live intel clue');
 
   const frag = decodeClueToFragment(clue!, adv.streams, '20/04/1418');
-  assert(frag.liveReveal === true && frag.radiusPct > 3, 'Expected valid torn-paper fragment');
+  assert(frag.liveReveal === true && frag.radiusPct > 1.2, 'Expected valid torn-paper fragment');
 }
 
 console.log('PASS: inkFlowEngine.test.ts (all 7 test suites passed)');

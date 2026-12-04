@@ -295,7 +295,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
 
           for (const ms of mingStreams) {
             const m = computeStreamVisualMetrics(ms);
-            const headWidthPx = Math.max(4, m.widthPct * pxPerPct * 0.78);
+            const headWidthPx = Math.max(3, m.widthPct * pxPerPct * 0.85);
             const alpha = ms.isSupplyCut
               ? Math.max(0.25, m.density * 0.55)
               : 0.35 + m.density * 0.6;
@@ -321,7 +321,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
         // 4. Player ink streams & planned waypoints
         const drawPlayerStream = (s: InkStream) => {
           const m = computeStreamVisualMetrics(s);
-          const headWidthPx = Math.max(5, m.widthPct * pxPerPct * 0.82);
+          const headWidthPx = Math.max(3.5, m.widthPct * pxPerPct * 0.85);
           const alpha = m.isStealthedAmbush ? 0.52 : 0.38 + m.density * 0.6;
 
           // Planned route
@@ -520,7 +520,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
       const pt = eventToPercent(e);
       const pts = draftPointsRef.current;
       const last = pts[pts.length - 1];
-      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 0.45) {
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 0.15) {
         pts.push(pt);
       }
     };

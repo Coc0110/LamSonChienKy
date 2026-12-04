@@ -61,6 +61,7 @@ export const WorldMap: React.FC = React.memo(() => {
   const polygonsMapRef = useRef<Map<string, L.Polygon>>(new Map());
 
   const scoutedRegionIds = useGameStore(state => state.scoutedRegionIds);
+  const mapFragments = useGameStore(state => state.mapFragments);
 
   const [parchmentMode, setParchmentMode] = useState<ParchmentMode>('cutout');
   const [showDistricts, setShowDistricts] = useState<boolean>(true);
@@ -301,7 +302,7 @@ export const WorldMap: React.FC = React.memo(() => {
     const map = L.map(mapContainerRef.current, {
       crs: L.CRS.Simple,
       minZoom: 0,
-      maxZoom: 6,
+      maxZoom: 8,
       zoomSnap: 0.1,
       zoomDelta: 0.5,
       wheelPxPerZoomLevel: 100,
@@ -345,13 +346,13 @@ export const WorldMap: React.FC = React.memo(() => {
       draggable.enable();
     }
 
-    const initialCenter = percentToLatLng(54.5, 47.5);
-    const initialZoom = 1.2;
+    const initialCenter = percentToLatLng(55.6, 48.1);
+    const initialZoom = 4.4;
     map.setView(initialCenter, initialZoom);
 
     const tileLayer = L.tileLayer('/tiles/{z}/{x}/{y}.jpg', {
       minZoom: 0,
-      maxZoom: 6,
+      maxZoom: 8,
       maxNativeZoom: 4,
       minNativeZoom: 0,
       tileSize: TILE_SIZE,
@@ -389,7 +390,7 @@ export const WorldMap: React.FC = React.memo(() => {
 
     const highlightTileLayer = L.tileLayer('/tiles/{z}/{x}/{y}.jpg', {
       minZoom: 0,
-      maxZoom: 6,
+      maxZoom: 8,
       maxNativeZoom: 4,
       minNativeZoom: 0,
       tileSize: TILE_SIZE,
@@ -443,8 +444,8 @@ export const WorldMap: React.FC = React.memo(() => {
       map.setMinZoom(minCoverZoom);
 
       if (isInitial) {
-        const initialCenterPt = percentToLatLng(54.5, 47.5);
-        const initialZoomVal = Math.max(minCoverZoom, minCoverZoom + 1.15);
+        const initialCenterPt = percentToLatLng(55.6, 48.1);
+        const initialZoomVal = Math.max(minCoverZoom, 4.4);
         map.setView(initialCenterPt, initialZoomVal);
       } else if (map.getZoom() < minCoverZoom) {
         map.setZoom(minCoverZoom);
@@ -572,6 +573,100 @@ export const WorldMap: React.FC = React.memo(() => {
   }, [parchmentMode, isWarRoomOpen]);
 
   const isFirstMountRef = useRef(true);
+
+  // Khóa zoom-out và vùng kéo theo phạm vi lãnh thổ đã mở khóa (mở càng rộng, zoom-out càng xa)
+  useEffect(() => {
+    const map = mapInstance;
+    if (!map) return;
+
+    const fullBounds = L.latLngBounds(L.latLng(-MAP_COORD_H, 0), L.latLng(0, MAP_COORD_W));
+    const size = map.getSize();
+    const coverZoom =
+      size.x && size.y
+        ? Math.log2(Math.max(size.x / MAP_COORD_W, size.y / MAP_COORD_H)) + 0.02
+        : 0;
+
+    if (isEditMode) {
+      map.setMinZoom(coverZoom);
+      map.setMaxBounds(fullBounds);
+      return;
+    }
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    const includePoint = (x: number, y: number) => {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    };
+
+    for (const d of districtsList) {
+      const city = cities.find(c => c.id === d.id);
+      const isRevealed =
+        d.id === 'lam_son' ||
+        city?.faction === 'lam_son' ||
+        Boolean(city?.hasBase) ||
+        Boolean(scoutedRegionIds[d.id]);
+      if (!isRevealed) continue;
+      for (const [px, py] of d.polygon) {
+        includePoint(px, py);
+      }
+    }
+
+    for (const c of cities) {
+      if (c.faction === 'lam_son' || c.hasBase) {
+        includePoint(c.x, c.y);
+      }
+    }
+
+    if (isWarRoomOpen) {
+      for (const frag of mapFragments) {
+        includePoint(frag.center.x - frag.radiusPct, frag.center.y - frag.radiusPct);
+        includePoint(frag.center.x + frag.radiusPct, frag.center.y + frag.radiusPct);
+      }
+    }
+
+    if (!Number.isFinite(minX)) {
+      includePoint(52, 45);
+      includePoint(59, 51);
+    }
+
+    const spanX = Math.max(2.0, maxX - minX);
+    const spanY = Math.max(2.0, maxY - minY);
+    const padX = Math.max(2.2, spanX * 0.45);
+    const padY = Math.max(1.8, spanY * 0.45);
+
+    const zMinX = Math.max(0, minX - padX);
+    const zMaxX = Math.min(100, maxX + padX);
+    const zMinY = Math.max(0, minY - padY);
+    const zMaxY = Math.min(100, maxY + padY);
+
+    const territoryBounds = L.latLngBounds(
+      percentToLatLng(zMinX, zMaxY),
+      percentToLatLng(zMaxX, zMinY)
+    );
+    const territoryMinZoom = Math.min(
+      5.2,
+      Math.max(coverZoom, map.getBoundsZoom(territoryBounds, false))
+    );
+
+    const panPadX = Math.max(3.0, padX + 2.5);
+    const panPadY = Math.max(2.5, padY + 2.0);
+    const panBounds = L.latLngBounds(
+      percentToLatLng(Math.max(0, minX - panPadX), Math.min(100, maxY + panPadY)),
+      percentToLatLng(Math.min(100, maxX + panPadX), Math.max(0, minY - panPadY))
+    );
+
+    map.setMinZoom(territoryMinZoom);
+    map.setMaxBounds(panBounds);
+    if (map.getZoom() < territoryMinZoom) {
+      map.setZoom(territoryMinZoom);
+    }
+  }, [mapInstance, districtsList, cities, scoutedRegionIds, mapFragments, isEditMode, isWarRoomOpen]);
 
   // Lướt camera tới cứ điểm khi chọn từ danh sách Quân Thư
   useEffect(() => {
