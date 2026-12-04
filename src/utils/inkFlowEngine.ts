@@ -349,8 +349,15 @@ export function stepInkStreams(
     return { streams: inputStreams, notices };
   }
 
-  // Detect active combat engagement before movement so colliding streams lock & fight
-  const preEngaged = new Set<string>();
+  // Detect active combat engagement before movement & store nearest enemy contact so streams can disengage if redrawn away
+  const engagedInfo = new Map<string, { enemyPt: InkPoint; dist: number; contact: number }>();
+  const recordEngaged = (id: string, enemyPt: InkPoint, dist: number, contact: number) => {
+    const prev = engagedInfo.get(id);
+    if (!prev || dist < prev.dist) {
+      engagedInfo.set(id, { enemyPt, dist, contact });
+    }
+  };
+
   for (let i = 0; i < inputStreams.length; i++) {
     const a = inputStreams[i];
     if (a.troops < 0.5 || a.role === 'supply') continue;
@@ -362,21 +369,24 @@ export function stepInkStreams(
       const b = inputStreams[j];
       if (b.troops < 0.5 || a.faction === b.faction || b.role === 'supply') continue;
       const bM = computeStreamVisualMetrics(b);
-      const contact = (aM.widthPct + bM.widthPct) * 0.48;
-      let hit = false;
+      const contact = (aM.widthPct + bM.widthPct) * 0.36;
+      let bestDist = Infinity;
+      let bestPt = b.trail[0];
       if (b.trail.length === 1) {
-        hit = distPt(aHead, b.trail[0]) <= contact;
+        bestDist = distPt(aHead, b.trail[0]);
+        bestPt = b.trail[0];
       } else {
         for (let k = 0; k < b.trail.length - 1; k++) {
-          if (pointToSegmentDist(aHead, b.trail[k], b.trail[k + 1]).dist <= contact) {
-            hit = true;
-            break;
+          const { dist, closest } = pointToSegmentDist(aHead, b.trail[k], b.trail[k + 1]);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestPt = closest;
           }
         }
       }
-      if (hit) {
-        preEngaged.add(a.id);
-        preEngaged.add(b.id);
+      if (bestDist <= contact && bestPt) {
+        recordEngaged(a.id, bestPt, bestDist, contact);
+        recordEngaged(b.id, aHead, bestDist, contact);
       }
     }
   }
@@ -413,7 +423,7 @@ export function stepInkStreams(
       s.ambushCharge = clamp(s.ambushCharge + deltaDays * coverBonus, 0, 1);
       s.stamina = clamp(s.stamina + deltaDays * 12, 0, 100);
     } else {
-      s.ambushCharge = clamp(s.ambushCharge - deltaDays * 0.4, 0, 1);
+      s.ambushCharge = clamp(s.ambushCharge - deltaDays * 0.15, 0, 1);
       if (s.speedMode === 'fast') {
         s.stamina = clamp(s.stamina - deltaDays * 18, 10, 100);
       } else {
@@ -425,7 +435,35 @@ export function stepInkStreams(
     const modeMul = SPEED_MODE_MULTIPLIER[s.speedMode] ?? 1.0;
     const supplyMul = s.supplyLevel < 30 ? 0.55 : s.isSupplyCut ? 0.72 : 1.0;
     const staminaMul = s.stamina < 25 ? 0.65 : 1.0;
-    const combatDragMul = preEngaged.has(s.id) ? 0 : 1.0;
+
+    let combatDragMul = 1.0;
+    const eng = engagedInfo.get(s.id);
+    if (eng && s.waypoints.length > 0) {
+      const wp = s.waypoints[0];
+      const mdx = wp.x - head.x;
+      const mdy = wp.y - head.y;
+      const mLen = Math.hypot(mdx, mdy);
+      const edx = eng.enemyPt.x - head.x;
+      const edy = eng.enemyPt.y - head.y;
+      const eLen = Math.hypot(edx, edy);
+      if (mLen > 1e-4 && eLen > 1e-4) {
+        const dot = (mdx / mLen) * (edx / eLen) + (mdy / mLen) * (edy / eLen);
+        if (dot < 0.15) {
+          // Moving away / disengaging: never trap the player!
+          combatDragMul = 0.75;
+        } else if (eng.dist > eng.contact * 0.55) {
+          // Gentle press-in until ink edges deeply overlap
+          combatDragMul = 0.28;
+        } else {
+          combatDragMul = 0;
+        }
+      } else {
+        combatDragMul = 0;
+      }
+    } else if (eng) {
+      combatDragMul = 0;
+    }
+
     const speedPct = BASE_SPEED_PCT_PER_DAY * terrainMul * modeMul * supplyMul * staminaMul * combatDragMul;
 
     if (speedPct > 0 && s.waypoints.length > 0) {
@@ -492,11 +530,11 @@ export function stepInkStreams(
       const bHead = b.trail[b.trail.length - 1];
       if (!bHead) continue;
 
-      const contactDist = (aMetrics.widthPct + bMetrics.widthPct) * 0.48;
+      const contactDist = (aMetrics.widthPct + bMetrics.widthPct) * 0.36;
 
       // Supply stream interception
       if (b.role === 'supply' && a.role === 'combat') {
-        const hitSupply = b.trail.some(pt => distPt(aHead, pt) <= contactDist);
+        const hitSupply = b.trail.some(pt => distPt(aHead, pt) <= contactDist * 1.35);
         if (hitSupply) {
           addDamage(b.id, BASE_BATTLE_RATE * 3.5 * deltaDays, 40 * deltaDays);
           if (b.linkedTargetStreamId) {
@@ -614,6 +652,15 @@ export function stepInkStreams(
       b.combatFeedback = { kind: 'pincer', timer: 1.3, point: hit.bestPt };
     } else {
       b.combatFeedback = { kind: 'flank', timer: 0.9, point: hit.bestPt };
+    }
+
+    // Ming reactive counter-turn: when hit on flank by a single attacker (not pincered), turn to fight!
+    if (b.faction === 'ming' && !isPincer && a.trail.length > 0) {
+      const aHeadPt = a.trail[a.trail.length - 1];
+      const curWp = b.waypoints[0];
+      if (!curWp || distPt(curWp, aHeadPt) > 0.15) {
+        b.waypoints = [{ ...aHeadPt }, ...b.waypoints.slice(0, 2)];
+      }
     }
 
     // Rule C: Piercing split requires substantial mass (>=45% of defender or pincer) + higher density

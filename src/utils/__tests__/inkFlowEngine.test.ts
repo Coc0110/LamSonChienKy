@@ -82,7 +82,7 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     speedMode: 'ambush',
     trail: [{ x: 50, y: 50 }],
   });
-  const ls2 = makeStream({ id: 'ls2', faction: 'lam_son', troops: 600, trail: [{ x: 50.12, y: 50.04 }] });
+  const ls2 = makeStream({ id: 'ls2', faction: 'lam_son', troops: 600, trail: [{ x: 50.08, y: 50.02 }] });
   const ming = makeStream({
     id: 'ming_pincer',
     faction: 'ming',
@@ -134,7 +134,7 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     role: 'supply',
     troops: 200,
     linkedTargetStreamId: 'ming_main',
-    trail: [{ x: 60.06, y: 50 }],
+    trail: [{ x: 60.04, y: 50 }],
     waypoints: [{ x: 75, y: 50 }],
   });
   const res = stepInkStreams([ls, mingMain, mingSupply], 0.5, () => 'plains');
@@ -203,10 +203,10 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     }),
   ];
 
-  // Check halt-on-engagement on tick 1
+  // Check Ming does not march past to x=55 while flanked — it turns back toward x=50
   const afterTick1 = stepInkStreams(streams, 0.00208, () => 'plains').streams;
-  const mingHeadAfter1 = afterTick1.find(s => s.id === 'ming_big')!.trail.slice(-1)[0];
-  assert(Math.abs(mingHeadAfter1.x - 50.8) < 1e-6, `Flanked Ming must halt forward movement (got x=${mingHeadAfter1.x})`);
+  const mingTurned = afterTick1.find(s => s.id === 'ming_big')!;
+  assert(mingTurned.waypoints[0].x < 50.2, `Flanked Ming must turn toward lone flanker (wp.x=${mingTurned.waypoints[0].x})`);
 
   for (let tick = 0; tick < 800; tick++) {
     streams = stepInkStreams(streams, 0.00208, () => 'plains').streams;
@@ -233,12 +233,13 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     makeStream({ id: 'ls_a', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50, y: 50 }] }),
     makeMingTarget(),
   ];
-  let pincerStreams: InkStream[] = [
+  const pincerStreamsInit = [
     makeStream({ id: 'ls_a', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50, y: 50 }] }),
-    makeStream({ id: 'ls_b', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50.15, y: 50.04 }] }),
+    makeStream({ id: 'ls_b', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50.15, y: 50.02 }] }),
     makeMingTarget(),
   ];
 
+  let pincerStreams: InkStream[] = pincerStreamsInit;
   for (let tick = 0; tick < 250; tick++) {
     singleStreams = stepInkStreams(singleStreams, 0.00208, () => 'plains').streams;
     pincerStreams = stepInkStreams(pincerStreams, 0.00208, () => 'plains').streams;
@@ -294,4 +295,49 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(headAfter.x - tailAfter.x < 0.8, `Arc length must stay compact (<0.8%, got ${headAfter.x - tailAfter.x})`);
 }
 
-console.log('PASS: inkFlowEngine.test.ts (all 10 test suites passed)');
+// 11. Engaged player stream with retreat waypoint away from enemy moves smoothly (no deadlock) + lone-flanked Ming turns to face attacker
+{
+  let lsDisengage = makeStream({
+    id: 'ls_disengage',
+    faction: 'lam_son',
+    troops: 600,
+    trail: [{ x: 50, y: 49.94 }],
+    waypoints: [{ x: 50, y: 48.0 }], // moving NORTH, away from Ming at y=50
+  });
+  let mingTurn = makeStream({
+    id: 'ming_turn',
+    faction: 'ming',
+    troops: 1600,
+    trail: [{ x: 49.6, y: 50 }, { x: 50, y: 50 }, { x: 50.4, y: 50 }, { x: 50.8, y: 50 }],
+    waypoints: [{ x: 54, y: 50 }],
+  });
+
+  const res1 = stepInkStreams([lsDisengage, mingTurn], 0.05, () => 'plains');
+  lsDisengage = res1.streams.find(s => s.id === 'ls_disengage')!;
+  const lsHead = lsDisengage.trail[lsDisengage.trail.length - 1];
+  assert(lsHead.y < 49.93, `Engaged player stream moving away must not freeze (got y=${lsHead.y})`);
+
+  // And when a lone flanker presses into Ming's flank, Ming redirects its waypoint toward that attacker
+  const lsPressing = makeStream({
+    id: 'ls_press',
+    faction: 'lam_son',
+    troops: 600,
+    trail: [{ x: 50, y: 49.96 }],
+    waypoints: [],
+  });
+  const mingBeforeTurn = makeStream({
+    id: 'ming_turn2',
+    faction: 'ming',
+    troops: 1600,
+    trail: [{ x: 49.6, y: 50 }, { x: 50, y: 50 }, { x: 50.4, y: 50 }, { x: 50.8, y: 50 }],
+    waypoints: [{ x: 54, y: 50 }],
+  });
+  const res2 = stepInkStreams([lsPressing, mingBeforeTurn], 0.05, () => 'plains');
+  mingTurn = res2.streams.find(s => s.id === 'ming_turn2')!;
+  assert(
+    mingTurn.waypoints.length > 0 && Math.hypot(mingTurn.waypoints[0].x - 50, mingTurn.waypoints[0].y - 49.96) < 0.2,
+    'Lone-flanked Ming stream must turn its waypoint toward the lone flanker'
+  );
+}
+
+console.log('PASS: inkFlowEngine.test.ts (all 11 test suites passed)');

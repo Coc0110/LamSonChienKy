@@ -229,7 +229,11 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     set(state => ({
       inkStreams: state.inkStreams.map(s =>
         s.id === streamId && s.faction === 'lam_son'
-          ? { ...s, waypoints: waypoints.map(p => ({ ...p })) }
+          ? {
+              ...s,
+              waypoints: waypoints.map(p => ({ ...p })),
+              speedMode: waypoints.length > 0 && s.speedMode === 'ambush' ? 'normal' : s.speedMode,
+            }
           : s
       ),
     })),
