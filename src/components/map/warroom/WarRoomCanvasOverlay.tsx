@@ -47,6 +47,22 @@ function getTornPaperPoints(
   return pts;
 }
 
+function subdividePoints(pts: L.Point[]): Array<{ x: number; y: number }> {
+  if (pts.length <= 2) return pts.map(p => ({ x: p.x, y: p.y }));
+  const out: Array<{ x: number; y: number }> = [{ x: pts[0].x, y: pts[0].y }];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const mx = (p0.x + p1.x) * 0.5;
+    const my = (p0.y + p1.y) * 0.5;
+    out.push({ x: p0.x * 0.75 + mx * 0.25, y: p0.y * 0.75 + my * 0.25 });
+    out.push({ x: mx, y: my });
+  }
+  const last = pts[pts.length - 1];
+  out.push({ x: last.x, y: last.y });
+  return out;
+}
+
 function drawInkRibbon(
   ctx: CanvasRenderingContext2D,
   points: InkPoint[],
@@ -57,52 +73,91 @@ function drawInkRibbon(
   isDecoy = false
 ) {
   if (points.length === 0) return;
-  const pxPts = points.map(toPx);
+  const rawPx = points.map(toPx);
 
-  if (pxPts.length === 1) {
+  if (rawPx.length === 1) {
+    const r = Math.max(3, headWidthPx * 0.52);
     ctx.save();
-    ctx.fillStyle = `rgba(${colorRgb}, ${alpha})`;
+    const grad = ctx.createRadialGradient(rawPx[0].x, rawPx[0].y, r * 0.1, rawPx[0].x, rawPx[0].y, r * 1.35);
+    grad.addColorStop(0, `rgba(${colorRgb}, ${Math.min(0.96, alpha)})`);
+    grad.addColorStop(0.7, `rgba(${colorRgb}, ${alpha * 0.65})`);
+    grad.addColorStop(1, `rgba(${colorRgb}, 0)`);
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(pxPts[0].x, pxPts[0].y, Math.max(4, headWidthPx * 0.55), 0, Math.PI * 2);
+    ctx.arc(rawPx[0].x, rawPx[0].y, r * 1.35, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     return;
   }
 
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  const pts = subdividePoints(rawPx);
+  const n = pts.length;
+  const tail = pts[0];
+  const head = pts[n - 1];
 
-  // Soft outer bleed
-  ctx.strokeStyle = `rgba(${colorRgb}, ${alpha * 0.22})`;
-  ctx.lineWidth = headWidthPx * 1.25;
-  ctx.beginPath();
-  ctx.moveTo(pxPts[0].x, pxPts[0].y);
-  for (let i = 1; i < pxPts.length; i++) {
-    ctx.lineTo(pxPts[i].x, pxPts[i].y);
+  const leftPts: Array<{ x: number; y: number }> = [];
+  const rightPts: Array<{ x: number; y: number }> = [];
+
+  for (let i = 0; i < n; i++) {
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(n - 1, i + 1)];
+    let tx = next.x - prev.x;
+    let ty = next.y - prev.y;
+    const len = Math.hypot(tx, ty) || 1;
+    tx /= len;
+    ty /= len;
+    const nx = -ty;
+    const ny = tx;
+
+    const t = i / Math.max(1, n - 1);
+    // Calligraphy profile: fine tail (0.12) -> organic bristle swell -> full brush belly at ~0.86 -> rounded tip
+    const tipTaper = t > 0.88 ? Math.cos(((t - 0.88) / 0.12) * (Math.PI * 0.42)) : 1.0;
+    const bristle = 1.0 + 0.08 * Math.sin(i * 1.9);
+    const halfW = Math.max(0.8, headWidthPx * 0.5 * (0.12 + 0.88 * Math.pow(t, 0.72)) * tipTaper * bristle);
+
+    leftPts.push({ x: pts[i].x + nx * halfW, y: pts[i].y + ny * halfW });
+    rightPts.push({ x: pts[i].x - nx * halfW, y: pts[i].y - ny * halfW });
   }
+
+  ctx.save();
+
+  // Gradient from fading tail (alpha=0) -> fresh wet head (alpha)
+  const grad = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+  const baseA = isDecoy ? alpha * 0.6 : alpha;
+  grad.addColorStop(0, `rgba(${colorRgb}, 0)`);
+  grad.addColorStop(0.25, `rgba(${colorRgb}, ${(baseA * 0.28).toFixed(3)})`);
+  grad.addColorStop(0.65, `rgba(${colorRgb}, ${(baseA * 0.82).toFixed(3)})`);
+  grad.addColorStop(1, `rgba(${colorRgb}, ${Math.min(0.96, baseA + 0.08).toFixed(3)})`);
+
+  // Build continuous calligraphy brush polygon
+  ctx.beginPath();
+  ctx.moveTo(leftPts[0].x, leftPts[0].y);
+  for (let i = 1; i < n; i++) ctx.lineTo(leftPts[i].x, leftPts[i].y);
+  ctx.lineTo(head.x, head.y);
+  for (let i = n - 1; i >= 0; i--) ctx.lineTo(rightPts[i].x, rightPts[i].y);
+  ctx.closePath();
+
+  // Subtle wet-ink bleed halo
+  ctx.strokeStyle = `rgba(${colorRgb}, ${(baseA * 0.14).toFixed(3)})`;
+  ctx.lineWidth = Math.max(1.5, headWidthPx * 0.18);
   ctx.stroke();
 
-  // Tapered segments from tail -> head
-  const n = pxPts.length;
-  for (let i = 0; i < n - 1; i++) {
-    const t = (i + 1) / (n - 1);
-    const segW = Math.max(2, headWidthPx * (0.28 + 0.72 * t));
-    const segAlpha = alpha * (isDecoy ? 0.55 : 0.45 + 0.55 * t);
-    ctx.strokeStyle = `rgba(${colorRgb}, ${segAlpha})`;
-    ctx.lineWidth = segW;
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Fine dry-brush bristle streaks near the fading tail
+  if (n >= 5) {
+    const midIdx = Math.floor(n * 0.48);
+    ctx.strokeStyle = `rgba(${colorRgb}, ${(baseA * 0.26).toFixed(3)})`;
+    ctx.lineWidth = 0.9;
     ctx.beginPath();
-    ctx.moveTo(pxPts[i].x, pxPts[i].y);
-    ctx.lineTo(pxPts[i + 1].x, pxPts[i + 1].y);
+    ctx.moveTo(leftPts[1].x, leftPts[1].y);
+    ctx.lineTo(leftPts[midIdx].x, leftPts[midIdx].y);
+    ctx.moveTo(rightPts[1].x, rightPts[1].y);
+    ctx.lineTo(rightPts[midIdx].x, rightPts[midIdx].y);
     ctx.stroke();
   }
 
-  // Bold ink head
-  const head = pxPts[n - 1];
-  ctx.fillStyle = `rgba(${colorRgb}, ${Math.min(0.98, alpha + 0.12)})`;
-  ctx.beginPath();
-  ctx.arc(head.x, head.y, Math.max(4.5, headWidthPx * 0.56), 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
 
@@ -308,12 +363,12 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
               ctx.fillStyle = '#fef2f2';
               ctx.strokeStyle = '#7f1d1d';
               ctx.lineWidth = 2;
-              ctx.font = 'bold 11px serif';
+              ctx.font = 'bold 10px serif';
               ctx.textAlign = 'center';
               const displayTroops = Math.ceil(ms.troops);
               const label = ms.role === 'supply' ? `Lương (${displayTroops})` : `${displayTroops}`;
-              ctx.strokeText(label, hp.x, hp.y - headWidthPx * 0.75 - 4);
-              ctx.fillText(label, hp.x, hp.y - headWidthPx * 0.75 - 4);
+              ctx.strokeText(label, hp.x, hp.y - headWidthPx * 0.65 - 4);
+              ctx.fillText(label, hp.x, hp.y - headWidthPx * 0.65 - 4);
             }
           }
           ctx.restore();
@@ -357,15 +412,15 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             }
 
             ctx.save();
-            ctx.font = 'bold 11px serif';
+            ctx.font = 'bold 10px serif';
             ctx.textAlign = 'center';
             const badge = m.isStealthedAmbush ? ` [ẨN PHỤC]` : '';
             const label = `${Math.ceil(s.troops)}${badge}`;
             ctx.strokeStyle = '#fcf4e4';
             ctx.lineWidth = 3;
-            ctx.strokeText(label, hp.x, hp.y - headWidthPx * 0.75 - 5);
+            ctx.strokeText(label, hp.x, hp.y - headWidthPx * 0.65 - 4);
             ctx.fillStyle = '#141b2d';
-            ctx.fillText(label, hp.x, hp.y - headWidthPx * 0.75 - 5);
+            ctx.fillText(label, hp.x, hp.y - headWidthPx * 0.65 - 4);
             ctx.restore();
           }
         };

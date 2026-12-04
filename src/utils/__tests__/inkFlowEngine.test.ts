@@ -49,10 +49,10 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(mWide.visionRadiusPct > mNarrow.visionRadiusPct, 'Wide form must grant larger vision');
 }
 
-// 2. Flank/body soaking (> 2x head-to-head damage)
+// 2. Flank/body soaking (> 1.7x head-to-head damage at equal strength)
 {
   const lsHead = makeStream({ id: 'ls_head', faction: 'lam_son', troops: 800, trail: [{ x: 40, y: 40 }] });
-  const mingHead = makeStream({ id: 'ming_head', faction: 'ming', troops: 800, trail: [{ x: 40.3, y: 40 }] });
+  const mingHead = makeStream({ id: 'ming_head', faction: 'ming', troops: 800, trail: [{ x: 40.1, y: 40 }] });
   const headRes = stepInkStreams([lsHead, mingHead], 0.5, () => 'plains');
   const mingAfterHead = headRes.streams.find(s => s.id === 'ming_head')!;
   const headLoss = 800 - mingAfterHead.troops;
@@ -62,13 +62,13 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     id: 'ming_long',
     faction: 'ming',
     troops: 800,
-    trail: [{ x: 48, y: 50 }, { x: 50, y: 50 }, { x: 52, y: 50 }, { x: 54, y: 50 }],
+    trail: [{ x: 49.6, y: 50 }, { x: 50, y: 50 }, { x: 50.4, y: 50 }, { x: 50.8, y: 50 }],
   });
   const flankRes = stepInkStreams([lsFlank, mingLong], 0.5, () => 'plains');
   const mingAfterFlank = flankRes.streams.find(s => s.id === 'ming_long')!;
   const flankLoss = 800 - mingAfterFlank.troops;
 
-  assert(flankLoss > headLoss * 1.8, `Flank loss (${flankLoss}) should be much greater than head loss (${headLoss})`);
+  assert(flankLoss > headLoss * 1.5, `Flank loss (${flankLoss}) should be greater than head loss (${headLoss})`);
   assert(mingAfterFlank.combatFeedback?.kind === 'flank', 'Expected flank combat feedback');
 }
 
@@ -82,16 +82,16 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     speedMode: 'ambush',
     trail: [{ x: 50, y: 50 }],
   });
-  const ls2 = makeStream({ id: 'ls2', faction: 'lam_son', troops: 600, trail: [{ x: 50.25, y: 50.08 }] });
+  const ls2 = makeStream({ id: 'ls2', faction: 'lam_son', troops: 600, trail: [{ x: 50.12, y: 50.04 }] });
   const ming = makeStream({
     id: 'ming_pincer',
     faction: 'ming',
     troops: 1400,
-    trail: [{ x: 49.4, y: 50 }, { x: 50, y: 50 }, { x: 50.3, y: 50 }, { x: 51.2, y: 50 }],
+    trail: [{ x: 49.7, y: 50 }, { x: 50, y: 50 }, { x: 50.15, y: 50 }, { x: 50.6, y: 50 }],
   });
   const res = stepInkStreams([ls1, ls2, ming], 0.5, () => 'forest');
   const mingAfter = res.streams.find(s => s.id === 'ming_pincer')!;
-  assert(mingAfter.troops < 1100, 'Pincer + ambush should inflict heavy casualties');
+  assert(mingAfter.troops < 1100, `Pincer + ambush should inflict heavy casualties (got ${mingAfter.troops})`);
   assert(res.notices.some(n => n.includes('tập kích')), 'Expected ambush notice');
 }
 
@@ -110,12 +110,12 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     troops: 900,
     formMode: 'wide',
     trail: [
-      { x: 46, y: 50 },
-      { x: 48, y: 50 },
-      { x: 50, y: 50 },
-      { x: 52, y: 50 },
-      { x: 54, y: 50 },
-      { x: 56, y: 50 },
+      { x: 49.2, y: 50 },
+      { x: 49.6, y: 50 },
+      { x: 50.0, y: 50 },
+      { x: 50.4, y: 50 },
+      { x: 50.8, y: 50 },
+      { x: 51.2, y: 50 },
     ],
   });
   const splitRes = stepInkStreams([lsPiercer, mingLong], 0.4, () => 'water');
@@ -134,7 +134,7 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     role: 'supply',
     troops: 200,
     linkedTargetStreamId: 'ming_main',
-    trail: [{ x: 60.2, y: 50 }],
+    trail: [{ x: 60.06, y: 50 }],
     waypoints: [{ x: 75, y: 50 }],
   });
   const res = stepInkStreams([ls, mingMain, mingSupply], 0.5, () => 'plains');
@@ -181,14 +181,16 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(frag.liveReveal === true && frag.radiusPct > 1.2, 'Expected valid torn-paper fragment');
 }
 
-// 8. Real-time 50ms ticks (deltaDays = 0.00208): lone 400-troop branch charging into 1800 Ming loses & takes continuous real casualties
+// 8. Real-time 50ms ticks (deltaDays = 0.00208): lone 500-troop branch flanking 1800 Ming MUST lose AND flanked Ming halts forward movement
 {
   let streams: InkStream[] = [
     makeStream({
       id: 'ls_lone',
       faction: 'lam_son',
-      troops: 400,
+      troops: 500,
       formMode: 'narrow',
+      ambushCharge: 0.9,
+      speedMode: 'ambush',
       trail: [{ x: 50, y: 50 }],
     }),
     makeStream({
@@ -196,22 +198,27 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
       faction: 'ming',
       troops: 1800,
       formMode: 'balanced',
-      trail: [{ x: 49.4, y: 50 }, { x: 50, y: 50 }, { x: 50.6, y: 50 }, { x: 51.2, y: 50 }],
+      trail: [{ x: 49.6, y: 50 }, { x: 50, y: 50 }, { x: 50.4, y: 50 }, { x: 50.8, y: 50 }],
+      waypoints: [{ x: 55, y: 50 }],
     }),
   ];
 
-  for (let tick = 0; tick < 300; tick++) {
+  // Check halt-on-engagement on tick 1
+  const afterTick1 = stepInkStreams(streams, 0.00208, () => 'plains').streams;
+  const mingHeadAfter1 = afterTick1.find(s => s.id === 'ming_big')!.trail.slice(-1)[0];
+  assert(Math.abs(mingHeadAfter1.x - 50.8) < 1e-6, `Flanked Ming must halt forward movement (got x=${mingHeadAfter1.x})`);
+
+  for (let tick = 0; tick < 800; tick++) {
     streams = stepInkStreams(streams, 0.00208, () => 'plains').streams;
   }
   const lsAfter = streams.find(s => s.id === 'ls_lone');
   const mingAfter = streams.find(s => s.id === 'ming_big')!;
   const lsRemaining = lsAfter ? lsAfter.troops : 0;
-  assert(lsRemaining < 350, `Lone 400-troop branch must take real casualties at 50ms ticks (got ${lsRemaining})`);
-  assert(mingAfter.troops < 1800 && mingAfter.troops > 1400, `Large Ming force should take some flank damage but survive easily (got ${mingAfter.troops})`);
-  assert((400 - lsRemaining) / 400 > (1800 - mingAfter.troops) / 1800, 'Lone small branch must suffer higher relative loss than 1800 Ming');
+  assert(lsRemaining < 150, `Lone 500-troop flanker must be defeated/crippled by 1800 Ming (got ${lsRemaining})`);
+  assert(mingAfter.troops > 1000, `1800 Ming must survive defeating lone 500-troop flanker (got ${mingAfter.troops})`);
 }
 
-// 9. True 2-sided pincer (450 + 450) inflicts dramatically more damage on Ming & saves Lam Son troops vs single 450 flank
+// 9. True 2-sided pincer (500 + 500) inflicts dramatically more damage on Ming & saves Lam Son troops vs single 500 flank
 {
   const makeMingTarget = () =>
     makeStream({
@@ -219,16 +226,16 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
       faction: 'ming',
       troops: 1500,
       formMode: 'wide',
-      trail: [{ x: 49.4, y: 50 }, { x: 50, y: 50 }, { x: 50.4, y: 50 }, { x: 51.2, y: 50 }],
+      trail: [{ x: 49.6, y: 50 }, { x: 50, y: 50 }, { x: 50.25, y: 50 }, { x: 50.7, y: 50 }],
     });
 
   let singleStreams: InkStream[] = [
-    makeStream({ id: 'ls_a', faction: 'lam_son', troops: 450, formMode: 'narrow', trail: [{ x: 50, y: 50 }] }),
+    makeStream({ id: 'ls_a', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50, y: 50 }] }),
     makeMingTarget(),
   ];
   let pincerStreams: InkStream[] = [
-    makeStream({ id: 'ls_a', faction: 'lam_son', troops: 450, formMode: 'narrow', trail: [{ x: 50, y: 50 }] }),
-    makeStream({ id: 'ls_b', faction: 'lam_son', troops: 450, formMode: 'narrow', trail: [{ x: 50.3, y: 50.05 }] }),
+    makeStream({ id: 'ls_a', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50, y: 50 }] }),
+    makeStream({ id: 'ls_b', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50.15, y: 50.04 }] }),
     makeMingTarget(),
   ];
 

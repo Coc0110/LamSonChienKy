@@ -61,13 +61,13 @@ const SPEED_MODE_MULTIPLIER: Record<InkSpeedMode, number> = {
 };
 
 const FORM_WIDTH_MULTIPLIER: Record<InkFormMode, number> = {
-  narrow: 0.62,
+  narrow: 0.65,
   balanced: 1.0,
-  wide: 1.75,
+  wide: 1.65,
 };
 
 const BASE_SPEED_PCT_PER_DAY = 0.85;
-const TRAIL_STEP_PCT = 0.1;
+const TRAIL_STEP_PCT = 0.055;
 const BASE_BATTLE_RATE = 240; // troops/day baseline at equal density
 
 const MING_GENERALS = [
@@ -110,16 +110,16 @@ export interface StreamVisualMetrics {
 
 export function computeStreamVisualMetrics(stream: InkStream): StreamVisualMetrics {
   const troops = Math.max(1, stream.troops);
-  const baseWidth = 0.11 + Math.sqrt(troops) * 0.0055;
+  const baseWidth = 0.045 + Math.sqrt(troops) * 0.0022;
   const roleFactor = stream.role === 'supply' ? 0.55 : 1.0;
   const widthPct = clamp(
     baseWidth * FORM_WIDTH_MULTIPLIER[stream.formMode] * roleFactor,
-    0.08,
-    0.72
+    0.035,
+    0.28
   );
 
   // Co hẹp = đậm đặc; Trải rộng = mỏng nhạt (tổng lượng mực ~ quân số)
-  const rawDensity = troops / Math.max(0.08, widthPct * 4200);
+  const rawDensity = troops / Math.max(0.035, widthPct * 11500);
   const density = clamp(rawDensity, 0.15, 1.0);
 
   let visionRadiusPct = 1.15;
@@ -134,10 +134,10 @@ export function computeStreamVisualMetrics(stream: InkStream): StreamVisualMetri
 }
 
 function maxTrailPointsForStream(stream: InkStream): number {
-  const base = 10 + Math.round(Math.sqrt(Math.max(1, stream.troops)) * 0.42);
-  const speedBonus = stream.speedMode === 'fast' ? 8 : stream.speedMode === 'ambush' ? -4 : 0;
-  const formBonus = stream.formMode === 'narrow' ? 4 : stream.formMode === 'wide' ? -2 : 0;
-  return clamp(base + speedBonus + formBonus, 6, 36);
+  const base = 8 + Math.round(Math.sqrt(Math.max(1, stream.troops)) * 0.22);
+  const speedBonus = stream.speedMode === 'fast' ? 4 : stream.speedMode === 'ambush' ? -2 : 0;
+  const formBonus = stream.formMode === 'narrow' ? 2 : stream.formMode === 'wide' ? -1 : 0;
+  return clamp(base + speedBonus + formBonus, 8, 22);
 }
 
 function appendTrailHead(stream: InkStream, nextHead: InkPoint): InkPoint[] {
@@ -288,8 +288,8 @@ function isRetreatBlocked(
     backY /= len;
   }
   const probe: InkPoint = {
-    x: clamp(tail.x + backX * 0.45, 0, 100),
-    y: clamp(tail.y + backY * 0.45, 0, 100),
+    x: clamp(tail.x + backX * 0.25, 0, 100),
+    y: clamp(tail.y + backY * 0.25, 0, 100),
   };
   const terrain = getTerrainAt(probe.x, probe.y);
   if (terrain === 'water' || terrain === 'cliff') {
@@ -301,7 +301,7 @@ function isRetreatBlocked(
       for (const pt of enemy.trail) {
         const toEnemyX = pt.x - tail.x;
         const toEnemyY = pt.y - tail.y;
-        if (toEnemyX * backX + toEnemyY * backY > 0.05 && distPt(probe, pt) < 0.45) {
+        if (toEnemyX * backX + toEnemyY * backY > 0.03 && distPt(probe, pt) < 0.25) {
           return true;
         }
       }
@@ -313,7 +313,7 @@ function isRetreatBlocked(
 function computeEffectivePower(stream: InkStream, metrics: StreamVisualMetrics): number {
   const routMul = stream.morale <= 15 ? 0.5 : 1.0;
   return (
-    Math.sqrt(Math.max(1, stream.troops)) *
+    Math.pow(Math.max(1, stream.troops), 0.75) *
     (0.45 + 0.55 * metrics.density) *
     (0.4 + 0.6 * (stream.morale / 100)) *
     (0.55 + 0.45 * (stream.supplyLevel / 100)) *
@@ -350,7 +350,7 @@ export function stepInkStreams(
       const b = inputStreams[j];
       if (b.troops < 0.5 || a.faction === b.faction || b.role === 'supply') continue;
       const bM = computeStreamVisualMetrics(b);
-      const contact = (aM.widthPct + bM.widthPct) * 0.65 + 0.12;
+      const contact = (aM.widthPct + bM.widthPct) * 0.75 + 0.05;
       if (b.trail.some(pt => distPt(aHead, pt) <= contact)) {
         preEngaged.add(a.id);
         preEngaged.add(b.id);
@@ -402,7 +402,7 @@ export function stepInkStreams(
     const modeMul = SPEED_MODE_MULTIPLIER[s.speedMode] ?? 1.0;
     const supplyMul = s.supplyLevel < 30 ? 0.55 : s.isSupplyCut ? 0.72 : 1.0;
     const staminaMul = s.stamina < 25 ? 0.65 : 1.0;
-    const combatDragMul = preEngaged.has(s.id) ? 0.2 : 1.0;
+    const combatDragMul = preEngaged.has(s.id) ? 0 : 1.0;
     const speedPct = BASE_SPEED_PCT_PER_DAY * terrainMul * modeMul * supplyMul * staminaMul * combatDragMul;
 
     if (speedPct > 0 && s.waypoints.length > 0) {
@@ -469,7 +469,7 @@ export function stepInkStreams(
       const bHead = b.trail[b.trail.length - 1];
       if (!bHead) continue;
 
-      const contactDist = (aMetrics.widthPct + bMetrics.widthPct) * 0.65 + 0.12;
+      const contactDist = (aMetrics.widthPct + bMetrics.widthPct) * 0.75 + 0.05;
 
       // Supply stream interception
       if (b.role === 'supply' && a.role === 'combat') {
@@ -563,20 +563,21 @@ export function stepInkStreams(
     const totalFlankers = flankersByTarget.get(b.id) ?? 1;
     const isPincer = totalFlankers >= 2;
     const isAmbush = a.ambushCharge >= 0.75;
-    const ambushMul = isAmbush ? 1.5 : 1.0;
-    const pincerMul = isPincer ? 1.85 : 1.0;
+    const ambushMul = isAmbush ? 1.45 : 1.0;
+    const pincerMul = isPincer ? 2.0 : 1.0;
+    const baseFlankMul = isPincer ? 1.85 : 1.65;
 
-    // Flank attack has 2.15x tactical advantage on exposed body, scaled by real power ratio!
-    const powerRatioAB = clamp(aPower / Math.max(4, bPower), 0.25, 3.6);
-    const powerRatioBA = clamp(bPower / Math.max(4, aPower), 0.25, 3.6);
+    // Flank attack scales with real numerical power ratio; lone small flankers cannot beat massive armies
+    const powerRatioAB = clamp(aPower / Math.max(4, bPower), 0.2, 3.6);
+    const powerRatioBA = clamp(bPower / Math.max(4, aPower), 0.25, 4.0);
 
-    const dmgToB = BASE_BATTLE_RATE * 2.15 * powerRatioAB * ambushMul * pincerMul * bRoutVuln * deltaDays;
-    // Defender fights back with real numerical strength; disrupted to 0.42x per flanker under true pincer
-    const counterDisrupt = isPincer ? 0.42 : 1.0;
-    const dmgToA = BASE_BATTLE_RATE * 0.75 * powerRatioBA * counterDisrupt * aRoutVuln * deltaDays;
+    const dmgToB = BASE_BATTLE_RATE * baseFlankMul * powerRatioAB * ambushMul * pincerMul * bRoutVuln * deltaDays;
+    // Single flanked defender turns its full weight on the lone flanker (1.35x); pincered defender is disrupted (0.38x)
+    const counterMul = isPincer ? 0.38 : 1.35;
+    const dmgToA = BASE_BATTLE_RATE * counterMul * powerRatioBA * aRoutVuln * deltaDays;
 
-    const moraleLossB = (dmgToB / Math.max(20, b.troops)) * 200 + (isPincer ? 28 : 10) * ambushMul * deltaDays;
-    const moraleLossA = (dmgToA / Math.max(20, a.troops)) * 160 + 3 * deltaDays;
+    const moraleLossB = (dmgToB / Math.max(20, b.troops)) * 200 + (isPincer ? 30 : 10) * ambushMul * deltaDays;
+    const moraleLossA = (dmgToA / Math.max(20, a.troops)) * 160 + 4 * deltaDays;
 
     addDamage(b.id, dmgToB, moraleLossB);
     addDamage(a.id, dmgToA, moraleLossA);
@@ -592,11 +593,11 @@ export function stepInkStreams(
       b.combatFeedback = { kind: 'flank', timer: 0.9, point: hit.bestPt };
     }
 
-    // Rule C: Piercing split requires meaningful troop mass (>=25% of defender) + higher density
+    // Rule C: Piercing split requires substantial mass (>=45% of defender or pincer) + higher density
     if (
       b.trail.length >= 6 &&
       b.troops >= 80 &&
-      a.troops >= b.troops * 0.25 &&
+      (a.troops >= b.troops * 0.45 || isPincer) &&
       aMetrics.density > bMetrics.density * 1.15 &&
       hit.bestDist <= hit.contactDist * 0.65 &&
       !pendingSplits.some(p => p.targetId === b.id)
