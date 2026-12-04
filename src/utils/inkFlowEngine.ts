@@ -1017,14 +1017,22 @@ export function generateLiveIntelClue(
 export function decodeClueToFragment(
   clue: IntelClue,
   streams: InkStream[],
-  dateLabel: string
+  dateLabel: string,
+  initialDropPos?: InkPoint
 ): MapIntelFragment {
-  const radiusPct = clue.kind === 'camp_supply' ? 2.1 : 1.7;
+  const widthPct = clue.kind === 'camp_supply' ? 2.8 : 2.4;
+  const heightPct = clue.kind === 'camp_supply' ? 2.1 : 1.8;
+  const radiusPct = Math.max(widthPct, heightPct) * 0.6;
+  const targetCenter = { ...clue.targetPos };
   const snapshotTrails: MapIntelSnapshotTrail[] = [];
 
   for (const s of streams) {
     if (s.faction !== 'ming' || s.troops <= 0 || s.trail.length === 0) continue;
-    const nearPts = s.trail.filter(pt => distPt(pt, clue.targetPos) <= radiusPct * 1.15);
+    const nearPts = s.trail.filter(
+      pt =>
+        Math.abs(pt.x - targetCenter.x) <= widthPct * 0.6 &&
+        Math.abs(pt.y - targetCenter.y) <= heightPct * 0.6
+    );
     if (nearPts.length > 0) {
       const m = computeStreamVisualMetrics(s);
       snapshotTrails.push({
@@ -1036,15 +1044,54 @@ export function decodeClueToFragment(
     }
   }
 
+  const seed = clue.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 17);
+  const angle = ((seed % 360) * Math.PI) / 180;
+  const fallbackCenter: InkPoint = {
+    x: clamp(targetCenter.x + Math.cos(angle) * 2.1, 8, 92),
+    y: clamp(targetCenter.y + Math.sin(angle) * 1.7, 8, 92),
+  };
+
   return {
     id: `frag_${clue.id}`,
     clueId: clue.id,
     label: `${clue.districtName} (${dateLabel})`,
     capturedDateLabel: dateLabel,
-    center: { ...clue.targetPos },
+    center: initialDropPos ? { ...initialDropPos } : fallbackCenter,
+    targetCenter,
+    widthPct,
+    heightPct,
+    placed: false,
     radiusPct,
-    seed: clue.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 17),
-    liveReveal: true,
+    seed,
+    liveReveal: false,
     snapshotTrails,
+  };
+}
+
+export function trySnapFragment(
+  frag: MapIntelFragment,
+  dropCenter: InkPoint,
+  snapTolerancePct = 0.75
+): { fragment: MapIntelFragment; snapped: boolean } {
+  const dist = distPt(dropCenter, frag.targetCenter);
+  if (dist <= snapTolerancePct) {
+    return {
+      snapped: true,
+      fragment: {
+        ...frag,
+        center: { ...frag.targetCenter },
+        placed: true,
+        liveReveal: true,
+      },
+    };
+  }
+  return {
+    snapped: false,
+    fragment: {
+      ...frag,
+      center: { x: clamp(dropCenter.x, 4, 96), y: clamp(dropCenter.y, 4, 96) },
+      placed: false,
+      liveReveal: false,
+    },
   };
 }

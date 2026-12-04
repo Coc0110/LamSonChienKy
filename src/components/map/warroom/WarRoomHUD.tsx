@@ -65,6 +65,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ activeTool, onChangeTool
   const food = useGameStore(s => s.resources.food);
   const inkStreams = useGameStore(s => s.inkStreams);
   const intelClues = useGameStore(s => s.intelClues);
+  const mapFragments = useGameStore(s => s.mapFragments);
   const sketchStrokes = useGameStore(s => s.sketchStrokes);
   const selectedInkStreamId = useGameStore(s => s.selectedInkStreamId);
   const warRoomRealtime = useGameStore(s => s.warRoomRealtime);
@@ -315,34 +316,46 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ activeTool, onChangeTool
                     Chưa có mật báo mới. Hãy cử trinh sát từ Vọng Gác.
                   </p>
                 ) : (
-                  intelClues.map(clue => (
-                    <div
-                      key={clue.id}
-                      className="rounded border border-[#8c6b44]/35 bg-[#fcf4e4]/70 p-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className="font-bold text-[#8b1d1d] leading-snug">
-                          {clue.title}
-                        </span>
-                        <span className="shrink-0 text-[10px] font-semibold text-[#6b4423]">
-                          {clue.createdDayLabel}
-                        </span>
-                      </div>
-                      <p className="text-[11px] leading-relaxed text-[#3a220f] mb-2">
-                        {clue.body}
-                      </p>
-                      <button
-                        onClick={() => handleDecodeClue(clue.id)}
-                        className={`w-full rounded px-2 py-1 text-[11px] font-bold cursor-pointer transition ${
-                          clue.decoded
-                            ? 'bg-[#8c6b44]/20 text-[#261304] hover:bg-[#8c6b44]/30'
-                            : 'bg-[#141b2d] text-[#fcf4e4] hover:bg-[#1e293b]'
-                        }`}
+                  intelClues.map(clue => {
+                    const frag = clue.fragmentId
+                      ? mapFragments.find(f => f.id === clue.fragmentId)
+                      : undefined;
+                    const isPlaced = Boolean(frag?.placed);
+                    return (
+                      <div
+                        key={clue.id}
+                        className="rounded border border-[#8c6b44]/35 bg-[#fcf4e4]/70 p-2 text-xs"
                       >
-                        {clue.decoded ? 'Soi Mảnh Bản Đồ' : 'Giải Mã → Mảnh Bản Đồ'}
-                      </button>
-                    </div>
-                  ))
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span className="font-bold text-[#8b1d1d] leading-snug">
+                            {clue.title}
+                          </span>
+                          <span className="shrink-0 text-[10px] font-semibold text-[#6b4423]">
+                            {clue.createdDayLabel}
+                          </span>
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-[#3a220f] mb-2">
+                          {clue.body}
+                        </p>
+                        <button
+                          onClick={() => handleDecodeClue(clue.id)}
+                          className={`w-full rounded px-2 py-1 text-[11px] font-bold cursor-pointer transition ${
+                            !clue.decoded
+                              ? 'bg-[#141b2d] text-[#fcf4e4] hover:bg-[#1e293b]'
+                              : isPlaced
+                              ? 'bg-[#15803d]/15 text-[#14532d] hover:bg-[#15803d]/25 border border-[#15803d]/35'
+                              : 'bg-[#d97706]/20 text-[#92400e] hover:bg-[#d97706]/30 border border-[#d97706]/40'
+                          }`}
+                        >
+                          {!clue.decoded
+                            ? 'Giải Mã → Tạo Mảnh Ghép'
+                            : isPlaced
+                            ? 'Đã ghép khớp ✓ (Xem vị trí)'
+                            : 'Chưa ghép — Kéo mảnh trên sa bàn'}
+                        </button>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>

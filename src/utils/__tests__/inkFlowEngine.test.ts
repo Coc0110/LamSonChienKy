@@ -7,6 +7,7 @@ import {
   mergeInkStreams,
   splitInkStream,
   stepInkStreams,
+  trySnapFragment,
 } from '../inkFlowEngine';
 import type { InkStream } from '../../types/inkWar';
 import type { CityNode } from '../../types';
@@ -178,7 +179,14 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(clue !== null, 'Expected generated live intel clue');
 
   const frag = decodeClueToFragment(clue!, adv.streams, '20/04/1418');
-  assert(frag.liveReveal === true && frag.radiusPct > 1.2, 'Expected valid torn-paper fragment');
+  assert(
+    frag.placed === false &&
+      frag.liveReveal === false &&
+      frag.widthPct > 1.5 &&
+      frag.heightPct > 1.2 &&
+      (frag.center.x !== frag.targetCenter.x || frag.center.y !== frag.targetCenter.y),
+    'Decoded rectangular jigsaw fragment must start unplaced and offset from true targetCenter'
+  );
 }
 
 // 8. Real-time 50ms ticks (deltaDays = 0.00208): lone 500-troop branch flanking 1800 Ming MUST lose AND flanked Ming halts forward movement
@@ -384,4 +392,32 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   );
 }
 
-console.log('PASS: inkFlowEngine.test.ts (all 12 test suites passed)');
+// 13. Jigsaw map fragment snap logic: rejects distant drop, snaps & reveals live inside tolerance
+{
+  const cities = [
+    { id: 'lam_son', name: 'Lam Sơn', faction: 'lam_son', x: 55.6, y: 48.1, troops: 1200 },
+    { id: 'tay_do', name: 'Tây Đô', faction: 'ming', x: 59.3, y: 47.0, troops: 3000 },
+  ] as CityNode[];
+  const districts = [
+    { id: 'tho_xuan', name: 'Thọ Xuân', faction: 'lam_son', center: [56, 48], polygon: [[50, 44], [62, 44], [62, 52], [50, 52]] },
+  ] as DistrictInfo[];
+  const camp = generateDynamicMingCampaign(cities, 100, '10/04/1418', districts, 777);
+  const frag = decodeClueToFragment(camp.initialClue, camp.streams, '10/04/1418', { x: 55.6, y: 49.5 });
+
+  // Drop far away -> must stay unplaced
+  const farRes = trySnapFragment(frag, { x: frag.targetCenter.x + 2.0, y: frag.targetCenter.y });
+  assert(!farRes.snapped && !farRes.fragment.placed && !farRes.fragment.liveReveal, 'Distant drop must NOT snap');
+
+  // Drop within tolerance -> must snap cleanly and activate liveReveal
+  const nearRes = trySnapFragment(farRes.fragment, { x: frag.targetCenter.x + 0.3, y: frag.targetCenter.y - 0.25 });
+  assert(
+    nearRes.snapped &&
+      nearRes.fragment.placed &&
+      nearRes.fragment.liveReveal &&
+      nearRes.fragment.center.x === frag.targetCenter.x &&
+      nearRes.fragment.center.y === frag.targetCenter.y,
+    'Drop within tolerance must snap exactly to targetCenter and unlock liveReveal'
+  );
+}
+
+console.log('PASS: inkFlowEngine.test.ts (all 13 test suites passed)');

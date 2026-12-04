@@ -3,6 +3,10 @@ import L from 'leaflet';
 import { useGameStore } from '../../../store/gameStore';
 import { percentToLatLng, latLngToPercent } from '../../../utils/mapGeo';
 import { computeStreamVisualMetrics } from '../../../utils/inkFlowEngine';
+import { getGridTerrainAt } from '../../../data/terrainGrid';
+import districtData from '../../../data/districtPolygons.json';
+import type { DistrictInfo } from '../../../types/map';
+import type { TerrainType } from '../../../types/terrain';
 import type {
   InkCombatFeedbackKind,
   InkPoint,
@@ -10,6 +14,74 @@ import type {
   MapIntelFragment,
   SketchTool,
 } from '../../../types/inkWar';
+
+const ALL_DISTRICTS: DistrictInfo[] =
+  ((districtData as unknown as { districts?: DistrictInfo[] }).districts) || [];
+
+const FRAG_TERRAIN_COLORS: Record<TerrainType, string> = {
+  plains: '#ebe0c5',
+  forest: '#97aa6d',
+  mountain: '#b7986e',
+  cliff: '#856544',
+  swamp: '#88aca0',
+  water: '#6ea8dc',
+};
+
+const FRAG_TERRAIN_CACHE = new Map<string, HTMLCanvasElement>();
+
+function getFragmentTerrainBitmap(frag: MapIntelFragment): HTMLCanvasElement | null {
+  const cached = FRAG_TERRAIN_CACHE.get(frag.id);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return null;
+
+  const cols = 36;
+  const rows = 28;
+  const c = document.createElement('canvas');
+  c.width = cols;
+  c.height = rows;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+
+  const x0 = frag.targetCenter.x - frag.widthPct * 0.5;
+  const y0 = frag.targetCenter.y - frag.heightPct * 0.5;
+  for (let r = 0; r < rows; r++) {
+    const sy = y0 + ((r + 0.5) / rows) * frag.heightPct;
+    for (let col = 0; col < cols; col++) {
+      const sx = x0 + ((col + 0.5) / cols) * frag.widthPct;
+      const t = getGridTerrainAt(sx, sy);
+      ctx.fillStyle = FRAG_TERRAIN_COLORS[t] || '#ebe0c5';
+      ctx.fillRect(col, r, 1, 1);
+    }
+  }
+
+  FRAG_TERRAIN_CACHE.set(frag.id, c);
+  return c;
+}
+
+interface FragScreenRect {
+  frag: MapIntelFragment;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+}
+
+function getFragmentScreenRect(
+  frag: MapIntelFragment,
+  toPx: (pt: InkPoint) => L.Point
+): FragScreenRect {
+  const halfW = (frag.widthPct || 2.4) * 0.5;
+  const halfH = (frag.heightPct || 1.8) * 0.5;
+  const tl = toPx({ x: frag.center.x - halfW, y: frag.center.y - halfH });
+  const br = toPx({ x: frag.center.x + halfW, y: frag.center.y + halfH });
+  const x = Math.min(tl.x, br.x);
+  const y = Math.min(tl.y, br.y);
+  const w = Math.max(24, Math.abs(br.x - tl.x));
+  const h = Math.max(18, Math.abs(br.y - tl.y));
+  return { frag, x, y, w, h, cx: x + w * 0.5, cy: y + h * 0.5 };
+}
 
 interface WarRoomCanvasOverlayProps {
   map: L.Map | null;
@@ -26,26 +98,6 @@ const FEEDBACK_LABELS: Record<InkCombatFeedbackKind, { text: string; color: stri
   supply_cut: { text: 'CẮT LƯƠNG!', color: '#ca8a04' },
   trapped: { text: 'BAO VÂY!', color: '#991b1b' },
 };
-
-function getTornPaperPoints(
-  frag: MapIntelFragment,
-  toPx: (pt: InkPoint) => L.Point,
-  pxPerPct: number
-): Array<{ x: number; y: number }> {
-  const centerPx = toPx(frag.center);
-  const rPx = frag.radiusPct * pxPerPct;
-  const steps = 22;
-  const pts: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < steps; i++) {
-    const angle = (i / steps) * Math.PI * 2;
-    const jitter = 0.86 + 0.24 * Math.abs(Math.sin(frag.seed * 0.37 + i * 2.13));
-    pts.push({
-      x: centerPx.x + Math.cos(angle) * rPx * jitter,
-      y: centerPx.y + Math.sin(angle) * rPx * jitter,
-    });
-  }
-  return pts;
-}
 
 const BRUSH_STAMP_CACHE = new Map<string, HTMLCanvasElement>();
 
@@ -255,6 +307,8 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draftPointsRef = useRef<InkPoint[]>([]);
   const isDrawingRef = useRef(false);
+  const draggingFragIdRef = useRef<string | null>(null);
+  const dragOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const activeToolRef = useRef<SketchTool>(activeTool);
   useEffect(() => {
     activeToolRef.current = activeTool;
@@ -333,60 +387,104 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           ctx.restore();
         }
 
-        // 2. Torn-paper Intel Fragments (base paper tint + historical snapshots)
-        const fragmentPolys = fragments.map(frag => ({
-          frag,
-          poly: getTornPaperPoints(frag, toPx, pxPerPct),
-        }));
+        // 2. Rectangular Jigsaw Intel Fragments (terrain + shifted district borders + historical ink)
+        const fragmentRects = fragments.map(frag => getFragmentScreenRect(frag, toPx));
 
-        for (const { frag, poly } of fragmentPolys) {
-          if (poly.length < 3) continue;
+        for (const rect of fragmentRects) {
+          const { frag, x, y, w, h, cx } = rect;
+          const shiftX = frag.center.x - frag.targetCenter.x;
+          const shiftY = frag.center.y - frag.targetCenter.y;
+          const isDraggingThis = draggingFragIdRef.current === frag.id;
+
+          // Warm drop shadow for unplaced floating jigsaw piece
+          if (!frag.placed) {
+            ctx.save();
+            ctx.fillStyle = isDraggingThis ? 'rgba(38, 19, 4, 0.34)' : 'rgba(38, 19, 4, 0.22)';
+            ctx.fillRect(x + (isDraggingThis ? 5 : 3), y + (isDraggingThis ? 5 : 3), w, h);
+            ctx.restore();
+          }
+
           ctx.save();
           ctx.beginPath();
-          ctx.moveTo(poly[0].x, poly[0].y);
-          for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
-          ctx.closePath();
-          ctx.fillStyle = 'rgba(255, 249, 232, 0.34)';
-          ctx.fill();
+          ctx.rect(x, y, w, h);
           ctx.clip();
 
-          // Historical snapshot trails inside the fragment
+          // Mini ink-wash terrain clue inside the rectangular fragment
+          const terrainBmp = getFragmentTerrainBitmap(frag);
+          if (terrainBmp) {
+            ctx.globalAlpha = frag.placed ? 0.55 : 0.92;
+            ctx.drawImage(terrainBmp, x, y, w, h);
+            ctx.globalAlpha = 1;
+          } else {
+            ctx.fillStyle = 'rgba(255, 249, 232, 0.85)';
+            ctx.fillRect(x, y, w, h);
+          }
+
+          // Real district border hints shifted by (center - targetCenter) so players can align borders like jigsaw pieces
+          ctx.strokeStyle = 'rgba(74, 40, 16, 0.72)';
+          ctx.lineWidth = 1.4;
+          const minTx = frag.targetCenter.x - (frag.widthPct || 2.4);
+          const maxTx = frag.targetCenter.x + (frag.widthPct || 2.4);
+          const minTy = frag.targetCenter.y - (frag.heightPct || 1.8);
+          const maxTy = frag.targetCenter.y + (frag.heightPct || 1.8);
+          for (const d of ALL_DISTRICTS) {
+            if (d.polygon.length < 2) continue;
+            const inRange = d.polygon.some(
+              ([px, py]) => px >= minTx && px <= maxTx && py >= minTy && py <= maxTy
+            );
+            if (!inRange) continue;
+            ctx.beginPath();
+            for (let i = 0; i < d.polygon.length; i++) {
+              const pt = toPx({ x: d.polygon[i][0] + shiftX, y: d.polygon[i][1] + shiftY });
+              if (i === 0) ctx.moveTo(pt.x, pt.y);
+              else ctx.lineTo(pt.x, pt.y);
+            }
+            ctx.stroke();
+          }
+
+          // Historical Ming ink trails captured in this rectangle (shifted with the dragged piece)
           for (const snap of frag.snapshotTrails) {
-            const snapColor =
-              snap.role === 'supply' ? '202, 138, 4' : '139, 29, 29';
+            const snapColor = snap.role === 'supply' ? '202, 138, 4' : '139, 29, 29';
+            const shiftedPts = snap.points.map(p => ({ x: p.x + shiftX, y: p.y + shiftY }));
             drawInkRibbon(
               ctx,
-              snap.points,
+              shiftedPts,
               toPx,
-              Math.max(2.5, snap.widthPct * pxPerPct * 0.65),
+              Math.max(2.5, snap.widthPct * pxPerPct * 0.72),
               snapColor,
-              snap.opacity * 0.28,
+              frag.placed ? snap.opacity * 0.35 : Math.max(0.45, snap.opacity * 0.75),
               snap.role === 'decoy'
             );
           }
           ctx.restore();
 
-          // Torn paper border & stamp
+          // Rectangular parchment frame & stamp
           ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(poly[0].x, poly[0].y);
-          for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
-          ctx.closePath();
-          ctx.strokeStyle = 'rgba(92, 62, 35, 0.85)';
-          ctx.lineWidth = 1.8;
-          ctx.setLineDash([6, 2]);
-          ctx.stroke();
+          ctx.strokeStyle = frag.placed
+            ? 'rgba(139, 29, 29, 0.85)'
+            : isDraggingThis
+            ? '#d97706'
+            : 'rgba(92, 62, 35, 0.92)';
+          ctx.lineWidth = frag.placed ? 1.8 : 2.0;
+          if (!frag.placed) ctx.setLineDash([5, 3]);
+          ctx.strokeRect(x, y, w, h);
 
-          const cp = toPx(frag.center);
-          ctx.fillStyle = 'rgba(92, 32, 18, 0.88)';
+          // Crisp corner ticks
+          ctx.setLineDash([]);
           ctx.font = 'bold 10px serif';
           ctx.textAlign = 'center';
-          ctx.fillText(frag.label, cp.x, cp.y - frag.radiusPct * pxPerPct - 4);
+          const tag = frag.placed ? `✓ ${frag.label}` : `Kéo ghép: ${frag.label}`;
+          ctx.strokeStyle = '#fcf4e4';
+          ctx.lineWidth = 3;
+          ctx.strokeText(tag, cx, y - 5);
+          ctx.fillStyle = frag.placed ? '#15803d' : '#8b1d1d';
+          ctx.fillText(tag, cx, y - 5);
           ctx.restore();
         }
 
-        // 3. Ming ink streams (VISIBLE ONLY inside player vision OR decoded MapIntelFragments)
-        if (mingStreams.length > 0 && (playerStreams.length > 0 || fragmentPolys.length > 0)) {
+        // 3. Ming ink streams (VISIBLE ONLY inside player vision OR PLACED rectangular MapIntelFragments)
+        const placedRects = fragmentRects.filter(r => r.frag.placed);
+        if (mingStreams.length > 0 && (playerStreams.length > 0 || placedRects.length > 0)) {
           ctx.save();
           ctx.beginPath();
           for (const ps of playerStreams) {
@@ -397,11 +495,8 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             ctx.moveTo(hp.x + m.visionRadiusPct * pxPerPct, hp.y);
             ctx.arc(hp.x, hp.y, m.visionRadiusPct * pxPerPct, 0, Math.PI * 2);
           }
-          for (const { poly } of fragmentPolys) {
-            if (poly.length < 3) continue;
-            ctx.moveTo(poly[0].x, poly[0].y);
-            for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
-            ctx.closePath();
+          for (const rect of placedRects) {
+            ctx.rect(rect.x, rect.y, rect.w, rect.h);
           }
           ctx.clip();
 
@@ -589,7 +684,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
     };
   }, [map, syncCanvasSizeAndPos]);
 
-  // Pointer & click interaction on map container (right-click pan ALWAYS works via WorldMap guard!)
+  // Pointer & click interaction on map container (dragging unplaced fragments works in ANY tool + right-click pan always works!)
   useEffect(() => {
     if (!map) return;
     const container = map.getContainer();
@@ -612,22 +707,25 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
       return bestId;
     };
 
-    if (activeTool === 'select') {
-      const onMapClick = (e: L.LeafletMouseEvent) => {
-        const clickPx = map.latLngToContainerPoint(e.latlng);
-        const bestId = findNearestPlayerStream(clickPx, 30);
-        if (bestId) {
-          useGameStore.getState().selectInkStream(bestId);
+    const findUnplacedFragmentAtPct = (pt: InkPoint): MapIntelFragment | null => {
+      const frags = useGameStore.getState().mapFragments;
+      for (let i = frags.length - 1; i >= 0; i--) {
+        const f = frags[i];
+        if (f.placed) continue;
+        const halfW = (f.widthPct || 2.4) * 0.5;
+        const halfH = (f.heightPct || 1.8) * 0.5;
+        if (
+          Math.abs(pt.x - f.center.x) <= halfW &&
+          Math.abs(pt.y - f.center.y) <= halfH
+        ) {
+          return f;
         }
-      };
-      map.on('click', onMapClick);
-      return () => {
-        map.off('click', onMapClick);
-      };
-    }
+      }
+      return null;
+    };
 
     const prevCursor = container.style.cursor;
-    container.style.cursor = 'crosshair';
+    container.style.cursor = activeTool === 'select' ? 'grab' : 'crosshair';
     let shiftPressedOnStart = false;
     let startScreenPx: { x: number; y: number } | null = null;
     let totalScreenDragPx = 0;
@@ -642,18 +740,51 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
 
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
+      const ptPct = eventToPercent(e);
+
+      // Priority 1: Dragging an unplaced rectangular jigsaw fragment works in ALL tools
+      const hitFrag = findUnplacedFragmentAtPct(ptPct);
+      if (hitFrag) {
+        draggingFragIdRef.current = hitFrag.id;
+        dragOffsetRef.current = {
+          dx: hitFrag.center.x - ptPct.x,
+          dy: hitFrag.center.y - ptPct.y,
+        };
+        container.style.cursor = 'grabbing';
+        container.setPointerCapture(e.pointerId);
+        return;
+      }
+
+      if (activeToolRef.current === 'select') return;
+
       isDrawingRef.current = true;
       shiftPressedOnStart = e.shiftKey;
       const rect = container.getBoundingClientRect();
       startScreenPx = { x: e.clientX - rect.left, y: e.clientY - rect.top };
       lastScreenPx = startScreenPx;
       totalScreenDragPx = 0;
-      draftPointsRef.current = [eventToPercent(e)];
+      draftPointsRef.current = [ptPct];
       container.setPointerCapture(e.pointerId);
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!isDrawingRef.current) return;
+      if (draggingFragIdRef.current) {
+        const ptPct = eventToPercent(e);
+        useGameStore.getState().moveMapFragment(draggingFragIdRef.current, {
+          x: ptPct.x + dragOffsetRef.current.dx,
+          y: ptPct.y + dragOffsetRef.current.dy,
+        });
+        return;
+      }
+
+      if (!isDrawingRef.current) {
+        if (activeToolRef.current === 'select') {
+          const hitFrag = findUnplacedFragmentAtPct(eventToPercent(e));
+          container.style.cursor = hitFrag ? 'grab' : '';
+        }
+        return;
+      }
+
       const rect = container.getBoundingClientRect();
       const curPx = { x: e.clientX - rect.left, y: e.clientY - rect.top };
       if (lastScreenPx) {
@@ -670,6 +801,20 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
     };
 
     const finishStroke = (e?: PointerEvent) => {
+      if (draggingFragIdRef.current) {
+        const fragId = draggingFragIdRef.current;
+        draggingFragIdRef.current = null;
+        container.style.cursor = activeToolRef.current === 'select' ? 'grab' : 'crosshair';
+        if (e) {
+          const ptPct = eventToPercent(e);
+          useGameStore.getState().dropMapFragment(fragId, {
+            x: ptPct.x + dragOffsetRef.current.dx,
+            y: ptPct.y + dragOffsetRef.current.dy,
+          });
+        }
+        return;
+      }
+
       if (!isDrawingRef.current) return;
       isDrawingRef.current = false;
       const pts = draftPointsRef.current;
@@ -709,12 +854,14 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           width: 2,
         });
       } else if (tool === 'draw_flow' || tool === 'split_flow') {
-        const startPt = originPx ? L.point(originPx.x, originPx.y) : map.latLngToContainerPoint(percentToLatLng(pts[0].x, pts[0].y));
+        const startPt = originPx
+          ? L.point(originPx.x, originPx.y)
+          : map.latLngToContainerPoint(percentToLatLng(pts[0].x, pts[0].y));
         const selectedStream = state.inkStreams.find(
           s => s.id === state.selectedInkStreamId && s.faction === 'lam_son' && s.troops > 0
         );
 
-        // 1. Check if continuing from the tip of the selected stream's existing route (resume interrupted drawing!)
+        // 1. Continue from endpoint of selected stream's planned route
         if (tool === 'draw_flow' && !useShift && selectedStream && selectedStream.waypoints.length > 0) {
           const lastWp = selectedStream.waypoints[selectedStream.waypoints.length - 1];
           const endPx = map.latLngToContainerPoint(percentToLatLng(lastWp.x, lastWp.y));
@@ -724,12 +871,15 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           }
         }
 
-        // 2. Check if starting directly on a Lam Son stream head (switches selection & draws or Shift-splits)
+        // 2. Start from any Lam Son stream head (switches selection & draws or Shift-splits)
         const streamAtStart = findNearestPlayerStream(startPt, 32);
         let targetId = streamAtStart || state.selectedInkStreamId;
         if (streamAtStart) {
           state.selectInkStream(streamAtStart);
-        } else if (!targetId || !state.inkStreams.some(s => s.id === targetId && s.faction === 'lam_son' && s.troops > 0)) {
+        } else if (
+          !targetId ||
+          !state.inkStreams.some(s => s.id === targetId && s.faction === 'lam_son' && s.troops > 0)
+        ) {
           let bestDist = Infinity;
           for (const s of state.inkStreams) {
             if (s.faction !== 'lam_son' || s.troops <= 0 || s.trail.length === 0) continue;
@@ -754,14 +904,25 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
       }
     };
 
+    const onMapClick = (e: L.LeafletMouseEvent) => {
+      if (activeToolRef.current !== 'select') return;
+      const clickPx = map.latLngToContainerPoint(e.latlng);
+      const bestId = findNearestPlayerStream(clickPx, 30);
+      if (bestId) {
+        useGameStore.getState().selectInkStream(bestId);
+      }
+    };
+
     const onPointerCancel = () => finishStroke();
 
+    map.on('click', onMapClick);
     container.addEventListener('pointerdown', onPointerDown);
     container.addEventListener('pointermove', onPointerMove);
     container.addEventListener('pointerup', finishStroke);
     container.addEventListener('pointercancel', onPointerCancel);
 
     return () => {
+      map.off('click', onMapClick);
       container.style.cursor = prevCursor;
       container.removeEventListener('pointerdown', onPointerDown);
       container.removeEventListener('pointermove', onPointerMove);

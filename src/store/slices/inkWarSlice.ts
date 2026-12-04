@@ -22,6 +22,7 @@ import {
   mergeInkStreams,
   splitInkStream,
   stepInkStreams,
+  trySnapFragment,
 } from '../../utils/inkFlowEngine';
 import { notify } from '../dialogStore';
 
@@ -80,7 +81,9 @@ export interface InkWarSlice {
     sourceId: string
   ) => { success: boolean; message: string };
   dispatchWatchtowerIntelScout: () => { success: boolean; message: string };
-  decodeIntelClue: (clueId: string) => InkPoint | null;
+  decodeIntelClue: (clueId: string, spawnNearPos?: InkPoint) => InkPoint | null;
+  moveMapFragment: (fragmentId: string, nextCenter: InkPoint) => void;
+  dropMapFragment: (fragmentId: string, dropCenter: InkPoint) => boolean;
   addSketchStroke: (stroke: Omit<SketchStroke, 'id'>) => void;
   undoSketchStroke: () => void;
   clearSketchStrokes: () => void;
@@ -344,7 +347,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     return { success: true, message: `Đã thu thập manh mối: ${clue.title}` };
   },
 
-  decodeIntelClue: (clueId) => {
+  decodeIntelClue: (clueId, spawnNearPos) => {
     const state = get();
     const clue = state.intelClues.find(c => c.id === clueId);
     if (!clue) return null;
@@ -353,8 +356,15 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       return existingFrag?.center ?? clue.targetPos;
     }
 
+    const lamSonBase = state.cities.find(c => c.id === 'lam_son') || state.cities[0];
+    const unplacedCount = state.mapFragments.filter(f => !f.placed).length;
+    const defaultSpawn: InkPoint = spawnNearPos ?? {
+      x: Math.max(8, Math.min(92, (lamSonBase?.x ?? 55.6) + ((unplacedCount % 3) - 1) * 1.3)),
+      y: Math.max(8, Math.min(92, (lamSonBase?.y ?? 48.1) + 1.6 + Math.floor(unplacedCount / 3) * 0.9)),
+    };
+
     const dateLabel = formatDateLabel(state.day, state.month, state.year);
-    const fragment = decodeClueToFragment(clue, state.inkStreams, dateLabel);
+    const fragment = decodeClueToFragment(clue, state.inkStreams, dateLabel, defaultSpawn);
 
     set({
       intelClues: state.intelClues.map(c =>
@@ -364,6 +374,29 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     });
 
     return fragment.center;
+  },
+
+  moveMapFragment: (fragmentId, nextCenter) =>
+    set(state => ({
+      mapFragments: state.mapFragments.map(f =>
+        f.id === fragmentId && !f.placed
+          ? { ...f, center: { x: nextCenter.x, y: nextCenter.y } }
+          : f
+      ),
+    })),
+
+  dropMapFragment: (fragmentId, dropCenter) => {
+    const state = get();
+    const frag = state.mapFragments.find(f => f.id === fragmentId);
+    if (!frag || frag.placed) return false;
+    const { fragment: updated, snapped } = trySnapFragment(frag, dropCenter);
+    set({
+      mapFragments: state.mapFragments.map(f => (f.id === fragmentId ? updated : f)),
+    });
+    if (snapped) {
+      notify.success(`Đã ghép khớp mảnh bản đồ ${updated.label}!`);
+    }
+    return snapped;
   },
 
   addSketchStroke: (stroke) =>

@@ -324,10 +324,23 @@ export const WorldMap: React.FC = React.memo(() => {
       const origOnDown = draggable._onDown;
       draggable._onDown = function (e: any) {
         const uiState = useUIStore.getState();
+        let isOnUnplacedFrag = false;
+        if (uiState.isWarRoomOpen && !e.touches && (e.button === 0 || e.which === 1)) {
+          const rect = mapContainer.getBoundingClientRect();
+          const pt = L.point((e.clientX ?? 0) - rect.left, (e.clientY ?? 0) - rect.top);
+          const pct = latLngToPercent(map.containerPointToLatLng(pt));
+          const frags = useGameStore.getState().mapFragments;
+          isOnUnplacedFrag = frags.some(
+            f =>
+              !f.placed &&
+              Math.abs(pct.x - f.center.x) <= (f.widthPct || 2.4) * 0.5 &&
+              Math.abs(pct.y - f.center.y) <= (f.heightPct || 1.8) * 0.5
+          );
+        }
         const isLeftMouseDrawActive =
           uiState.terrainEditMode ||
           Boolean(uiState.marchDrawMode) ||
-          (uiState.isWarRoomOpen && uiState.warRoomTool !== 'select') ||
+          (uiState.isWarRoomOpen && (uiState.warRoomTool !== 'select' || isOnUnplacedFrag)) ||
           (uiState.isEditMode && isTransformAllRef.current);
         if (isLeftMouseDrawActive && !e.touches && (e.button === 0 || e.which === 1)) {
           return;

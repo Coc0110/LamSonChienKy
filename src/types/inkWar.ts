@@ -108,7 +108,14 @@ export interface MapIntelFragment {
   clueId: string;
   label: string;
   capturedDateLabel: string;
+  /** Current position on map (dragged until placed) */
   center: InkPoint;
+  /** True location on the map where this fragment belongs */
+  targetCenter: InkPoint;
+  widthPct: number;
+  heightPct: number;
+  placed: boolean;
+  /** Legacy/fallback radius for hit/snap helpers */
   radiusPct: number;
   seed: number;
   liveReveal: boolean;
