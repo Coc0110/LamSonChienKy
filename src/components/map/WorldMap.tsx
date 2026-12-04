@@ -27,7 +27,6 @@ import { TerrainInspectHUD } from './overlay/TerrainInspectHUD';
 import { MarchRouteDrawerOverlay } from './overlay/MarchRouteDrawerOverlay';
 import { WarRoomCanvasOverlay } from './warroom/WarRoomCanvasOverlay';
 import { WarRoomHUD } from './warroom/WarRoomHUD';
-import type { SketchTool } from '../../types/inkWar';
 import { useDistrictPolygons, DISTRICT_STORAGE_KEY } from './hooks/useDistrictPolygons';
 import { useProvincePolygons, PROVINCE_STORAGE_KEY } from './hooks/useProvincePolygons';
 import { useCloudFogLayer } from './hooks/useCloudFogLayer';
@@ -186,7 +185,8 @@ export const WorldMap: React.FC = React.memo(() => {
 
   const isEditMode = useUIStore(state => state.isEditMode);
   const isWarRoomOpen = useUIStore(state => state.isWarRoomOpen);
-  const [warRoomTool, setWarRoomTool] = useState<SketchTool>('select');
+  const warRoomTool = useUIStore(state => state.warRoomTool);
+  const setWarRoomTool = useUIStore(state => state.setWarRoomTool);
   const toggleEditMode = useUIStore(state => state.toggleEditMode);
   const selectedCityId = useUIStore(state => state.selectedCityId);
   const selectCity = useUIStore(state => state.selectCity);
@@ -327,6 +327,7 @@ export const WorldMap: React.FC = React.memo(() => {
         const isLeftMouseDrawActive =
           uiState.terrainEditMode ||
           Boolean(uiState.marchDrawMode) ||
+          (uiState.isWarRoomOpen && uiState.warRoomTool !== 'select') ||
           (uiState.isEditMode && isTransformAllRef.current);
         if (isLeftMouseDrawActive && !e.touches && (e.button === 0 || e.which === 1)) {
           return;

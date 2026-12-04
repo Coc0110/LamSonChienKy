@@ -625,16 +625,16 @@ export function stepInkStreams(
     const isPincer = totalFlankers >= 2;
     const isAmbush = a.ambushCharge >= 0.75;
     const ambushMul = isAmbush ? 1.45 : 1.0;
-    const pincerMul = isPincer ? 2.0 : 1.0;
-    const baseFlankMul = isPincer ? 1.85 : 1.65;
+    const pincerMul = isPincer ? 1.85 : 1.0;
+    const baseFlankMul = isPincer ? 2.2 : 2.1;
 
-    // Flank attack scales with real numerical power ratio; lone small flankers cannot beat massive armies
+    // Flank attack hits the weak side body (2.1x damage, weak 0.48x counter-fire while un-turned);
+    // once Ming's head turns and meets head-to-head (Rule A), full frontal strength crushes a lone small force.
     const powerRatioAB = clamp(aPower / Math.max(4, bPower), 0.2, 3.6);
     const powerRatioBA = clamp(bPower / Math.max(4, aPower), 0.25, 4.0);
 
     const dmgToB = BASE_BATTLE_RATE * baseFlankMul * powerRatioAB * ambushMul * pincerMul * bRoutVuln * deltaDays;
-    // Single flanked defender turns its full weight on the lone flanker (1.35x); pincered defender is disrupted (0.38x)
-    const counterMul = isPincer ? 0.38 : 1.35;
+    const counterMul = isPincer ? 0.25 : 0.48;
     const dmgToA = BASE_BATTLE_RATE * counterMul * powerRatioBA * aRoutVuln * deltaDays;
 
     const moraleLossB = (dmgToB / Math.max(20, b.troops)) * 200 + (isPincer ? 30 : 10) * ambushMul * deltaDays;

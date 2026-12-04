@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { StructureType, PlacedStructure } from '../types';
 import type { TerrainType } from '../types/terrain';
 import type { Region3DViewState } from '../types/region';
+import type { SketchTool } from '../types/inkWar';
 
 export type ModalType = 'army' | 'tactical_grid' | 'supplies' | 'generals' | 'training' | 'scout' | 'market' | null;
 
@@ -50,6 +51,7 @@ interface UIState {
   showTerrainOverlay: boolean;
   show3DFog: boolean;
   isWarRoomOpen: boolean;
+  warRoomTool: SketchTool;
   isTestSandboxOpen: boolean;
   terrainEditMode: boolean;
   brushTerrain: TerrainType;
@@ -88,6 +90,7 @@ interface UIState {
   toggle3DFog: () => void;
   setWarRoomOpen: (open: boolean) => void;
   toggleWarRoom: () => void;
+  setWarRoomTool: (tool: SketchTool) => void;
   setTestSandboxOpen: (open: boolean) => void;
   setTerrainEditMode: (active: boolean) => void;
   setBrushTerrain: (type: TerrainType) => void;
@@ -119,6 +122,7 @@ export const useUIStore = create<UIState>((set) => ({
   showTerrainOverlay: false,  // Màu địa hình tổng thể tắt ban đầu, có nút bật
   show3DFog: true,            // Mặc định bật mây mù 3D che vùng chưa do thám
   isWarRoomOpen: false,       // Chế độ Sa Bàn Chiến Sự 2D (Dòng mực chảy & Tình báo sống)
+  warRoomTool: 'select',      // Công cụ đang chọn trong Sa bàn Chiến sự
   isTestSandboxOpen: false,   // Khu vực Test Sandbox (Models 3D, Chiến đấu 3D, Cơ chế game)
   terrainEditMode: false,
   brushTerrain: 'forest',
@@ -208,6 +212,7 @@ export const useUIStore = create<UIState>((set) => ({
   toggle3DFog: () => set((state) => ({ show3DFog: !state.show3DFog })),
   setWarRoomOpen: (open) => set(() => ({
     isWarRoomOpen: open,
+    ...(!open ? { warRoomTool: 'select' as SketchTool } : {}),
     ...(open ? {
       activeModal: null,
       placementMode: null,
@@ -221,6 +226,7 @@ export const useUIStore = create<UIState>((set) => ({
     const next = !state.isWarRoomOpen;
     return {
       isWarRoomOpen: next,
+      ...(!next ? { warRoomTool: 'select' as SketchTool } : {}),
       ...(next ? {
         activeModal: null,
         placementMode: null,
@@ -231,6 +237,7 @@ export const useUIStore = create<UIState>((set) => ({
       } : {}),
     };
   }),
+  setWarRoomTool: (tool) => set({ warRoomTool: tool }),
   setTestSandboxOpen: (open) => set({ isTestSandboxOpen: open }),
   setTerrainEditMode: (active) => set({ terrainEditMode: active }),
   setBrushTerrain: (type) => set({ brushTerrain: type }),

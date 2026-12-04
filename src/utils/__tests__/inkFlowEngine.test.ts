@@ -340,4 +340,48 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   );
 }
 
-console.log('PASS: inkFlowEngine.test.ts (all 11 test suites passed)');
+// 12. Flank attack vs Head-On clash comparison (500 vs 1800 initial clash):
+// Flanking deals significantly more Ming casualties AND suffers significantly fewer Lam Son casualties than charging head-on!
+{
+  // Head-On charge: 500 LS head touches 1800 Ming head
+  let headLs = makeStream({ id: 'h_ls', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50, y: 50 }] });
+  let headMing = makeStream({
+    id: 'h_ming',
+    faction: 'ming',
+    troops: 1800,
+    formMode: 'balanced',
+    trail: [{ x: 49.5, y: 50 }, { x: 50.04, y: 50 }],
+  });
+  const headRes = stepInkStreams([headLs, headMing], 0.25, () => 'plains').streams;
+  headLs = headRes.find(s => s.id === 'h_ls')!;
+  headMing = headRes.find(s => s.id === 'h_ming')!;
+
+  // Flank strike: 500 LS hits 1800 Ming's exposed body (head far away at 50.6)
+  let flankLs = makeStream({ id: 'f_ls', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50, y: 50.02 }] });
+  let flankMing = makeStream({
+    id: 'f_ming',
+    faction: 'ming',
+    troops: 1800,
+    formMode: 'balanced',
+    trail: [{ x: 49.6, y: 50 }, { x: 50, y: 50 }, { x: 50.3, y: 50 }, { x: 50.6, y: 50 }],
+  });
+  const flankRes = stepInkStreams([flankLs, flankMing], 0.25, () => 'plains').streams;
+  flankLs = flankRes.find(s => s.id === 'f_ls')!;
+  flankMing = flankRes.find(s => s.id === 'f_ming')!;
+
+  const mingDmgHead = 1800 - headMing.troops;
+  const mingDmgFlank = 1800 - flankMing.troops;
+  const lsLossHead = 500 - headLs.troops;
+  const lsLossFlank = 500 - flankLs.troops;
+
+  assert(
+    mingDmgFlank > mingDmgHead * 1.6,
+    `Flanking Ming (${mingDmgFlank.toFixed(1)}) must deal far more damage than head-on (${mingDmgHead.toFixed(1)})`
+  );
+  assert(
+    lsLossFlank < lsLossHead * 0.75,
+    `Flanking Lam Son (${lsLossFlank.toFixed(1)}) must take far fewer casualties than head-on (${lsLossHead.toFixed(1)})`
+  );
+}
+
+console.log('PASS: inkFlowEngine.test.ts (all 12 test suites passed)');

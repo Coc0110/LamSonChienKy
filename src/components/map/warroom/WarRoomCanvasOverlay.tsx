@@ -437,19 +437,31 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           const headWidthPx = Math.max(3.5, m.widthPct * pxPerPct);
           const alpha = m.isStealthedAmbush ? 0.52 : 0.38 + m.density * 0.6;
 
-          // Planned route
+          // Planned route + continuation handle dot
           if (s.waypoints.length > 0 && s.trail.length > 0) {
             const head = s.trail[s.trail.length - 1];
             const routePx = [head, ...s.waypoints].map(toPx);
             ctx.save();
             ctx.strokeStyle =
-              s.id === selectedId ? 'rgba(20, 27, 45, 0.75)' : 'rgba(20, 27, 45, 0.42)';
-            ctx.lineWidth = 2;
+              s.id === selectedId ? 'rgba(20, 27, 45, 0.78)' : 'rgba(20, 27, 45, 0.42)';
+            ctx.lineWidth = s.id === selectedId ? 2.2 : 1.6;
             ctx.setLineDash([7, 5]);
             ctx.beginPath();
             ctx.moveTo(routePx[0].x, routePx[0].y);
             for (let i = 1; i < routePx.length; i++) ctx.lineTo(routePx[i].x, routePx[i].y);
             ctx.stroke();
+
+            if (s.id === selectedId) {
+              const endPt = routePx[routePx.length - 1];
+              ctx.setLineDash([]);
+              ctx.fillStyle = '#fef08a';
+              ctx.strokeStyle = '#141b2d';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.arc(endPt.x, endPt.y, 4.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
             ctx.restore();
           }
 
@@ -577,30 +589,35 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
     };
   }, [map, syncCanvasSizeAndPos]);
 
-  // Pointer & click interaction on map container
+  // Pointer & click interaction on map container (right-click pan ALWAYS works via WorldMap guard!)
   useEffect(() => {
     if (!map) return;
     const container = map.getContainer();
+    map.dragging.enable();
+
+    const findNearestPlayerStream = (clickPx: L.Point, maxPx = 30) => {
+      const state = useGameStore.getState();
+      let bestId: string | null = null;
+      let bestDist = maxPx;
+      for (const s of state.inkStreams) {
+        if (s.faction !== 'lam_son' || s.troops <= 0 || s.trail.length === 0) continue;
+        const head = s.trail[s.trail.length - 1];
+        const hp = map.latLngToContainerPoint(percentToLatLng(head.x, head.y));
+        const d = Math.hypot(hp.x - clickPx.x, hp.y - clickPx.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestId = s.id;
+        }
+      }
+      return bestId;
+    };
 
     if (activeTool === 'select') {
-      map.dragging.enable();
       const onMapClick = (e: L.LeafletMouseEvent) => {
         const clickPx = map.latLngToContainerPoint(e.latlng);
-        const state = useGameStore.getState();
-        let bestId: string | null = null;
-        let bestDist = 30;
-        for (const s of state.inkStreams) {
-          if (s.faction !== 'lam_son' || s.troops <= 0 || s.trail.length === 0) continue;
-          const head = s.trail[s.trail.length - 1];
-          const hp = map.latLngToContainerPoint(percentToLatLng(head.x, head.y));
-          const d = Math.hypot(hp.x - clickPx.x, hp.y - clickPx.y);
-          if (d < bestDist) {
-            bestDist = d;
-            bestId = s.id;
-          }
-        }
+        const bestId = findNearestPlayerStream(clickPx, 30);
         if (bestId) {
-          state.selectInkStream(bestId);
+          useGameStore.getState().selectInkStream(bestId);
         }
       };
       map.on('click', onMapClick);
@@ -609,10 +626,12 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
       };
     }
 
-    // Drawing mode: disable Leaflet pan during strokes
-    map.dragging.disable();
     const prevCursor = container.style.cursor;
     container.style.cursor = 'crosshair';
+    let shiftPressedOnStart = false;
+    let startScreenPx: { x: number; y: number } | null = null;
+    let totalScreenDragPx = 0;
+    let lastScreenPx: { x: number; y: number } | null = null;
 
     const eventToPercent = (e: PointerEvent): InkPoint => {
       const rect = container.getBoundingClientRect();
@@ -624,12 +643,24 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       isDrawingRef.current = true;
+      shiftPressedOnStart = e.shiftKey;
+      const rect = container.getBoundingClientRect();
+      startScreenPx = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      lastScreenPx = startScreenPx;
+      totalScreenDragPx = 0;
       draftPointsRef.current = [eventToPercent(e)];
       container.setPointerCapture(e.pointerId);
     };
 
     const onPointerMove = (e: PointerEvent) => {
       if (!isDrawingRef.current) return;
+      const rect = container.getBoundingClientRect();
+      const curPx = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      if (lastScreenPx) {
+        totalScreenDragPx += Math.hypot(curPx.x - lastScreenPx.x, curPx.y - lastScreenPx.y);
+      }
+      lastScreenPx = curPx;
+
       const pt = eventToPercent(e);
       const pts = draftPointsRef.current;
       const last = pts[pts.length - 1];
@@ -638,15 +669,30 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
       }
     };
 
-    const finishStroke = () => {
+    const finishStroke = (e?: PointerEvent) => {
       if (!isDrawingRef.current) return;
       isDrawingRef.current = false;
       const pts = draftPointsRef.current;
+      const dragPx = totalScreenDragPx;
+      const originPx = startScreenPx;
+      const useShift = shiftPressedOnStart || Boolean(e?.shiftKey);
       draftPointsRef.current = [];
-      if (pts.length < 2) return;
+      startScreenPx = null;
+      lastScreenPx = null;
 
       const state = useGameStore.getState();
       const tool = activeToolRef.current;
+
+      // Tap / accidental click without dragging (< 16px): allow selecting a stream directly, NEVER erase routes!
+      if (dragPx < 16 || pts.length < 2) {
+        if (originPx && (tool === 'draw_flow' || tool === 'split_flow')) {
+          const clickedStreamId = findNearestPlayerStream(L.point(originPx.x, originPx.y), 30);
+          if (clickedStreamId) {
+            state.selectInkStream(clickedStreamId);
+          }
+        }
+        return;
+      }
 
       if (tool === 'sketch_enemy') {
         state.addSketchStroke({
@@ -663,9 +709,27 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           width: 2,
         });
       } else if (tool === 'draw_flow' || tool === 'split_flow') {
-        let targetId = state.selectedInkStreamId;
-        if (!targetId || !state.inkStreams.some(s => s.id === targetId && s.faction === 'lam_son')) {
-          // Auto-pick nearest player stream to stroke start
+        const startPt = originPx ? L.point(originPx.x, originPx.y) : map.latLngToContainerPoint(percentToLatLng(pts[0].x, pts[0].y));
+        const selectedStream = state.inkStreams.find(
+          s => s.id === state.selectedInkStreamId && s.faction === 'lam_son' && s.troops > 0
+        );
+
+        // 1. Check if continuing from the tip of the selected stream's existing route (resume interrupted drawing!)
+        if (tool === 'draw_flow' && !useShift && selectedStream && selectedStream.waypoints.length > 0) {
+          const lastWp = selectedStream.waypoints[selectedStream.waypoints.length - 1];
+          const endPx = map.latLngToContainerPoint(percentToLatLng(lastWp.x, lastWp.y));
+          if (Math.hypot(endPx.x - startPt.x, endPx.y - startPt.y) <= 32) {
+            state.appendInkStreamWaypoints(selectedStream.id, pts.slice(1));
+            return;
+          }
+        }
+
+        // 2. Check if starting directly on a Lam Son stream head (switches selection & draws or Shift-splits)
+        const streamAtStart = findNearestPlayerStream(startPt, 32);
+        let targetId = streamAtStart || state.selectedInkStreamId;
+        if (streamAtStart) {
+          state.selectInkStream(streamAtStart);
+        } else if (!targetId || !state.inkStreams.some(s => s.id === targetId && s.faction === 'lam_son' && s.troops > 0)) {
           let bestDist = Infinity;
           for (const s of state.inkStreams) {
             if (s.faction !== 'lam_son' || s.troops <= 0 || s.trail.length === 0) continue;
@@ -680,28 +744,29 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
         }
 
         if (targetId) {
-          if (tool === 'draw_flow') {
-            state.setInkStreamWaypoints(targetId, pts.slice(1));
-          } else {
+          if (tool === 'split_flow' || useShift) {
             state.splitPlayerInkStream(targetId, 0.4, pts.slice(1));
-            onToolUsed?.();
+            if (tool === 'split_flow') onToolUsed?.();
+          } else {
+            state.setInkStreamWaypoints(targetId, pts.slice(1));
           }
         }
       }
     };
 
+    const onPointerCancel = () => finishStroke();
+
     container.addEventListener('pointerdown', onPointerDown);
     container.addEventListener('pointermove', onPointerMove);
     container.addEventListener('pointerup', finishStroke);
-    container.addEventListener('pointercancel', finishStroke);
+    container.addEventListener('pointercancel', onPointerCancel);
 
     return () => {
-      map.dragging.enable();
       container.style.cursor = prevCursor;
       container.removeEventListener('pointerdown', onPointerDown);
       container.removeEventListener('pointermove', onPointerMove);
       container.removeEventListener('pointerup', finishStroke);
-      container.removeEventListener('pointercancel', finishStroke);
+      container.removeEventListener('pointercancel', onPointerCancel);
     };
   }, [map, activeTool, onToolUsed]);
 

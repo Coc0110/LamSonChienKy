@@ -71,6 +71,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ activeTool, onChangeTool
 
   const toggleWarRoomRealtime = useGameStore(s => s.toggleWarRoomRealtime);
   const selectInkStream = useGameStore(s => s.selectInkStream);
+  const clearInkStreamWaypoints = useGameStore(s => s.clearInkStreamWaypoints);
   const setInkStreamModes = useGameStore(s => s.setInkStreamModes);
   const mergePlayerInkStreams = useGameStore(s => s.mergePlayerInkStreams);
   const dispatchWatchtowerIntelScout = useGameStore(s => s.dispatchWatchtowerIntelScout);
@@ -270,6 +271,13 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ activeTool, onChangeTool
               <Trash2 size={13} />
             </button>
           </div>
+
+          <div className="mt-1 max-w-[164px] border-t border-[#8c6b44]/25 pt-1.5 text-[10px] leading-snug text-[#5c3e23]">
+            • Chuột phải kéo bản đồ
+            <br />• Chạm đầu mực để chọn
+            <br />• Kéo chấm vàng để vẽ tiếp
+            <br />• Giữ Shift kéo: tách nhánh
+          </div>
         </div>
 
         {/* Right Living Intelligence Panel */}
@@ -402,6 +410,16 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ activeTool, onChangeTool
               </button>
             ))}
           </div>
+
+          {selectedStream.waypoints.length > 0 && (
+            <button
+              onClick={() => clearInkStreamWaypoints(selectedStream.id)}
+              className="rounded border border-[#7f1d1d]/40 bg-[#fee2e2]/80 px-2 py-1 text-[11px] font-bold text-[#7f1d1d] hover:bg-[#fecaca] cursor-pointer"
+              title="Xóa lộ trình đang vẽ của dòng mực này"
+            >
+              Xóa Đường
+            </button>
+          )}
 
           {mergePartner && (
             <button

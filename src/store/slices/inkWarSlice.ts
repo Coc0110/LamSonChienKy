@@ -64,6 +64,8 @@ export interface InkWarSlice {
   toggleWarRoomRealtime: () => void;
   selectInkStream: (id: string | null) => void;
   setInkStreamWaypoints: (streamId: string, waypoints: InkPoint[]) => void;
+  appendInkStreamWaypoints: (streamId: string, extraWaypoints: InkPoint[]) => void;
+  clearInkStreamWaypoints: (streamId: string) => void;
   setInkStreamModes: (
     streamId: string,
     modes: { formMode?: InkFormMode; speedMode?: InkSpeedMode }
@@ -235,6 +237,26 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
               speedMode: waypoints.length > 0 && s.speedMode === 'ambush' ? 'normal' : s.speedMode,
             }
           : s
+      ),
+    })),
+
+  appendInkStreamWaypoints: (streamId, extraWaypoints) =>
+    set(state => ({
+      inkStreams: state.inkStreams.map(s =>
+        s.id === streamId && s.faction === 'lam_son'
+          ? {
+              ...s,
+              waypoints: [...s.waypoints, ...extraWaypoints.map(p => ({ ...p }))],
+              speedMode: extraWaypoints.length > 0 && s.speedMode === 'ambush' ? 'normal' : s.speedMode,
+            }
+          : s
+      ),
+    })),
+
+  clearInkStreamWaypoints: (streamId) =>
+    set(state => ({
+      inkStreams: state.inkStreams.map(s =>
+        s.id === streamId && s.faction === 'lam_son' ? { ...s, waypoints: [] } : s
       ),
     })),
 
