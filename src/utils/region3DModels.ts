@@ -128,6 +128,7 @@ function getWoodGrainTexture(baseHex: string, grainHex: string): THREE.CanvasTex
 }
 
 const stoneTexCache = new Map<string, THREE.CanvasTexture>();
+const roofTileTexCache = new Map<string, THREE.CanvasTexture>();
 const earthTexCache = new Map<string, THREE.CanvasTexture>();
 let cachedEarthBumpTex: THREE.CanvasTexture | null = null;
 
@@ -277,6 +278,81 @@ function getStoneTexture(baseHex: string, speckHex: string): THREE.CanvasTexture
   return tex;
 }
 
+function getRoofTileTexture(baseHex: string, darkHex: string, lightHex: string): THREE.CanvasTexture {
+  const key = `${baseHex}_${darkHex}_${lightHex}`;
+  const hit = roofTileTexCache.get(key);
+  if (hit) return hit;
+
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, size, size);
+
+    const rows = 8;
+    const cols = 6;
+    const rowH = size / rows;
+    const colW = size / cols;
+
+    for (let r = 0; r < rows; r++) {
+      const yBase = r * rowH;
+      const offset = (r % 2) * (colW * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const xCenter = c * colW + colW * 0.5 + offset;
+        const yEdge = yBase + rowH;
+
+        // Bóng đổ rãnh dưới viên ngói mũi hài / âm dương
+        ctx.strokeStyle = darkHex;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(xCenter, yEdge - rowH * 0.36, colW * 0.48, 0.14 * Math.PI, 0.86 * Math.PI);
+        ctx.stroke();
+
+        // Viền sáng gờ ngói
+        ctx.strokeStyle = lightHex;
+        ctx.lineWidth = 1.2;
+        ctx.globalAlpha = 0.55;
+        ctx.beginPath();
+        ctx.arc(xCenter, yEdge - rowH * 0.42, colW * 0.45, 0.18 * Math.PI, 0.82 * Math.PI);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        // Khe dọc chia rãnh ngói
+        ctx.strokeStyle = darkHex;
+        ctx.lineWidth = 1.0;
+        ctx.globalAlpha = 0.42;
+        ctx.beginPath();
+        ctx.moveTo(xCenter - colW * 0.48, yBase);
+        ctx.lineTo(xCenter - colW * 0.48, yEdge - 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // Vệt rêu phong / đất nung loang nhẹ tự nhiên
+    for (let i = 0; i < 90; i++) {
+      const rx = ((Math.sin(i * 31.7) * 43758.54) % 1 + 1) % 1;
+      const ry = ((Math.sin(i * 71.3) * 43758.54) % 1 + 1) % 1;
+      ctx.fillStyle = i % 5 === 0 ? 'rgba(65, 82, 42, 0.22)' : darkHex;
+      ctx.globalAlpha = 0.16;
+      ctx.fillRect(rx * size, ry * size, 2 + (i % 3), 2 + (i % 2));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.anisotropy = 4;
+  roofTileTexCache.set(key, tex);
+  return tex;
+}
+
 let cachedBambooTex: THREE.CanvasTexture | null = null;
 function getBambooCulmTexture(): THREE.CanvasTexture {
   if (cachedBambooTex) return cachedBambooTex;
@@ -410,10 +486,16 @@ function getSharedMaterial(key: MaterialKey, transparent = false, opacity = 1): 
       mat = new THREE.MeshStandardMaterial({ color: 0xddbd73, roughness: 0.91 });
       break;
     case 'roofRed':
-      mat = new THREE.MeshStandardMaterial({ color: DIORAMA_PALETTE.tileRed, roughness: 0.65 });
+      mat = new THREE.MeshStandardMaterial({
+        map: getRoofTileTexture('#a84632', '#5b1e13', '#cc6b50'),
+        roughness: 0.72,
+      });
       break;
     case 'roofBlue':
-      mat = new THREE.MeshStandardMaterial({ color: DIORAMA_PALETTE.tileBlue, roughness: 0.65 });
+      mat = new THREE.MeshStandardMaterial({
+        map: getRoofTileTexture('#3d5a73', '#1d2f3f', '#6083a1'),
+        roughness: 0.70,
+      });
       break;
     case 'gold':
       mat = new THREE.MeshStandardMaterial({ color: DIORAMA_PALETTE.gold, roughness: 0.35, metalness: 0.5 });
@@ -1856,6 +1938,12 @@ function createHeaterShieldGeo(width: number, height: number, depth: number): TH
   });
   g.center();
   return g;
+}
+
+function getWatchtowerDeckY(tier: number): number {
+  if (tier <= 1) return 1.56;
+  if (tier === 2) return 1.78;
+  return 1.92;
 }
 
 function getBuildingParts(
@@ -4880,10 +4968,12 @@ function getBuildingParts(
     }
 
     case 'watchtower': {
-      // === 2x2 CHÒI CANH: Cấp 1 Chòi Gỗ Tre Mái Lá -> Cấp 2 Tháp Canh Đế Đá Mái Ngói -> Cấp 3-4 Vọng Lâu Pháo Đài Đá ===
-      const h = 1.62 + tier * 0.14;
-      const deckY = 0.14 + h;
-      const postSpan = 0.56;
+      // === 2x2 CHÒI CANH: 4 CẤP KIẾN TRÚC KHÁC BIỆT HOÀN TOÀN (KHÔNG ĐẺ TẦNG TRÊN NÓC) ===
+      // Cấp 1: Chòi tre du kích 4 chân choãi mái tranh 2 dốc
+      // Cấp 2: Tháp canh gỗ lim tầng trệt kín + sàn vươn rộng mái ngói 2 dốc cổ truyền
+      // Cấp 3: Pháo đài đá xanh hình thang + tường răng cưa + mái hiên che cung thủ & Phong Hỏa Đài
+      // Cấp 4: Đại pháo đài đá có vọng gác góc + nỏ liên châu phòng thủ
+      const deckY = getWatchtowerDeckY(tier);
       const towerWoodTones: MaterialKey[] = ['wood', 'woodLight', 'woodWarm'];
       const pickTowerWood = (seed: number): MaterialKey =>
         towerWoodTones[Math.floor(hash01(seed) * towerWoodTones.length) % towerWoodTones.length];
@@ -4891,311 +4981,407 @@ function getBuildingParts(
       const pickTowerThatch = (seed: number): MaterialKey =>
         towerThatchTones[Math.floor(hash01(seed) * towerThatchTones.length) % towerThatchTones.length];
 
-      // 1. Nền đất nện hữu cơ & đá chèn 4 góc bãi đất
-      push('earthDark', createOrganicEarthMound(1.84, 1.84, 0.11, 29.4));
-      push('earth', createOrganicEarthMound(1.60, 1.60, 0.08, 34.1));
+      // 1. Nền đất nện hữu cơ & đá tảng góc
+      push('earthDark', createOrganicEarthMound(1.84, 1.84, 0.10, 29.4));
+      push('earth', createOrganicEarthMound(1.58, 1.58, 0.075, 34.1));
       for (const [rx, rz, sd] of [
         [-0.78, -0.78, 2.3], [0.78, -0.78, 6.7], [-0.78, 0.76, 11.4], [0.78, 0.76, 15.9],
       ] as const) {
-        const rock = new THREE.IcosahedronGeometry(0.09, 0);
+        const rock = new THREE.IcosahedronGeometry(0.085, 0);
         rock.scale(1.15, 0.65, 1.0);
         rock.rotateY(hash01(sd) * Math.PI);
         rock.translate(rx, 0.06, rz);
         push(hash01(sd + 2) > 0.5 ? 'stoneWarm' : 'stone', rock);
       }
 
-      // Helper dựng thanh giằng X giữa 2 điểm (xoay quanh gốc rồi translate)
-      const addBrace = (m: MaterialKey, r: number, len: number, x: number, y: number, z: number, axis: 'x' | 'z', tilt: number) => {
-        const g = cyl(r, r, len, 6, 0, 0, 0);
-        if (axis === 'z') g.rotateZ(tilt);
-        else g.rotateX(tilt);
-        g.translate(x, y, z);
-        push(m, g);
+      // Helper dựng cây tre chuẩn createBambooCulmLathe nối giữa 2 điểm (có mắt tre thật)
+      const addBambooSegment = (
+        x0: number, y0: number, z0: number,
+        x1: number, y1: number, z1: number,
+        radius: number,
+        nodes: number,
+        mat: MaterialKey = 'bamboo'
+      ) => {
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const dz = z1 - z0;
+        const len = Math.hypot(dx, dy, dz);
+        if (len < 0.001) return;
+        const g = createBambooCulmLathe(radius, len, nodes);
+        g.translate(0, -len / 2, 0);
+        const dir = new THREE.Vector3(dx, dy, dz).normalize();
+        const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(quat));
+        g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        push(mat, g);
       };
 
-      // 2. Kết cấu thân dưới theo cấp độ
-      if (tier >= 2) {
-        // Cấp 2+: Bệ đá tảng xanh + chân cột tròn kê dưới 4 trụ chính
-        for (const [cx, cz] of [[-postSpan, -postSpan], [postSpan, -postSpan], [-postSpan, postSpan], [postSpan, postSpan]]) {
-          push('stoneDark', rbox(0.28, 0.22, 0.28, 0.02, cx, 0.16, cz));
-          const plinth = createStonePlinthLathe();
-          plinth.scale(0.72, 0.66, 0.72);
-          plinth.translate(cx, 0.25, cz);
-          push('stoneWarm', plinth);
+      // Helper dựng phần mái ngói 3D có gân ngói ống nổi theo 1 mặt dốc (xoay quanh gốc rồi translate)
+      const addTiledRoofSlope = (width: number, slopeDepth: number, pitchX: number, cx: number, cy: number, cz: number, ribCount: number) => {
+        push('stoneDark', box(width - 0.06, 0.035, slopeDepth - 0.03, 0, 0, 0).rotateX(pitchX).translate(cx, cy - 0.02, cz));
+        push(tileRoofMat, box(width, 0.05, slopeDepth, 0, 0, 0).rotateX(pitchX).translate(cx, cy, cz));
+        for (let i = 0; i < ribCount; i++) {
+          const rx = -width / 2 + 0.08 + (i / Math.max(1, ribCount - 1)) * (width - 0.16);
+          const rib = cyl(0.022, 0.026, slopeDepth + 0.02, 6, 0, 0, 0);
+          rib.rotateX(Math.PI / 2);
+          rib.rotateX(pitchX);
+          rib.translate(cx + rx, cy + 0.024, cz);
+          push(tileRoofMat, rib);
         }
-      } else {
-        // Cấp 1: Chân đế đá hộc thô kê dưới 4 cột
-        for (const [cx, cz] of [[-postSpan, -postSpan], [postSpan, -postSpan], [-postSpan, postSpan], [postSpan, postSpan]]) {
-          push('stone', cyl(0.11, 0.13, 0.10, 7, cx, 0.12, cz));
-        }
-      }
+      };
 
-      if (tier >= 3) {
-        // Cấp 3+: Bệ pháo đài đá xây kiên cố tầng dưới + cửa vòm gác + lỗ châu mai + hỏa đài cổng
-        const bastionH = h * 0.60;
-        push('stoneDark', rbox(1.42, 0.16, 1.42, 0.02, 0, 0.16, 0));
-        push('stone', rbox(1.28, bastionH, 1.28, 0.02, 0, 0.18 + bastionH / 2, 0));
-        push('stoneDark', rbox(1.36, 0.10, 1.36, 0.015, 0, 0.18 + bastionH, 0));
-        for (const [qx, qz] of [[-0.63, -0.63], [0.63, -0.63], [-0.63, 0.63], [0.63, 0.63]]) {
-          push('stoneDark', rbox(0.16, bastionH + 0.04, 0.16, 0.015, qx, 0.18 + bastionH / 2, qz));
-        }
-        // Cửa gỗ nẹp sắt + bậc đá mặt trước pháo đài
-        push('stonePale', rbox(0.54, 0.08, 0.18, 0.01, 0, 0.11, 0.72));
-        push('woodDark', rbox(0.36, 0.58, 0.07, 0.01, 0, 0.44, 0.64));
-        push('iron', box(0.38, 0.045, 0.08, 0, 0.30, 0.645));
-        push('iron', box(0.38, 0.045, 0.08, 0, 0.58, 0.645));
-        // Lỗ châu mai 3 mặt còn lại
-        push('charcoal', box(0.10, 0.30, 0.06, 0, 0.24 + bastionH * 0.5, -0.645));
-        push('charcoal', box(0.06, 0.30, 0.10, -0.645, 0.24 + bastionH * 0.5, 0));
-        push('charcoal', box(0.06, 0.30, 0.10, 0.645, 0.24 + bastionH * 0.5, 0));
-        // 2 đuốc sắt gác cửa tầng trệt
-        for (const bx of [-0.40, 0.40]) {
-          push('iron', cyl(0.065, 0.045, 0.16, 7, bx, 0.20, 0.74));
-          push('ember', sphere(0.05, bx, 0.30, 0.74));
-        }
-      }
+      if (tier === 1) {
+        // ============================================================
+        // CẤP 1: CHÒI CANH TRE DU KÍCH (TRE THẬT + MÁI TRANH 2 DỐC)
+        // ============================================================
+        const botSpan = 0.62;
+        const topSpan = 0.48;
+        const baseFootY = 0.09;
+        const midY = 0.14 + (deckY - 0.14) * 0.50;
+        const midSpan = (botSpan + topSpan) * 0.5;
 
-      // 4 cột trụ gỗ chính + xà ngang giằng tầng giữa + thanh giằng X
-      for (const [cx, cz] of [[-postSpan, -postSpan], [postSpan, -postSpan], [-postSpan, postSpan], [postSpan, postSpan]]) {
-        push('woodDark', cyl(0.062, 0.082, h, 8, cx, 0.14 + h / 2, cz));
-        if (tier >= 2) {
-          push('iron', cyl(0.078, 0.078, 0.055, 8, cx, 0.14 + h * 0.52, cz));
+        // 4 cọc đá hộc kê chân cột tre & 4 thân tre chính choãi chân vững chãi
+        for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+          push('stone', cyl(0.095, 0.115, 0.08, 7, sx * botSpan, 0.10, sz * botSpan));
+          addBambooSegment(sx * botSpan, baseFootY, sz * botSpan, sx * topSpan, deckY + 0.02, sz * topSpan, 0.052, 6, 'bamboo');
+          // Dây mây buộc khớp giữa & khớp sàn
+          const knotMid = torus(0.055, 0.014, 5, 10);
+          knotMid.rotateX(Math.PI / 2);
+          knotMid.translate(sx * midSpan, midY, sz * midSpan);
+          push('woodDark', knotMid);
+          const knotTop = torus(0.052, 0.014, 5, 10);
+          knotTop.rotateX(Math.PI / 2);
+          knotTop.translate(sx * topSpan, deckY - 0.06, sz * topSpan);
+          push('woodDark', knotTop);
         }
-      }
-      const midY = 0.14 + h * 0.52;
-      if (tier < 3) {
-        // Xà ngang 4 mặt & giằng chữ X ở 3 mặt (chừa mặt trước để leo thang)
-        const braceMat: MaterialKey = tier >= 2 ? 'woodWarm' : 'bambooDry';
-        const braceR = tier >= 2 ? 0.026 : 0.02;
-        const braceLen = 1.24;
-        push('woodDark', rbox(1.22, 0.07, 0.07, 0.01, 0, midY, -postSpan));
-        push('woodDark', rbox(1.22, 0.07, 0.07, 0.01, 0, midY, postSpan));
-        push('woodDark', rbox(0.07, 0.07, 1.22, 0.01, -postSpan, midY, 0));
-        push('woodDark', rbox(0.07, 0.07, 1.22, 0.01, postSpan, midY, 0));
 
-        const lowCenterY = (0.22 + midY) / 2;
-        const highCenterY = (midY + deckY - 0.08) / 2;
-        for (const cy of [lowCenterY, highCenterY]) {
+        // Hệ đà ngang bằng tre thật ở tầng giữa & dưới sàn
+        addBambooSegment(-midSpan, midY, -midSpan, midSpan, midY, -midSpan, 0.036, 4);
+        addBambooSegment(-midSpan, midY, midSpan, midSpan, midY, midSpan, 0.036, 4);
+        addBambooSegment(-midSpan, midY, -midSpan, -midSpan, midY, midSpan, 0.036, 4);
+        addBambooSegment(midSpan, midY, -midSpan, midSpan, midY, midSpan, 0.036, 4);
+
+        // Giằng chéo X bằng tre ở 3 mặt (sau, trái, phải)
+        for (const [ya, yb, sa, sb] of [[baseFootY + 0.05, midY, botSpan, midSpan], [midY, deckY - 0.05, midSpan, topSpan]] as const) {
+          addBambooSegment(-sa, ya, -sa, sb, yb, -sb, 0.024, 3);
+          addBambooSegment(sa, ya, -sa, -sb, yb, -sb, 0.024, 3);
+          addBambooSegment(-sa, ya, -sa, -sb, yb, sb, 0.024, 3);
+          addBambooSegment(-sa, ya, sa, -sb, yb, -sb, 0.024, 3);
+          addBambooSegment(sa, ya, -sa, sb, yb, sb, 0.024, 3);
+          addBambooSegment(sa, ya, sa, sb, yb, -sb, 0.024, 3);
+        }
+
+        // Chông tre vạt chéo bảo vệ góc dưới & bao tải tiếp tế
+        for (const [cx, cz] of [[-0.72, -0.72], [0.72, -0.72]] as const) {
+          const tip = createSlicedHollowBambooTip(0.036);
+          const ang = -0.45;
+          const rotZ = cx < 0 ? 0.35 : -0.35;
+          const stake = createBambooCulmLathe(0.036, 0.34, 2);
+          stake.rotateX(ang);
+          stake.rotateZ(rotZ);
+          stake.translate(cx, 0.06, cz);
+          push('bamboo', stake);
+          for (const gPart of [tip.outerGreen, tip.innerWall, tip.hollowCore]) {
+            gPart.translate(0, 0.34, 0);
+            gPart.rotateX(ang);
+            gPart.rotateZ(rotZ);
+            gPart.translate(cx, 0.06, cz);
+          }
+          push('bamboo', tip.outerGreen);
+          push('bambooDry', tip.innerWall);
+          push('earthDark', tip.hollowCore);
+        }
+        push('sack', rbox(0.24, 0.16, 0.18, 0.05, -0.18, 0.15, -0.20));
+        push('sack', rbox(0.20, 0.14, 0.16, 0.05, 0.04, 0.14, -0.26));
+
+        // Dầm sàn bằng tre + mặt sàn ván gỗ/nứa ghép (1.36 x 1.36)
+        for (const jz of [-0.50, 0, 0.50]) {
+          addBambooSegment(-0.66, deckY - 0.05, jz, 0.66, deckY - 0.05, jz, 0.034, 4);
+        }
+        const planks1 = 9;
+        for (let i = 0; i < planks1; i++) {
+          const px = -0.58 + i * (1.16 / (planks1 - 1));
+          push(pickTowerWood(i * 11.3), rbox(0.125, 0.045, 1.34, 0.008, px, deckY, 0));
+        }
+
+        // Lan can tre thật + phên nứa đan thấp
+        for (const sgn of [-1, 1]) {
+          for (const k of [-0.56, -0.28, 0, 0.28, 0.56]) {
+            addBambooSegment(k, deckY + 0.02, sgn * 0.62, k, deckY + 0.30, sgn * 0.62, 0.022, 2);
+            addBambooSegment(sgn * 0.62, deckY + 0.02, k, sgn * 0.62, deckY + 0.30, k, 0.022, 2);
+          }
+          addBambooSegment(-0.63, deckY + 0.26, sgn * 0.62, 0.63, deckY + 0.26, sgn * 0.62, 0.022, 4);
+          addBambooSegment(sgn * 0.62, deckY + 0.26, -0.63, sgn * 0.62, deckY + 0.26, 0.63, 0.022, 4);
+          push('bambooDry', rbox(1.18, 0.15, 0.025, 0.005, 0, deckY + 0.12, sgn * 0.60));
+          push('bambooDry', rbox(0.025, 0.15, 1.18, 0.005, sgn * 0.60, deckY + 0.12, 0));
+        }
+
+        // Thang tre thật phía trước (2 thân tre có đốt + 6 bậc tre buộc dây)
+        addBambooSegment(-0.18, 0.08, 0.80, -0.18, deckY + 0.05, 0.58, 0.028, 5);
+        addBambooSegment(0.18, 0.08, 0.80, 0.18, deckY + 0.05, 0.58, 0.028, 5);
+        for (let s = 0; s < 6; s++) {
+          const t = (s + 0.6) / 6.2;
+          const ry = 0.08 + t * (deckY - 0.05);
+          const rz = 0.80 - t * 0.22;
+          addBambooSegment(-0.22, ry, rz, 0.22, ry, rz, 0.018, 1);
+        }
+
+        // 4 cột tre đỡ mái + mái tranh 2 dốc truyền thống lợp nhiều lớp (không dùng nón úp)
+        const roofPostsH = 0.96;
+        const roofEaveY = deckY + roofPostsH;
+        const roofSlope = 0.62;
+        for (const [cx, cz] of [[-0.50, -0.50], [0.50, -0.50], [-0.50, 0.50], [0.50, 0.50]]) {
+          addBambooSegment(cx, deckY + 0.02, cz, cx, roofEaveY + 0.02, cz, 0.036, 4);
+        }
+        addBambooSegment(-0.56, roofEaveY, 0.50, 0.56, roofEaveY, 0.50, 0.028, 3);
+        addBambooSegment(-0.56, roofEaveY, -0.50, 0.56, roofEaveY, -0.50, 0.028, 3);
+        addBambooSegment(-0.50, roofEaveY, -0.56, -0.50, roofEaveY, 0.56, 0.028, 3);
+        addBambooSegment(0.50, roofEaveY, -0.56, 0.50, roofEaveY, 0.56, 0.028, 3);
+
+        // Hồi tranh gỗ & đòn nóc tre
+        for (const gx of [-0.50, 0.50]) {
+          const gable = extrudeGableTriangle(1.02, 0.44, 0.04);
+          gable.rotateY(Math.PI / 2);
+          gable.translate(gx, roofEaveY + 0.21, 0);
+          push('woodWarm', gable);
+        }
+        addBambooSegment(-0.68, roofEaveY + 0.44, 0, 0.68, roofEaveY + 0.44, 0, 0.028, 4);
+
+        // Tấm lót mái tối + 4 lớp bó rơm createThatchBundle lợp so le dày dặn
+        push('thatchDark', box(1.38, 0.035, 0.72, 0, 0, 0).rotateX(roofSlope).translate(0, roofEaveY + 0.19, 0.30));
+        push('thatchDark', box(1.38, 0.035, 0.72, 0, 0, 0).rotateX(-roofSlope).translate(0, roofEaveY + 0.19, -0.30));
+        for (let layer = 0; layer < 4; layer++) {
+          const t = layer / 3;
+          const yL = roofEaveY - 0.02 + t * 0.40;
+          const zL = 0.54 - t * 0.38;
+          const cols = 6;
+          const totalW = 1.40 - t * 0.05;
+          const bundleW = totalW / cols + 0.035;
+          for (let c = 0; c < cols; c++) {
+            const seedF = layer * 89 + c * 17.3;
+            const seedB = layer * 113 + c * 21.7;
+            const bx = -totalW / 2 + (c + 0.5) * (totalW / cols) + (hash01(seedF) - 0.5) * 0.02;
+            const staggerY = (hash01(seedF + 1) - 0.5) * 0.012;
+            const tiltZ = (hash01(seedF + 2) - 0.5) * 0.05;
+            const bF = createThatchBundle(bundleW, 0.28, 0.045);
+            bF.rotateZ(tiltZ);
+            bF.rotateX(roofSlope);
+            bF.translate(bx, yL + staggerY, zL);
+            push(pickTowerThatch(seedF + 3), bF);
+
+            const bB = createThatchBundle(bundleW, 0.28, 0.045);
+            bB.rotateY(Math.PI);
+            bB.rotateZ(-tiltZ);
+            bB.rotateX(-roofSlope);
+            bB.translate(bx, yL + staggerY, -zL);
+            push(pickTowerThatch(seedB + 5), bB);
+          }
+        }
+        // Sống nóc rơm bện & nẹp tre chữ X giữ mái
+        push('thatchDark', createBraidedRidgeTube(1.34, 0).translate(0, roofEaveY + 0.45, 0));
+        push('thatchDark', createBraidedRidgeTube(1.34, Math.PI).translate(0, roofEaveY + 0.45, 0));
+        for (const rx of [-0.42, 0, 0.42]) {
           for (const sgn of [-1, 1]) {
-            addBrace(braceMat, braceR, braceLen, 0, cy, -postSpan, 'z', sgn * 0.92);
-            addBrace(braceMat, braceR, braceLen, -postSpan, cy, 0, 'x', sgn * 0.92);
-            addBrace(braceMat, braceR, braceLen, postSpan, cy, 0, 'x', sgn * 0.92);
+            push('bambooDry', cyl(0.01, 0.01, 0.17, 5, 0, 0, 0).rotateX(sgn * 0.58).translate(rx, roofEaveY + 0.47, sgn * 0.03));
           }
-        }
-        // Tiểu cảnh dưới chân chòi (cọc nhọn góc sau + bao hàng / thùng tên dự trữ)
-        if (tier === 1) {
-          for (const sx of [-0.72, 0.72]) {
-            push('bamboo', cone(0.04, 0.34, 6, 0, 0, 0).rotateX(-0.45).translate(sx, 0.20, -0.74));
-          }
-          push('sack', rbox(0.24, 0.16, 0.18, 0.05, -0.22, 0.16, -0.26));
-          push('sack', rbox(0.20, 0.14, 0.16, 0.05, -0.02, 0.15, -0.32));
-        } else {
-          push('woodWarm', rbox(0.32, 0.22, 0.24, 0.012, -0.18, 0.20, -0.20));
-          push('iron', box(0.34, 0.03, 0.26, -0.18, 0.16, -0.20));
-          push('woodDark', cyl(0.11, 0.10, 0.28, 8, 0.22, 0.22, -0.22));
-        }
-      } else {
-        // Cấp 3+: Con sơn đỡ sàn nhô ra từ pháo đài đá
-        for (const ox of [-0.52, 0, 0.52]) {
-          push('woodDark', rbox(0.08, 0.10, 0.26, 0.01, ox, deckY - 0.12, 0.62));
-          push('woodDark', rbox(0.08, 0.10, 0.26, 0.01, ox, deckY - 0.12, -0.62));
-        }
-      }
-
-      // 3. Dầm đỡ sàn & mặt sàn ván gỗ ghép tầng trên
-      for (const jz of [-0.56, 0, 0.56]) {
-        push('woodDark', rbox(1.52, 0.08, 0.09, 0.012, 0, deckY - 0.06, jz));
-      }
-      const deckPlanks = 9;
-      for (let i = 0; i < deckPlanks; i++) {
-        const px = -0.70 + i * (1.40 / (deckPlanks - 1));
-        push(pickTowerWood(i * 13.7), rbox(0.145, 0.055, 1.54, 0.008, px, deckY, 0));
-      }
-
-      // Lan can thành lũy sàn canh + khiên gỗ treo ngoài lan can
-      const addShield = (x: number, y: number, z: number, axis: 'x' | 'z') => {
-        const sh = cyl(0.14, 0.14, 0.032, 10, 0, 0, 0);
-        if (axis === 'z') sh.rotateX(Math.PI / 2);
-        else sh.rotateZ(Math.PI / 2);
-        sh.translate(x, y, z);
-        push('woodWarm', sh);
-        if (tier >= 2) {
-          const boss = cyl(0.045, 0.045, 0.042, 8, 0, 0, 0);
-          if (axis === 'z') boss.rotateX(Math.PI / 2);
-          else boss.rotateZ(Math.PI / 2);
-          boss.translate(x, y, z);
-          push('iron', boss);
-        }
-      };
-
-      if (tier === 1) {
-        // Cấp 1: Lan can cọc tre buộc thanh ngang + 3 khiên gỗ
-        for (const sgn of [-1, 1]) {
-          for (const k of [-0.62, -0.31, 0, 0.31, 0.62]) {
-            push('bamboo', cyl(0.02, 0.022, 0.26, 5, k, deckY + 0.15, sgn * 0.72));
-            push('bamboo', cyl(0.02, 0.022, 0.26, 5, sgn * 0.72, deckY + 0.15, k));
-          }
-          push('bambooDry', rbox(1.54, 0.045, 0.05, 0.008, 0, deckY + 0.24, sgn * 0.72));
-          push('bambooDry', rbox(0.05, 0.045, 1.54, 0.008, sgn * 0.72, deckY + 0.24, 0));
-        }
-        addShield(-0.34, deckY + 0.14, 0.76, 'z');
-        addShield(0.34, deckY + 0.14, 0.76, 'z');
-        addShield(-0.76, deckY + 0.14, 0, 'x');
-        addShield(0.76, deckY + 0.14, 0, 'x');
-      } else {
-        // Cấp 2+: Thành ván gỗ dày có lỗ châu mai bắn cung + khiên nẹp sắt
-        for (const sgn of [-1, 1]) {
-          push('woodDark', rbox(1.56, 0.14, 0.075, 0.01, 0, deckY + 0.10, sgn * 0.73));
-          push('woodDark', rbox(0.075, 0.14, 1.56, 0.01, sgn * 0.73, deckY + 0.10, 0));
-          for (const seg of [-0.52, 0, 0.52]) {
-            push('woodWarm', rbox(0.32, 0.15, 0.07, 0.008, seg, deckY + 0.24, sgn * 0.73));
-            push('woodWarm', rbox(0.07, 0.15, 0.32, 0.008, sgn * 0.73, deckY + 0.24, seg));
-          }
-        }
-        for (const ox of [-0.42, 0.42]) {
-          addShield(ox, deckY + 0.16, 0.78, 'z');
-          addShield(ox, deckY + 0.16, -0.78, 'z');
-          addShield(-0.78, deckY + 0.16, ox, 'x');
-          addShield(0.78, deckY + 0.16, ox, 'x');
-        }
-      }
-
-      // 4. Thang leo nghiêng phía trước từ đất lên sàn canh
-      const ladderMat: MaterialKey = tier >= 2 ? 'woodDark' : 'bambooDry';
-      const ladderRailLen = Math.hypot(h + 0.1, 0.22);
-      const ladderTilt = -Math.atan2(0.22, h + 0.1);
-      for (const lx of [-0.18, 0.18]) {
-        push(ladderMat, cyl(0.026, 0.03, ladderRailLen, 6, 0, 0, 0).rotateX(ladderTilt).translate(lx, 0.14 + h / 2, 0.78));
-      }
-      const rungCount = 6;
-      for (let s = 0; s < rungCount; s++) {
-        const t = (s + 0.6) / (rungCount + 0.2);
-        const ry = 0.14 + t * h;
-        const rz = 0.89 - t * 0.22;
-        push(tier >= 2 ? 'woodWarm' : 'bamboo', rbox(0.40, 0.035, 0.045, 0.006, 0, ry, rz));
-      }
-
-      // 5. 4 cột mái trên sàn + hệ mái nhiều lớp theo cấp
-      const roofPostsH = 0.72;
-      const roofEaveY = deckY + roofPostsH;
-      for (const [cx, cz] of [[-postSpan, -postSpan], [postSpan, -postSpan], [-postSpan, postSpan], [postSpan, postSpan]]) {
-        push('woodDark', cyl(0.044, 0.048, roofPostsH, 7, cx, deckY + roofPostsH / 2 + 0.02, cz));
-      }
-      push('woodDark', rbox(1.24, 0.055, 0.055, 0.01, 0, roofEaveY, postSpan));
-      push('woodDark', rbox(1.24, 0.055, 0.055, 0.01, 0, roofEaveY, -postSpan));
-      push('woodDark', rbox(0.055, 0.055, 1.24, 0.01, -postSpan, roofEaveY, 0));
-      push('woodDark', rbox(0.055, 0.055, 1.24, 0.01, postSpan, roofEaveY, 0));
-
-      if (tier === 1) {
-        // Cấp 1: Mái tranh tứ diện lợp 2 tầng bó rạ 4 mặt + chóp rơm buộc nẹp tre
-        push('thatchDark', cone(1.18, 0.56, 4, 0, roofEaveY + 0.26, 0, Math.PI / 4));
-        for (let layer = 0; layer < 2; layer++) {
-          const yL = roofEaveY + 0.02 + layer * 0.22;
-          const dist = 0.66 - layer * 0.24;
-          const spanW = 1.38 - layer * 0.44;
-          const cols = layer === 0 ? 4 : 3;
-          const bundleW = spanW / cols + 0.04;
-          for (let side = 0; side < 4; side++) {
-            const rotY = side * (Math.PI / 2);
-            for (let c = 0; c < cols; c++) {
-              const seed = layer * 97 + side * 31 + c * 13.7;
-              const localX = -spanW / 2 + (c + 0.5) * (spanW / cols);
-              const b = createThatchBundle(bundleW, 0.34, 0.048);
-              b.rotateX(0.58);
-              b.translate(localX, yL, dist);
-              b.rotateY(rotY);
-              push(pickTowerThatch(seed), b);
-            }
-          }
-        }
-        push('thatchDark', cone(0.40, 0.22, 4, 0, roofEaveY + 0.48, 0, Math.PI / 4));
-        for (const sgn of [-1, 1]) {
-          push('bambooDry', cyl(0.012, 0.012, 0.24, 5, 0, 0, 0).rotateZ(sgn * 0.55).translate(0, roofEaveY + 0.54, 0));
         }
       } else if (tier === 2) {
-        // Cấp 2: Mái ngói tứ diện dốc + 4 bờ chảy đá nổi + chóp vàng
-        push('stoneDark', cone(1.22, 0.54, 4, 0, roofEaveY + 0.24, 0, Math.PI / 4));
-        push(tileRoofMat, cone(1.30, 0.58, 4, 0, roofEaveY + 0.28, 0, Math.PI / 4));
-        for (let side = 0; side < 4; side++) {
-          const ridge = rbox(0.06, 0.06, 1.06, 0.01, 0, 0, 0);
-          ridge.rotateX(0.52);
-          ridge.translate(0, roofEaveY + 0.32, 0.44);
-          ridge.rotateY(side * (Math.PI / 2) + Math.PI / 4);
-          push('stonePale', ridge);
+        // ============================================================
+        // CẤP 2: THÁP CANH GỖ LIM CHIẾN TRẬN (THÂN KÍN + MÁI NGÓI 2 DỐC ĐƠN)
+        // ============================================================
+        const roomW = 1.06;
+        const roomH = deckY - 0.18;
+        // Bệ đá xanh kê thân gỗ & 4 chân tảng cột góc
+        push('stoneDark', rbox(1.24, 0.16, 1.24, 0.02, 0, 0.14, 0));
+        for (const [cx, cz] of [[-0.50, -0.50], [0.50, -0.50], [-0.50, 0.50], [0.50, 0.50]]) {
+          const plinth = createStonePlinthLathe();
+          plinth.scale(0.68, 0.64, 0.68);
+          plinth.translate(cx, 0.20, cz);
+          push('stoneWarm', plinth);
+          push('woodDark', cyl(0.056, 0.066, roomH + 0.04, 8, cx, 0.20 + roomH / 2, cz));
         }
-        push('gold', cyl(0.03, 0.055, 0.10, 7, 0, roofEaveY + 0.56, 0));
-        push('gold', sphere(0.065, 0, roofEaveY + 0.63, 0));
-      } else {
-        // Cấp 3+: Vọng Lâu 2 tầng mái chồng diêm + cổ diêm + chóp vàng
-        push('stoneDark', cone(1.32, 0.44, 4, 0, roofEaveY + 0.20, 0, Math.PI / 4));
-        push(tileRoofMat, cone(1.38, 0.46, 4, 0, roofEaveY + 0.23, 0, Math.PI / 4));
-        // Cổ lầu tầng 2
-        const cupY = roofEaveY + 0.36;
-        push('plaster', rbox(0.68, 0.28, 0.68, 0.015, 0, cupY + 0.12, 0));
-        for (const [ux, uz] of [[-0.32, -0.32], [0.32, -0.32], [-0.32, 0.32], [0.32, 0.32]]) {
-          push('woodDark', rbox(0.07, 0.30, 0.07, 0.01, ux, cupY + 0.12, uz));
+
+        // Thân phòng gác dưới ghép ván gỗ kín + cửa gác + khe thoáng + dầm công-xôn vươn sàn trên
+        push('woodWarm', rbox(roomW - 0.04, roomH - 0.16, roomW - 0.04, 0.015, 0, 0.22 + (roomH - 0.16) / 2, 0));
+        for (let i = 0; i < 6; i++) {
+          const offset = -0.36 + i * (0.72 / 5);
+          push(pickTowerWood(i * 17.1), rbox(0.115, roomH - 0.20, 0.04, 0.008, offset, 0.22 + (roomH - 0.20) / 2, -roomW / 2 + 0.01));
+          push(pickTowerWood(i * 23.3), rbox(0.04, roomH - 0.20, 0.115, 0.008, -roomW / 2 + 0.01, 0.22 + (roomH - 0.20) / 2, offset));
+          push(pickTowerWood(i * 29.7), rbox(0.04, roomH - 0.20, 0.115, 0.008, roomW / 2 - 0.01, 0.22 + (roomH - 0.20) / 2, offset));
         }
-        push('charcoal', box(0.24, 0.14, 0.70, 0, cupY + 0.14, 0));
-        push('charcoal', box(0.70, 0.14, 0.24, 0, cupY + 0.14, 0));
-        // Mái thượng + 4 bờ chảy đá + chóp vàng
-        push(tileRoofMat, cone(0.90, 0.46, 4, 0, cupY + 0.44, 0, Math.PI / 4));
-        for (let side = 0; side < 4; side++) {
-          const ridge = rbox(0.05, 0.05, 0.76, 0.01, 0, 0, 0);
-          ridge.rotateX(0.56);
-          ridge.translate(0, cupY + 0.46, 0.30);
-          ridge.rotateY(side * (Math.PI / 2) + Math.PI / 4);
-          push('stonePale', ridge);
-        }
-        push('gold', cyl(0.032, 0.06, 0.12, 7, 0, cupY + 0.68, 0));
-        push('gold', sphere(0.075, 0, cupY + 0.76, 0));
-        if (tier >= 4) {
-          for (const [gx, gz] of [[-0.58, -0.58], [0.58, -0.58], [-0.58, 0.58], [0.58, 0.58]]) {
-            push('gold', sphere(0.045, gx, roofEaveY + 0.12, gz));
+        // Cửa phòng gác mặt trước & bậc đá
+        push('stonePale', rbox(0.46, 0.07, 0.18, 0.01, 0, 0.10, 0.60));
+        push('woodDark', rbox(0.32, 0.64, 0.05, 0.01, 0, 0.54, roomW / 2));
+        push('iron', box(0.34, 0.04, 0.06, 0, 0.36, roomW / 2 + 0.005));
+        push('iron', box(0.34, 0.04, 0.06, 0, 0.68, roomW / 2 + 0.005));
+
+        // 8 thanh chống chéo đỡ sàn vươn rộng (corbel struts)
+        for (const sgn of [-1, 1]) {
+          for (const k of [-0.46, 0.46]) {
+            push('woodDark', rbox(0.065, 0.34, 0.065, 0.008, 0, 0, 0).rotateX(sgn * 0.62).translate(k, deckY - 0.18, sgn * 0.58));
+            push('woodDark', rbox(0.065, 0.34, 0.065, 0.008, 0, 0, 0).rotateZ(-sgn * 0.62).translate(sgn * 0.58, deckY - 0.18, k));
           }
         }
-      }
 
-      // 6. Đạo cụ chiến đấu trên sàn canh (giá tên, trống hiệu, đèn lồng, hỏa lò Phong Hỏa Đài, cờ hiệu)
-      // Ống tên dựng góc phải sau
-      push('woodDark', cyl(0.085, 0.08, 0.26, 8, 0.46, deckY + 0.15, -0.44));
-      for (const [ax, az] of [[0.44, -0.46], [0.48, -0.43], [0.45, -0.42]] as const) {
-        push('bamboo', cyl(0.01, 0.01, 0.20, 5, ax, deckY + 0.30, az));
-        push('steel', cone(0.018, 0.045, 4, ax, deckY + 0.41, az));
-      }
-      if (tier >= 2) {
-        // Trống báo động đặt trên giá góc trái sau + đèn lồng hiên trước
+        // Sàn chiến đấu vươn rộng (1.54 x 1.54) + lan can gỗ có lỗ châu mai & khiên treo
+        for (const jz of [-0.56, 0, 0.56]) {
+          push('woodDark', rbox(1.52, 0.08, 0.09, 0.012, 0, deckY - 0.06, jz));
+        }
+        for (let i = 0; i < 9; i++) {
+          const px = -0.68 + i * (1.36 / 8);
+          push(pickTowerWood(i * 19.3), rbox(0.145, 0.055, 1.54, 0.008, px, deckY, 0));
+        }
+        for (const sgn of [-1, 1]) {
+          push('woodDark', rbox(1.56, 0.14, 0.075, 0.01, 0, deckY + 0.10, sgn * 0.72));
+          push('woodDark', rbox(0.075, 0.14, 1.56, 0.01, sgn * 0.72, deckY + 0.10, 0));
+          for (const seg of [-0.52, 0, 0.52]) {
+            push('woodWarm', rbox(0.32, 0.15, 0.07, 0.008, seg, deckY + 0.24, sgn * 0.72));
+            push('woodWarm', rbox(0.07, 0.15, 0.32, 0.008, sgn * 0.72, deckY + 0.24, seg));
+          }
+        }
+        for (const sx of [-0.42, 0.42]) {
+          for (const [bx, bz, rotY] of [[sx, 0.78, 0], [sx, -0.78, Math.PI], [-0.78, sx, -Math.PI / 2], [0.78, sx, Math.PI / 2]] as const) {
+            const shield = createHeaterShieldGeo(0.22, 0.28, 0.035);
+            shield.rotateY(rotY);
+            shield.translate(bx, deckY + 0.16, bz);
+            push('woodWarm', shield);
+            push('iron', sphere(0.028, bx, deckY + 0.16, bz));
+          }
+        }
+
+        // Thang gỗ leo lên sàn canh ở góc phải mặt trước (không chắn cửa phòng trệt)
+        const ladH = deckY - 0.10;
+        const ladLen = Math.hypot(ladH, 0.26);
+        const ladTilt = -Math.atan2(0.26, ladH);
+        for (const lx of [0.34, 0.62]) {
+          push('woodDark', cyl(0.026, 0.03, ladLen, 6, 0, 0, 0).rotateX(ladTilt).translate(lx, 0.10 + ladH / 2, 0.80));
+        }
+        for (let s = 0; s < 7; s++) {
+          const t = (s + 0.5) / 7.2;
+          push('woodLight', rbox(0.30, 0.032, 0.045, 0.006, 0.48, 0.10 + t * ladH, 0.92 - t * 0.24));
+        }
+
+        // 4 cột mái lim + mái ngói 2 dốc đơn (có sống ngói nổi 3D & bờ nóc đá, KHÔNG chồng tầng trên nóc)
+        const roofPostsH = 1.00;
+        const roofEaveY = deckY + roofPostsH;
+        const pitchX = 0.54;
+        for (const [cx, cz] of [[-0.58, -0.58], [0.58, -0.58], [-0.58, 0.58], [0.58, 0.58]]) {
+          push('woodDark', cyl(0.044, 0.048, roofPostsH, 7, cx, deckY + roofPostsH / 2 + 0.02, cz));
+        }
+        for (const gx of [-0.58, 0.58]) {
+          const gable = extrudeGableTriangle(1.20, 0.48, 0.055);
+          gable.rotateY(Math.PI / 2);
+          gable.translate(gx, roofEaveY + 0.22, 0);
+          push('plaster', gable);
+        }
+        addTiledRoofSlope(1.56, 0.80, pitchX, 0, roofEaveY + 0.21, 0.34, 9);
+        addTiledRoofSlope(1.56, 0.80, -pitchX, 0, roofEaveY + 0.21, -0.34, 9);
+        push('stonePale', rbox(1.58, 0.085, 0.11, 0.015, 0, roofEaveY + 0.44, 0));
+        for (const kx of [-0.74, 0.74]) {
+          push('stoneWarm', rbox(0.08, 0.14, 0.12, 0.015, kx, roofEaveY + 0.48, 0));
+        }
+
+        // Trống lệnh + ống tên + đèn lồng hiên + cờ hiệu
         push('woodDark', rbox(0.24, 0.12, 0.05, 0.008, -0.46, deckY + 0.10, -0.44));
         push('woodWarm', cyl(0.11, 0.11, 0.20, 10, 0, 0, 0).rotateX(Math.PI / 2).translate(-0.46, deckY + 0.22, -0.44));
-        push('iron', torus(0.11, 0.012, 5, 10).translate(-0.46, deckY + 0.22, -0.35));
-        push('ember', sphere(0.055, 0, roofEaveY - 0.10, 0.58));
-        // Cột cờ hiệu góc phải trước
-        push('woodDark', cyl(0.026, 0.032, 0.96, 6, 0.64, deckY + 0.46, 0.64));
-        push(bannerMat, box(0.36, 0.24, 0.03, 0.64, deckY + 0.80, 0.64));
-        push('gold', sphere(0.045, 0.64, deckY + 0.95, 0.64));
-      }
-      if (tier >= 3) {
-        // Lò lửa Phong Hỏa Đài góc trái trước dùng tạo khói/lửa báo tin
-        push('woodDark', rbox(0.22, 0.10, 0.22, 0.01, -0.62, deckY + 0.10, 0.62));
-        push('iron', cyl(0.14, 0.085, 0.18, 8, -0.62, deckY + 0.24, 0.62));
-        push('charcoal', cyl(0.11, 0.09, 0.04, 7, -0.62, deckY + 0.32, 0.62));
-        push('ember', createTorchFlameLathe().translate(-0.62, deckY + 0.34, 0.62));
-        if (tier >= 4) {
-          push('woodDark', cyl(0.026, 0.032, 0.96, 6, -0.64, deckY + 0.46, -0.64));
-          push(bannerMat, box(0.36, 0.24, 0.03, -0.64, deckY + 0.80, -0.64));
-          push('gold', sphere(0.045, -0.64, deckY + 0.95, -0.64));
+        push('woodDark', cyl(0.085, 0.08, 0.26, 8, 0.46, deckY + 0.15, -0.44));
+        push('ember', sphere(0.052, 0, roofEaveY - 0.08, 0.58));
+        push('woodDark', cyl(0.026, 0.032, 0.92, 6, -0.64, deckY + 0.46, 0.64));
+        push(bannerMat, box(0.36, 0.24, 0.03, -0.64, deckY + 0.78, 0.64));
+        push('gold', sphere(0.045, -0.64, deckY + 0.93, 0.64));
+      } else {
+        // ============================================================
+        // CẤP 3 & 4: PHÁO ĐÀI ĐÁ XANH HÌNH THANG + SÂN THƯỢNG RĂNG CƯA + PHONG HỎA ĐÀI
+        // (KHÔNG có tầng hộp đặt trên mái)
+        // ============================================================
+        const keepH = deckY - 0.16;
+        // Chân thành đá rộng + thân tháp đá thuôn hình thang (tapered stone masonry)
+        push('stoneDark', rbox(1.56, 0.22, 1.56, 0.02, 0, 0.18, 0));
+        push('stone', rbox(1.36, keepH * 0.55, 1.36, 0.02, 0, 0.24 + keepH * 0.27, 0));
+        push('stoneWarm', rbox(1.24, keepH * 0.45, 1.24, 0.02, 0, 0.24 + keepH * 0.75, 0));
+        for (const [qx, qz] of [[-0.64, -0.64], [0.64, -0.64], [-0.64, 0.64], [0.64, 0.64]]) {
+          push('stoneDark', rbox(0.18, keepH, 0.18, 0.015, qx, 0.22 + keepH / 2, qz));
         }
-      }
+        // Vành đá công-xôn nâng đỡ sàn thượng pháo đài (machicolation corbels)
+        push('stoneDark', rbox(1.56, 0.14, 1.56, 0.02, 0, deckY - 0.09, 0));
+        for (const cx of [-0.54, 0, 0.54]) {
+          for (const sgn of [-1, 1]) {
+            push('stoneDark', rbox(0.12, 0.16, 0.14, 0.01, cx, deckY - 0.20, sgn * 0.70));
+            push('stoneDark', rbox(0.14, 0.16, 0.12, 0.01, sgn * 0.70, deckY - 0.20, cx));
+          }
+        }
 
-      // 7. Hai lính canh / cung thủ đứng gác trên sàn (cùng nón & vũ khí)
-      for (const [ax, isArcher] of [[-0.24, true], [0.24, false]] as const) {
-        push(bannerMat, cyl(0.085, 0.105, 0.28, 8, ax, deckY + 0.18, 0.18));
-        push('skin', sphere(0.065, ax, deckY + 0.38, 0.18));
-        push(tier >= 2 ? 'iron' : 'bambooDry', cone(0.14, 0.095, 8, ax, deckY + 0.46, 0.18));
-        if (isArcher) {
-          push('woodWarm', new THREE.TorusGeometry(0.14, 0.013, 5, 10, Math.PI).rotateZ(-Math.PI / 2).rotateY(-Math.PI / 2).translate(ax - 0.08, deckY + 0.24, 0.20));
-        } else {
-          push('wood', cyl(0.014, 0.016, 0.64, 5, ax + 0.10, deckY + 0.32, 0.20));
-          push('steel', cone(0.024, 0.08, 4, ax + 0.10, deckY + 0.66, 0.20));
+        // Cửa pháo đài gỗ lim nẹp sắt + 2 bậc đá + 2 đuốc canh cổng + lỗ châu mai 3 mặt
+        push('stonePale', rbox(0.58, 0.08, 0.22, 0.01, 0, 0.11, 0.80));
+        push('woodDark', rbox(0.38, 0.66, 0.08, 0.01, 0, 0.48, 0.68));
+        push('iron', box(0.40, 0.05, 0.09, 0, 0.34, 0.685));
+        push('iron', box(0.40, 0.05, 0.09, 0, 0.64, 0.685));
+        for (const bx of [-0.40, 0.40]) {
+          push('iron', cyl(0.065, 0.045, 0.16, 7, bx, 0.22, 0.80));
+          push('ember', sphere(0.05, bx, 0.32, 0.80));
+        }
+        push('charcoal', box(0.10, 0.36, 0.08, 0, 0.28 + keepH * 0.48, -0.66));
+        push('charcoal', box(0.08, 0.36, 0.10, -0.66, 0.28 + keepH * 0.48, 0));
+        push('charcoal', box(0.08, 0.36, 0.10, 0.66, 0.28 + keepH * 0.48, 0));
+
+        // Mặt sân thượng lát đá xanh + tường răng cưa đá (merlons) + khiên treo
+        push('stonePale', rbox(1.52, 0.06, 1.52, 0.015, 0, deckY, 0));
+        for (const sgn of [-1, 1]) {
+          push('stoneDark', rbox(1.62, 0.14, 0.10, 0.01, 0, deckY + 0.09, sgn * 0.76));
+          push('stoneDark', rbox(0.10, 0.14, 1.62, 0.01, sgn * 0.76, deckY + 0.09, 0));
+          for (const mx of [-0.68, -0.24, 0.24, 0.68]) {
+            push('stone', rbox(0.24, 0.22, 0.11, 0.01, mx, deckY + 0.24, sgn * 0.76));
+            push('stone', rbox(0.11, 0.22, 0.24, 0.01, sgn * 0.76, deckY + 0.24, mx));
+          }
+        }
+        for (const sx of [-0.46, 0.46]) {
+          for (const [bx, bz, rotY] of [[sx, 0.83, 0], [-0.83, sx, -Math.PI / 2], [0.83, sx, Math.PI / 2]] as const) {
+            const shield = createHeaterShieldGeo(0.22, 0.28, 0.035);
+            shield.rotateY(rotY);
+            shield.translate(bx, deckY + 0.18, bz);
+            push('woodDark', shield);
+            push(tier >= 4 ? 'gold' : 'iron', sphere(0.03, bx, deckY + 0.18, bz));
+          }
+        }
+
+        // Mái che cung thủ 1 dốc bằng ngói đất nung ở NỬA SAU sân thượng (che mưa nắng cho lính, kiến trúc bất đối xứng tự nhiên)
+        for (const [cx, cz, ph] of [[-0.62, -0.08, 0.96], [0.62, -0.08, 0.96], [-0.62, -0.68, 0.68], [0.62, -0.68, 0.68]] as const) {
+          push('woodDark', cyl(0.044, 0.05, ph, 7, cx, deckY + ph / 2 + 0.02, cz));
+        }
+        addTiledRoofSlope(1.52, 0.86, -0.36, 0, deckY + 0.88, -0.38, 9);
+        push('stonePale', rbox(1.54, 0.07, 0.09, 0.012, 0, deckY + 1.03, -0.02));
+        if (tier >= 4) {
+          push('gold', sphere(0.055, -0.70, deckY + 1.10, -0.02));
+          push('gold', sphere(0.055, 0.70, deckY + 1.10, -0.02));
+        }
+
+        // Hỏa lò Phong Hỏa Đài góc trái trước + cột đại kỳ góc phải trước + ống tên
+        push('stoneDark', rbox(0.26, 0.12, 0.26, 0.01, -0.56, deckY + 0.08, 0.54));
+        push('iron', cyl(0.15, 0.09, 0.18, 8, -0.56, deckY + 0.22, 0.54));
+        push('charcoal', cyl(0.115, 0.095, 0.04, 7, -0.56, deckY + 0.30, 0.54));
+        push('ember', createTorchFlameLathe().translate(-0.56, deckY + 0.32, 0.54));
+
+        push('woodDark', cyl(0.028, 0.034, 1.08, 6, 0.62, deckY + 0.54, 0.60));
+        push(bannerMat, box(0.40, 0.26, 0.03, 0.62, deckY + 0.90, 0.60));
+        push('gold', sphere(0.05, 0.62, deckY + 1.10, 0.60));
+        push('woodDark', cyl(0.085, 0.08, 0.26, 8, 0.44, deckY + 0.15, -0.44));
+
+        if (tier >= 4) {
+          // Cấp 4: Thêm 4 vọng gác nhỏ nhô ở 4 góc + ụ NỎ LIÊN CHÂU phòng thủ giữa mép trước + hỏa đài thứ 2
+          for (const [bx, bz] of [[-0.78, -0.78], [0.78, -0.78], [-0.78, 0.78], [0.78, 0.78]]) {
+            push('stoneDark', rbox(0.24, 0.34, 0.24, 0.015, bx, deckY + 0.14, bz));
+            push('gold', sphere(0.042, bx, deckY + 0.34, bz));
+          }
+          // Hỏa lò thứ 2 góc phải trước
+          push('iron', cyl(0.13, 0.08, 0.16, 8, 0.54, deckY + 0.20, 0.42));
+          push('ember', createTorchFlameLathe().translate(0.54, deckY + 0.29, 0.42));
+          // Nỏ liên châu (Ballista) đặt giữa bệ trước
+          push('woodDark', cyl(0.05, 0.07, 0.24, 8, 0, deckY + 0.14, 0.50));
+          push('woodDark', rbox(0.10, 0.06, 0.46, 0.01, 0, deckY + 0.27, 0.50));
+          push('woodWarm', rbox(0.52, 0.045, 0.06, 0.01, 0, deckY + 0.28, 0.64));
+          push('iron', box(0.14, 0.05, 0.08, 0, deckY + 0.29, 0.38));
+          push('steel', cyl(0.01, 0.01, 0.44, 5, 0, 0, 0).rotateX(Math.PI / 2).translate(0, deckY + 0.31, 0.56));
+          push('steel', cone(0.025, 0.07, 4, 0, 0, 0).rotateX(Math.PI / 2).translate(0, deckY + 0.31, 0.80));
         }
       }
       break;
@@ -5401,6 +5587,26 @@ export function createBuildingGroup(
     panelR.castShadow = true;
     doorRight.add(panelR, barR);
     group.add(doorRight);
+  }
+
+  // Đặt lính gác thật (createUnitGroup) đứng trên sàn chòi canh theo cấp độ
+  if (type === 'watchtower' && !isConstructing) {
+    const clampedTier = Math.max(1, Math.min(4, Math.round(level)));
+    const deckY = getWatchtowerDeckY(clampedTier);
+    const faction: 'lam_son' | 'ming' = isEnemy ? 'ming' : 'lam_son';
+    if (clampedTier <= 1) {
+      const guard = createUnitGroup('archer', faction);
+      guard.position.set(0, deckY + 0.03, 0.12);
+      group.add(guard);
+    } else {
+      const leftArcher = createUnitGroup('archer', faction);
+      leftArcher.position.set(-0.32, deckY + 0.03, 0.18);
+      leftArcher.rotation.y = -0.22;
+      const rightGuard = createUnitGroup(clampedTier >= 3 ? 'spearman' : 'archer', faction);
+      rightGuard.position.set(0.32, deckY + 0.03, 0.18);
+      rightGuard.rotation.y = 0.22;
+      group.add(leftArcher, rightGuard);
+    }
   }
 
   // Khung giàn giáo tre dày đặc dùng model tre có đốt (createBambooCulmLathe) che phủ công trình bên trong
