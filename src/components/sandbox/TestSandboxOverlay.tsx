@@ -13,6 +13,7 @@ import {
   Grid3X3,
   Hammer,
   Map as MapIcon,
+  Moon,
   Package,
   RotateCcw,
   RotateCw,
@@ -47,6 +48,7 @@ import {
   createNpcGroup,
   createUnitGroup,
   createVietnameseTree,
+  updateNightLighting,
   type VietnameseTreeKind,
 } from '../../utils/region3DModels';
 import { animateRiggedSoldierWalk, onSoldierBaseLoaded, preloadSoldierBaseModel } from '../../utils/soldierRigLoader';
@@ -205,7 +207,7 @@ export const TestSandboxOverlay: React.FC = () => {
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [showBounds, setShowBounds] = useState<boolean>(false);
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
-  const [lightingMode, setLightingMode] = useState<'day' | 'dusk'>('day');
+  const [lightingMode, setLightingMode] = useState<'day' | 'dusk' | 'night'>('day');
   const [rigTick, setRigTick] = useState<number>(0);
 
   const [modelStats, setModelStats] = useState<{ meshes: number; tris: number; size: string }>({
@@ -229,6 +231,8 @@ export const TestSandboxOverlay: React.FC = () => {
   const boxHelperRef = useRef<THREE.Box3Helper | null>(null);
   const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
+  const ambientLightRef = useRef<THREE.AmbientLight | null>(null);
+  const lightingModeRef = useRef<'day' | 'dusk' | 'night'>('day');
 
   const animConfigRef = useRef({
     autoRotate: false,
@@ -283,6 +287,7 @@ export const TestSandboxOverlay: React.FC = () => {
 
     const ambient = new THREE.AmbientLight(0xffffff, 0.55);
     scene.add(ambient);
+    ambientLightRef.current = ambient;
 
     const hemi = new THREE.HemisphereLight(0xf6f9e8, 0x5c6e46, 0.75);
     scene.add(hemi);
@@ -347,8 +352,26 @@ export const TestSandboxOverlay: React.FC = () => {
           } else if (obj.name === 'gate_door_right') {
             const targetY = cfg.gateOpen ? Math.PI * 0.44 : 0;
             obj.rotation.y += (targetY - obj.rotation.y) * 0.14;
+          } else if (obj.name === 'night_glow_halo' && obj instanceof THREE.Sprite) {
+            const lMode = lightingModeRef.current;
+            obj.visible = lMode !== 'day';
+          } else if (obj.name === 'night_point_light' && obj instanceof THREE.PointLight) {
+            const lMode = lightingModeRef.current;
+            const nf = lMode === 'night' ? 1 : lMode === 'dusk' ? 0.55 : 0;
+            obj.visible = nf > 0.03;
+            if (obj.visible) {
+              const base = (obj.userData.baseIntensity as number | undefined) ?? 1.8;
+              const phase = (obj.userData.phase as number | undefined) ?? 0;
+              obj.intensity = nf * base * (0.94 + Math.sin(t * 7.2 + phase) * 0.06);
+            }
           }
         });
+      }
+
+      const lMode = lightingModeRef.current;
+      updateNightLighting(lMode === 'night' ? 1 : lMode === 'dusk' ? 0.55 : 0, t);
+
+      if (root) {
 
         if (cfg.category === 'units') {
           root.traverse((obj) => {
@@ -411,13 +434,24 @@ export const TestSandboxOverlay: React.FC = () => {
     }
   }, [showGrid]);
 
-  // Toggle Day / Dusk lighting
+  // Toggle Day / Dusk / Night lighting
   useEffect(() => {
+    lightingModeRef.current = lightingMode;
     const scene = sceneRef.current;
     const sun = sunLightRef.current;
     const hemi = hemiLightRef.current;
+    const ambient = ambientLightRef.current;
     if (!scene || !sun || !hemi) return;
-    if (lightingMode === 'dusk') {
+    if (lightingMode === 'night') {
+      scene.background = new THREE.Color(0x111a2e);
+      sun.color.setHex(0x8fb0e8);
+      sun.intensity = 0.48;
+      sun.position.set(-10, 12, -8);
+      hemi.color.setHex(0x4b6294);
+      hemi.groundColor.setHex(0x161f33);
+      hemi.intensity = 0.35;
+      if (ambient) ambient.intensity = 0.22;
+    } else if (lightingMode === 'dusk') {
       scene.background = new THREE.Color(0x3a2b25);
       sun.color.setHex(0xff9d5c);
       sun.intensity = 1.35;
@@ -425,6 +459,7 @@ export const TestSandboxOverlay: React.FC = () => {
       hemi.color.setHex(0xffc99e);
       hemi.groundColor.setHex(0x2d241e);
       hemi.intensity = 0.55;
+      if (ambient) ambient.intensity = 0.42;
     } else {
       scene.background = new THREE.Color(0xdbe6d5);
       sun.color.setHex(0xfff4d6);
@@ -433,6 +468,7 @@ export const TestSandboxOverlay: React.FC = () => {
       hemi.color.setHex(0xf6f9e8);
       hemi.groundColor.setHex(0x5c6e46);
       hemi.intensity = 0.75;
+      if (ambient) ambient.intensity = 0.55;
     }
   }, [lightingMode]);
 
@@ -1268,11 +1304,19 @@ export const TestSandboxOverlay: React.FC = () => {
               <div className="ml-auto flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setLightingMode((m) => (m === 'day' ? 'dusk' : 'day'))}
+                  onClick={() =>
+                    setLightingMode((m) => (m === 'day' ? 'dusk' : m === 'dusk' ? 'night' : 'day'))
+                  }
                   className="px-2.5 py-1 rounded bg-black/30 border border-[#8c6b44]/30 hover:bg-white/10 flex items-center gap-1 cursor-pointer"
                 >
-                  {lightingMode === 'day' ? <Sun size={13} className="text-[#fde047]" /> : <Sunset size={13} className="text-[#fb923c]" />}
-                  <span>{lightingMode === 'day' ? 'Ngày' : 'Hoàng hôn'}</span>
+                  {lightingMode === 'day' ? (
+                    <Sun size={13} className="text-[#fde047]" />
+                  ) : lightingMode === 'dusk' ? (
+                    <Sunset size={13} className="text-[#fb923c]" />
+                  ) : (
+                    <Moon size={13} className="text-[#93c5fd]" />
+                  )}
+                  <span>{lightingMode === 'day' ? 'Ngày' : lightingMode === 'dusk' ? 'Hoàng hôn' : 'Đêm'}</span>
                 </button>
                 <button
                   type="button"

@@ -19,6 +19,7 @@ import {
   createNaturalBoulder,
   createNpcGroup,
   createUnitGroup,
+  updateNightLighting,
 } from '../../utils/region3DModels';
 import { isSoldierBaseReady, onSoldierBaseLoaded, preloadSoldierBaseModel } from '../../utils/soldierRigLoader';
 
@@ -583,6 +584,8 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     const animatedFlags: THREE.Mesh[] = [];
     const animatedWaters: THREE.Mesh[] = [];
     const animatedRices: THREE.Mesh[] = [];
+    const nightPointLights: THREE.PointLight[] = [];
+    const nightGlowHalos: THREE.Sprite[] = [];
     const animatedBillboards: THREE.Object3D[] = [];
     const animatedGates: Array<{
       wx: number;
@@ -610,6 +613,8 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       animatedFlags.length = 0;
       animatedWaters.length = 0;
       animatedRices.length = 0;
+      nightPointLights.length = 0;
+      nightGlowHalos.length = 0;
       animatedBillboards.length = 0;
       animatedGates.length = 0;
 
@@ -692,6 +697,10 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
             animatedWaters.push(obj);
           } else if (obj instanceof THREE.Mesh && obj.name === 'animated_rice') {
             animatedRices.push(obj);
+          } else if (obj instanceof THREE.PointLight && obj.name === 'night_point_light') {
+            nightPointLights.push(obj);
+          } else if (obj instanceof THREE.Sprite && obj.name === 'night_glow_halo') {
+            nightGlowHalos.push(obj);
           }
         });
         if (b.type === 'gate') {
@@ -2063,6 +2072,23 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         sun.position.set(Math.cos(sunAngle) * 20, Math.max(10, Math.sin(sunAngle) * 28), 14);
       } else {
         sun.position.set(Math.cos(moonAngle) * 20, Math.max(10, Math.sin(moonAngle) * 28), 14);
+      }
+
+      // Đèn đuốc phát sáng dần từ hoàng hôn sang ban đêm (emissive + quầng sáng + PointLight ấm)
+      const nightFactor = sunHeight >= 0.35 ? 0 : sunHeight <= -0.2 ? 1 : 1 - (sunHeight + 0.2) / 0.55;
+      const nightTimeSec = now * 0.001;
+      updateNightLighting(nightFactor, nightTimeSec);
+      const isNightLit = nightFactor > 0.03;
+      for (const halo of nightGlowHalos) {
+        halo.visible = isNightLit;
+      }
+      for (const ptLight of nightPointLights) {
+        ptLight.visible = isNightLit;
+        if (isNightLit) {
+          const base = (ptLight.userData.baseIntensity as number | undefined) ?? 1.8;
+          const phase = (ptLight.userData.phase as number | undefined) ?? 0;
+          ptLight.intensity = nightFactor * base * (0.94 + Math.sin(nightTimeSec * 7.2 + phase) * 0.06);
+        }
       }
 
       renderer.render(scene, camera);

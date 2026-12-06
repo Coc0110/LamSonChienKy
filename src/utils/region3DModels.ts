@@ -31,6 +31,7 @@ export const DIORAMA_PALETTE = {
   gold: 0xe6b83a,
   iron: 0x3b4048,
   ember: 0xff5e14,
+  lanternGlow: 0xf4d292,
   charcoal: 0x242426,
   water: 0x4aa3c4,
   riceYoung: 0x84cc43,
@@ -70,6 +71,7 @@ type MaterialKey =
   | 'iron'
   | 'steel'
   | 'ember'
+  | 'lanternGlow'
   | 'charcoal'
   | 'water'
   | 'riceYoung'
@@ -512,6 +514,14 @@ function getSharedMaterial(key: MaterialKey, transparent = false, opacity = 1): 
         emissive: 0xff4500,
         emissiveIntensity: 0.95,
         roughness: 0.4,
+      });
+      break;
+    case 'lanternGlow':
+      mat = new THREE.MeshStandardMaterial({
+        color: DIORAMA_PALETTE.lanternGlow,
+        emissive: 0xff9f28,
+        emissiveIntensity: 0.1,
+        roughness: 0.52,
       });
       break;
     case 'charcoal':
@@ -1940,6 +1950,54 @@ function createHeaterShieldGeo(width: number, height: number, depth: number): TH
   return g;
 }
 
+let cachedNightGlowHaloMat: THREE.SpriteMaterial | null = null;
+
+function getNightGlowHaloMaterial(): THREE.SpriteMaterial {
+  if (cachedNightGlowHaloMat) return cachedNightGlowHaloMat;
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(255, 224, 145, 0.95)');
+    grad.addColorStop(0.28, 'rgba(255, 166, 56, 0.56)');
+    grad.addColorStop(0.62, 'rgba(255, 108, 24, 0.18)');
+    grad.addColorStop(1, 'rgba(255, 80, 10, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedNightGlowHaloMat = new THREE.SpriteMaterial({
+    map: tex,
+    color: 0xffcf78,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  return cachedNightGlowHaloMat;
+}
+
+export function updateNightLighting(nightFactor: number, timeSec: number): void {
+  const nf = Math.max(0, Math.min(1, nightFactor));
+  const flicker = Math.sin(timeSec * 6.5) * 0.05 + Math.sin(timeSec * 14.3) * 0.03;
+
+  const lanternMat = cachedMaterials.get('lanternGlow_o_1');
+  if (lanternMat) {
+    lanternMat.emissiveIntensity = 0.08 + nf * (2.25 + flicker * 1.35);
+  }
+  const emberMat = cachedMaterials.get('ember_o_1');
+  if (emberMat) {
+    emberMat.emissiveIntensity = 0.95 + nf * (1.65 + flicker * 2.1);
+  }
+  if (cachedNightGlowHaloMat) {
+    cachedNightGlowHaloMat.opacity = nf > 0.02 ? Math.min(1, nf * (0.82 + flicker)) : 0;
+  }
+}
+
 function getWatchtowerDeckY(tier: number): number {
   if (tier <= 1) return 1.56;
   if (tier === 2) return 1.78;
@@ -1961,6 +2019,104 @@ function getBuildingParts(
 
   const bannerMat: MaterialKey = isEnemy ? 'bannerMing' : 'bannerLS';
   const tileRoofMat: MaterialKey = isEnemy ? 'roofBlue' : 'roofRed';
+
+  // Helper: Đèn lồng lụa khung gỗ cổ truyền (treo mái hiên hoặc cắm cột tay vươn)
+  const addVietnameseLantern = (
+    x: number,
+    y: number,
+    z: number,
+    scale = 1,
+    style: 'hanging' | 'pole' = 'hanging',
+    poleBaseY = 0.06,
+    poleOffX = 0
+  ) => {
+    const s = scale;
+    // Bầu đèn lụa 6 múi + 4 nẹp khung gỗ tối + 2 nắp gỗ lục giác
+    const body = cyl(0.058 * s, 0.054 * s, 0.145 * s, 6, x, y, z);
+    push('lanternGlow', body);
+    push('woodDark', cyl(0.066 * s, 0.072 * s, 0.026 * s, 6, x, y + 0.082 * s, z));
+    push('woodDark', cyl(0.068 * s, 0.060 * s, 0.024 * s, 6, x, y - 0.082 * s, z));
+    for (const [rx, rz] of [[-0.056, 0], [0.056, 0], [0, -0.056], [0, 0.056]] as const) {
+      push('woodDark', box(0.014 * s, 0.155 * s, 0.014 * s, x + rx * s, y, z + rz * s));
+    }
+    push('gold', cyl(0.022 * s, 0.032 * s, 0.024 * s, 6, x, y + 0.104 * s, z));
+    // Tua rua đỏ/xanh phía đáy đèn + hạt đồng
+    push('gold', sphere(0.018 * s, x, y - 0.104 * s, z));
+    push(bannerMat, cone(0.024 * s, 0.065 * s, 6, x, y - 0.145 * s, z));
+
+    if (style === 'hanging') {
+      push('iron', cyl(0.009 * s, 0.009 * s, 0.11 * s, 5, x, y + 0.16 * s, z));
+    } else {
+      const px = x + poleOffX;
+      const pz = z + (poleOffX === 0 ? -0.15 * s : 0);
+      const topArmY = y + 0.18 * s;
+      const postH = Math.max(0.35, topArmY - poleBaseY + 0.08 * s);
+      push('stoneDark', rbox(0.14 * s, 0.08 * s, 0.14 * s, 0.015 * s, px, poleBaseY + 0.03 * s, pz));
+      push('woodDark', cyl(0.026 * s, 0.034 * s, postH, 7, px, poleBaseY + postH / 2, pz));
+      push('iron', torus(0.03 * s, 0.008 * s, 5, 8).rotateX(Math.PI / 2).translate(px, poleBaseY + postH * 0.65, pz));
+      push('woodDark', cone(0.085 * s, 0.065 * s, 4, px, poleBaseY + postH + 0.025 * s, pz, Math.PI / 4));
+      // Tay vươn sắt ra điểm treo đèn (x, topArmY, z)
+      const dx = x - px;
+      const dz = z - pz;
+      const armLen = Math.hypot(dx, dz);
+      const yaw = Math.atan2(dx, dz);
+      const arm = box(0.022 * s, 0.024 * s, armLen + 0.03 * s, 0, 0, 0);
+      arm.rotateY(yaw);
+      arm.translate((x + px) / 2, topArmY, (z + pz) / 2);
+      push('iron', arm);
+      push('iron', cyl(0.008 * s, 0.008 * s, 0.09 * s, 5, x, y + 0.138 * s, z));
+    }
+  };
+
+  // Helper: Cột đuốc sắt rèn chi tiết có chân tảng đá, đai đồng & lồng sắt 4 nan uốn loe
+  const addStandingTorch = (x: number, baseY: number, z: number, height = 0.92, scale = 1) => {
+    const s = scale;
+    const base = createStonePlinthLathe();
+    base.scale(0.56 * s, 0.68 * s, 0.56 * s);
+    base.translate(x, baseY, z);
+    push('stoneDark', base);
+
+    const shaftH = Math.max(0.32, height - 0.14 * s);
+    const shaftY = baseY + 0.06 * s + shaftH / 2;
+    const topY = baseY + 0.06 * s + shaftH;
+    push('woodDark', cyl(0.038 * s, 0.05 * s, shaftH, 8, x, shaftY, z));
+    push('gold', torus(0.046 * s, 0.01 * s, 5, 10).rotateX(Math.PI / 2).translate(x, baseY + shaftH * 0.42, z));
+    push('iron', torus(0.044 * s, 0.01 * s, 5, 10).rotateX(Math.PI / 2).translate(x, topY - 0.04 * s, z));
+
+    // Lồng đốt sắt 4 nan xòe + vành sắt + than hồng + ngọn lửa uốn lượn
+    push('iron', cyl(0.095 * s, 0.055 * s, 0.055 * s, 8, x, topY + 0.02 * s, z));
+    push('iron', torus(0.098 * s, 0.011 * s, 5, 10).rotateX(Math.PI / 2).translate(x, topY + 0.16 * s, z));
+    for (const [ox, oz] of [[-0.08, -0.08], [0.08, -0.08], [-0.08, 0.08], [0.08, 0.08]] as const) {
+      push('iron', cyl(0.009 * s, 0.009 * s, 0.18 * s, 5, x + ox * s, topY + 0.10 * s, z + oz * s));
+    }
+    push('charcoal', cyl(0.062 * s, 0.054 * s, 0.032 * s, 8, x, topY + 0.05 * s, z));
+    const flame = createTorchFlameLathe();
+    flame.scale(0.9 * s, 0.96 * s, 0.9 * s);
+    flame.translate(x, topY + 0.055 * s, z);
+    push('ember', flame);
+    push('woodDark', cone(0.145 * s, 0.085 * s, 4, x, topY + 0.25 * s, z, Math.PI / 4));
+    push('gold', sphere(0.024 * s, x, topY + 0.30 * s, z));
+  };
+
+  // Helper: Hỏa Lò / Đài Lửa Sắt Rèn 3 chân kiềng trên bệ đá
+  const addFireBrazier = (x: number, baseY: number, z: number, scale = 1) => {
+    const s = scale;
+    push('stoneDark', rbox(0.26 * s, 0.10 * s, 0.26 * s, 0.015 * s, x, baseY + 0.05 * s, z));
+    const bowlY = baseY + 0.18 * s;
+    for (let leg = 0; leg < 3; leg++) {
+      const ang = (leg / 3) * Math.PI * 2;
+      const lx = x + Math.cos(ang) * 0.085 * s;
+      const lz = z + Math.sin(ang) * 0.085 * s;
+      push('iron', cyl(0.016 * s, 0.02 * s, 0.11 * s, 6, lx, baseY + 0.12 * s, lz));
+    }
+    push('iron', cyl(0.155 * s, 0.085 * s, 0.14 * s, 10, x, bowlY, z));
+    push('iron', torus(0.155 * s, 0.016 * s, 6, 12).rotateX(Math.PI / 2).translate(x, bowlY + 0.068 * s, z));
+    push('charcoal', cyl(0.12 * s, 0.095 * s, 0.045 * s, 8, x, bowlY + 0.055 * s, z));
+    const flame = createTorchFlameLathe();
+    flame.scale(1.12 * s, 1.08 * s, 1.12 * s);
+    flame.translate(x, bowlY + 0.07 * s, z);
+    push('ember', flame);
+  };
   const buckets = new Map<MaterialKey, THREE.BufferGeometry[]>();
   const push = (m: MaterialKey, g: THREE.BufferGeometry) => {
     if (m === 'earth' || m === 'earthDark') {
@@ -2200,30 +2356,7 @@ function getBuildingParts(
 
       // 2 Cột đèn/đuốc lối vào chi tiết: đế đá tảng, trụ gỗ nẹp đồng, lồng sắt 4 nan, bầu lửa, mái che nhỏ
       for (const tx of [-0.54, 0.54]) {
-        const tz = 2.24;
-        const base = createStonePlinthLathe();
-        base.scale(0.6, 0.75, 0.6);
-        base.translate(tx, 0.1, tz);
-        push('stoneDark', base);
-
-        push('woodDark', cyl(0.044, 0.056, 0.86, 8, tx, 0.58, tz));
-        push('gold', torus(0.052, 0.012, 6, 10).rotateX(Math.PI / 2).translate(tx, 0.42, tz));
-        push('gold', torus(0.048, 0.012, 6, 10).rotateX(Math.PI / 2).translate(tx, 0.86, tz));
-
-        // Đĩa đỡ lồng đèn sắt & 4 thanh lồng sắt
-        push('iron', cyl(0.11, 0.07, 0.05, 8, tx, 1.0, tz));
-        for (const [ox, oz] of [[-0.08, -0.08], [0.08, -0.08], [-0.08, 0.08], [0.08, 0.08]]) {
-          push('iron', cyl(0.01, 0.01, 0.24, 5, tx + ox, 1.12, tz + oz));
-        }
-        // Than hồng & ngọn lửa bên trong lồng đèn
-        push('charcoal', cyl(0.06, 0.06, 0.03, 8, tx, 1.03, tz));
-        const flame = createTorchFlameLathe();
-        flame.scale(0.88, 0.92, 0.88);
-        flame.translate(tx, 1.03, tz);
-        push('ember', flame);
-        // Mái che nhỏ trên đỉnh cột đèn
-        push('woodDark', cone(0.16, 0.1, 4, tx, 1.28, tz, Math.PI / 4));
-        push('gold', sphere(0.028, tx, 1.34, tz));
+        addStandingTorch(tx, 0.09, 2.24, 0.94, 1.05);
       }
 
       // === 3. NHÀ SÀN GỖ: TƯỜNG GHÉP TỪ NHIỀU MIẾNG GỖ CÓ VÂN & MÀU SẮC KHÁC NHAU ===
@@ -2562,13 +2695,11 @@ function getBuildingParts(
 
       // === 8. NÂNG CẤP KIẾN TRÚC CẤP 2 & CẤP 3 CHO NHÀ CHÍNH ===
       if (tier >= 2) {
-        // Tam cấp đá trước hiên & đèn lồng treo hai bên cửa chính
+        // Tam cấp đá trước hiên & đèn lồng lụa khung gỗ treo hai bên cửa chính
         push('stoneWarm', rbox(1.18, 0.12, 0.34, 0.02, 0, 0.32, 0.54));
         push('stonePale', rbox(1.28, 0.09, 0.30, 0.02, 0, 0.21, 0.72));
         for (const lx of [-0.66, 0.66]) {
-          push('woodDark', cyl(0.022, 0.024, 0.22, 6, lx, 2.16, 0.38));
-          push('ember', sphere(0.075, lx, 2.02, 0.38));
-          push('gold', cyl(0.045, 0.06, 0.04, 6, lx, 2.09, 0.38));
+          addVietnameseLantern(lx, 2.02, 0.38, 1.1, 'hanging');
         }
         // Cặp cờ hiệu nhỏ hai bên sân trước
         for (const [fx, fz] of [[-1.76, 0.85], [1.76, 0.85]] as const) {
@@ -2595,10 +2726,9 @@ function getBuildingParts(
         push('gold', sphere(0.11, 0, upBaseY + 1.16, -0.58));
         push('gold', cone(0.07, 0.22, 8, 0, upBaseY + 1.28, -0.58));
 
-        // Cặp đỉnh đồng & bia đá uy nghi trước sân
+        // Cặp hỏa đài đồng rèn trước sân uy nghi
         for (const sx of [-0.52, 0.52]) {
-          push('stonePale', rbox(0.24, 0.24, 0.24, 0.02, sx, 0.38, 1.02));
-          push('gold', cyl(0.09, 0.06, 0.14, 8, sx, 0.57, 1.02));
+          addFireBrazier(sx, 0.28, 1.02, 0.96);
         }
       }
       break;
@@ -3009,6 +3139,7 @@ function getBuildingParts(
         push('thatch', cone(0.32, 0.44, 10, 1.38, 0.72, -1.28));
         push('sack', rbox(0.22, 0.16, 0.16, 0.04, -1.36, 0.22, -1.22));
         push('sack', rbox(0.20, 0.15, 0.16, 0.04, -1.18, 0.21, -1.36));
+        addVietnameseLantern(-1.46, 0.88, -0.78, 0.88, 'pole', 0.14, -0.12);
       }
       if (tier >= 3) {
         // Chòi kho thóc lợp ngói & guồng nước gỗ bên mương thủy lợi
@@ -3365,6 +3496,8 @@ function getBuildingParts(
 
       // Nâng cấp Lò Rèn Cấp 2 & Cấp 3
       if (tier >= 2) {
+        // Đèn lồng treo cạnh khu tôi thép Cấp 2+
+        addVietnameseLantern(0.20, floorY + 0.96, -0.44, 0.86, 'pole', floorY, 0.12);
         // Bể đá tôi thép chứa nước & giá trưng bày binh khí vừa rèn
         push('stoneWarm', rbox(0.52, 0.24, 0.34, 0.02, 0.46, floorY + 0.12, -0.36));
         push('water', box(0.40, 0.06, 0.22, 0.46, floorY + 0.22, -0.36));
@@ -3638,11 +3771,12 @@ function getBuildingParts(
       push('bambooDry', trayRim);
       push('riceRipe', cyl(0.22, 0.22, 0.025, 12, 0.92, 0.135, 0.88));
 
-      // Lu sành đựng gạo góc phải
+      // Lu sành đựng gạo góc phải & cột đèn lồng sân trước soi kho lương ban đêm
       const jar = createCeramicJarLathe(0.13, 0.26);
       jar.translate(1.12, 0.05, 0.44);
       push('ceramic', jar);
       push('woodDark', cyl(0.10, 0.11, 0.035, 8, 1.12, 0.32, 0.44));
+      addVietnameseLantern(0.52, 0.88, 0.64, 0.88, 'pole', 0.06, 0.14);
 
       // Nâng cấp Kho Lương Cấp 2 & Cấp 3
       if (tier >= 2) {
@@ -3934,10 +4068,7 @@ function getBuildingParts(
       }
 
       // Cột đuốc canh bên bậc đá phải
-      push('woodDark', cyl(0.036, 0.044, 0.88, 6, 0.44, 0.46, 1.04));
-      push('iron', cyl(0.09, 0.055, 0.09, 8, 0.44, 0.92, 1.04));
-      push('charcoal', cyl(0.072, 0.06, 0.04, 7, 0.44, 0.96, 1.04));
-      push('ember', createTorchFlameLathe().translate(0.44, 0.97, 1.04));
+      addStandingTorch(0.44, 0.06, 1.04, 0.92, 0.96);
 
       // Nâng cấp Kho Bạc & Quân Nhu Cấp 2 & Cấp 3
       if (tier >= 2) {
@@ -3945,9 +4076,7 @@ function getBuildingParts(
         for (const [qx, qz] of [[-0.95, -0.95], [0.95, -0.95], [-0.95, 0.47], [0.95, 0.47]] as const) {
           push('stoneDark', rbox(0.16, wallH + 0.06, 0.16, 0.015, qx, baseTopY + wallH / 2, qz));
         }
-        push('woodDark', cyl(0.036, 0.044, 0.88, 6, -0.44, 0.46, 1.04));
-        push('iron', cyl(0.09, 0.055, 0.09, 8, -0.44, 0.92, 1.04));
-        push('ember', createTorchFlameLathe().translate(-0.44, 0.97, 1.04));
+        addStandingTorch(-0.44, 0.06, 1.04, 0.92, 0.96);
         addChest(0.96, 0.92, -0.32, 0.78, false);
       }
       if (tier >= 3) {
@@ -4095,7 +4224,8 @@ function getBuildingParts(
         grain.translate(-0.46, 0.16, 0.62);
         push('riceRipe', grain);
 
-        // Rào tre mộc phía sau vườn
+        // Rào tre mộc phía sau vườn & đèn lồng tre nhỏ trước hiên
+        addVietnameseLantern(-0.28, eaveY - 0.14, 0.44, 0.68, 'hanging');
         for (const fx of [-0.72, -0.24, 0.24, 0.72]) {
           push('bamboo', cyl(0.024, 0.028, 0.34, 6, fx, 0.21, -0.78));
         }
@@ -4187,6 +4317,7 @@ function getBuildingParts(
         for (const fx of [-0.76, -0.25, 0.25, 0.76]) {
           push('woodDark', rbox(0.055, 0.36, 0.055, 0.01, fx, 0.22, -0.78));
         }
+        addVietnameseLantern(0.32, eaveY - 0.14, 0.48, 0.74, 'hanging');
         push('bambooDry', rbox(1.56, 0.04, 0.035, 0.008, 0, 0.30, -0.78));
         push('bambooDry', rbox(1.56, 0.04, 0.035, 0.008, 0, 0.16, -0.78));
       } else {
@@ -4289,11 +4420,9 @@ function getBuildingParts(
         push('gold', cyl(0.025, 0.045, 0.08, 7, 0, upY + 0.63, hCenterZ));
         push('gold', sphere(0.055, 0, upY + 0.69, hCenterZ));
 
-        // Cặp đèn lồng đỏ dưới hiên trước
+        // Cặp đèn lồng lụa khung gỗ dưới hiên trước
         for (const lx of [-0.40, 0.40]) {
-          push('woodDark', cyl(0.045, 0.035, 0.025, 8, lx, eaveY - 0.05, 0.52));
-          push('ember', sphere(0.052, lx, eaveY - 0.10, 0.52));
-          push('woodDark', cyl(0.035, 0.045, 0.02, 8, lx, eaveY - 0.15, 0.52));
+          addVietnameseLantern(lx, eaveY - 0.14, 0.52, 0.78, 'hanging');
         }
 
         // Cặp chum gốm hai bên thềm đá & chậu cây cảnh sân trước
@@ -4374,32 +4503,9 @@ function getBuildingParts(
       addBambooFenceSegment(-2.3, 2.3, -1.05, 2.3);   // Mặt trước trái
       addBambooFenceSegment(1.05, 2.3, 2.3, 2.3);     // Mặt trước phải
 
-      // Hai cột đèn lồng thời xưa chi tiết ở lối vào bãi tập (giống nhà chính)
+      // Hai cột đuốc lồng sắt thời xưa chi tiết ở lối vào bãi tập (giống nhà chính)
       for (const gx of [-0.92, 0.92]) {
-        const gz = 2.3;
-        const base = createStonePlinthLathe();
-        base.scale(0.62, 0.75, 0.62);
-        base.translate(gx, 0.08, gz);
-        push('stoneDark', base);
-
-        push('woodDark', cyl(0.044, 0.056, 0.92, 8, gx, 0.58, gz));
-        push('gold', torus(0.052, 0.012, 6, 10).rotateX(Math.PI / 2).translate(gx, 0.42, gz));
-        push('gold', torus(0.048, 0.012, 6, 10).rotateX(Math.PI / 2).translate(gx, 0.9, gz));
-
-        // Đĩa đỡ lồng đèn sắt & 4 thanh lồng sắt
-        push('iron', cyl(0.11, 0.07, 0.05, 8, gx, 1.04, gz));
-        for (const [ox, oz] of [[-0.08, -0.08], [0.08, -0.08], [-0.08, 0.08], [0.08, 0.08]]) {
-          push('iron', cyl(0.01, 0.01, 0.24, 5, gx + ox, 1.16, gz + oz));
-        }
-        // Than hồng & ngọn lửa bên trong lồng đèn
-        push('charcoal', cyl(0.06, 0.06, 0.03, 8, gx, 1.07, gz));
-        const flame = createTorchFlameLathe();
-        flame.scale(0.88, 0.92, 0.88);
-        flame.translate(gx, 1.07, gz);
-        push('ember', flame);
-        // Mái che nhỏ trên đỉnh cột đèn
-        push('woodDark', cone(0.16, 0.1, 4, gx, 1.32, gz, Math.PI / 4));
-        push('gold', sphere(0.028, gx, 1.38, gz));
+        addStandingTorch(gx, 0.07, 2.3, 0.98, 1.05);
       }
 
       // 3. Trống trận đặt trực tiếp trên nền đất (không nền gỗ, không cột cờ)
@@ -4654,6 +4760,8 @@ function getBuildingParts(
         push(tileRoofMat, box(2.58, 0.07, 0.44, 0, 0, 0).rotateX(0.35).translate(0, 1.66, 2.38));
         push(tileRoofMat, box(2.58, 0.07, 0.44, 0, 0, 0).rotateX(-0.35).translate(0, 1.66, 2.18));
         push('stoneWarm', rbox(2.52, 0.09, 0.10, 0.015, 0, 1.78, 2.28));
+        addVietnameseLantern(-0.62, 1.24, 2.28, 0.86, 'hanging');
+        addVietnameseLantern(0.62, 1.24, 2.28, 0.86, 'hanging');
       }
       if (tier >= 3) {
         // Đài Chỉ Huy & Điểm Binh 2 tầng ở giữa phía sau bãi tập (x = -0.34, z = -1.65)
@@ -4675,6 +4783,7 @@ function getBuildingParts(
           push(bannerMat, box(0.44, 0.30, 0.035, fx, 1.78, cz + 0.44));
           push('gold', sphere(0.055, fx, 2.02, cz + 0.44));
         }
+        addVietnameseLantern(cx, 1.24, cz + 0.42, 0.84, 'hanging');
       }
       break;
     }
@@ -4911,12 +5020,13 @@ function getBuildingParts(
         push('thatch', cone(1.65, 0.62, 4, 0, 2.38, 0, Math.PI / 4));
         push(bannerMat, box(0.38, 0.24, 0.04, -1.15, 1.65, 0));
         push(bannerMat, box(0.38, 0.24, 0.04, 1.15, 1.65, 0));
+        addStandingTorch(-1.15, 0.06, 0.56, 0.78, 0.9);
       } else if (tier === 2) {
         // Cấp 2: Trụ cổng bọc đá xanh, xà ngang gỗ lim & lầu gác mái ngói đỏ/lam
         for (const sx of [-1.15, 1.15]) {
           push('stoneDark', box(0.64, 0.82, 0.88, sx, 0.45, 0));
           push('woodDark', box(0.54, 0.62, 0.78, sx, 1.14, 0));
-          push('ember', box(0.1, 0.14, 0.1, sx * 0.82, 1.18, 0.44));
+          addVietnameseLantern(sx * 0.82, 1.18, 0.44, 0.84, 'hanging');
         }
         push('wood', box(2.74, 0.18, 1.02, 0, 1.48, 0));
         push('woodDark', box(2.8, 0.14, 0.1, 0, 1.66, 0.46));
@@ -4935,9 +5045,8 @@ function getBuildingParts(
         for (const sx of [-1.14, 1.14]) {
           push('stoneDark', box(0.7, 1.48, 0.96, sx, 0.78, 0));
           push('stone', box(0.62, 1.44, 0.9, sx, 0.8, 0));
-          // Đuốc hỏa đài ngoài cổng
-          push('iron', cyl(0.08, 0.05, 0.22, 8, sx, 0.25, 0.56));
-          push('ember', sphere(0.065, sx, 0.36, 0.56));
+          // Đuốc hỏa đài sắt rèn ngoài cổng
+          addFireBrazier(sx, 0.06, 0.60, 0.92);
         }
         push('stonePale', box(2.84, 0.22, 1.04, 0, 1.54, 0));
         // Lan can châu đầu đá trên mặt cổng
@@ -5185,6 +5294,8 @@ function getBuildingParts(
             push('bambooDry', cyl(0.01, 0.01, 0.17, 5, 0, 0, 0).rotateX(sgn * 0.58).translate(rx, roofEaveY + 0.47, sgn * 0.03));
           }
         }
+        // Đèn lồng nhỏ treo dưới mái tranh mặt trước chòi canh cấp 1
+        addVietnameseLantern(0, roofEaveY - 0.18, 0.50, 0.74, 'hanging');
       } else if (tier === 2) {
         // ============================================================
         // CẤP 2: THÁP CANH GỖ LIM CHIẾN TRẬN (THÂN KÍN + MÁI NGÓI 2 DỐC ĐƠN)
@@ -5285,7 +5396,7 @@ function getBuildingParts(
         push('woodDark', rbox(0.24, 0.12, 0.05, 0.008, -0.46, deckY + 0.10, -0.44));
         push('woodWarm', cyl(0.11, 0.11, 0.20, 10, 0, 0, 0).rotateX(Math.PI / 2).translate(-0.46, deckY + 0.22, -0.44));
         push('woodDark', cyl(0.085, 0.08, 0.26, 8, 0.46, deckY + 0.15, -0.44));
-        push('ember', sphere(0.052, 0, roofEaveY - 0.08, 0.58));
+        addVietnameseLantern(0, roofEaveY - 0.16, 0.56, 0.82, 'hanging');
         push('woodDark', cyl(0.026, 0.032, 0.92, 6, -0.64, deckY + 0.46, 0.64));
         push(bannerMat, box(0.36, 0.24, 0.03, -0.64, deckY + 0.78, 0.64));
         push('gold', sphere(0.045, -0.64, deckY + 0.93, 0.64));
@@ -5317,8 +5428,7 @@ function getBuildingParts(
         push('iron', box(0.40, 0.05, 0.09, 0, 0.34, 0.685));
         push('iron', box(0.40, 0.05, 0.09, 0, 0.64, 0.685));
         for (const bx of [-0.40, 0.40]) {
-          push('iron', cyl(0.065, 0.045, 0.16, 7, bx, 0.22, 0.80));
-          push('ember', sphere(0.05, bx, 0.32, 0.80));
+          addStandingTorch(bx, 0.06, 0.82, 0.42, 0.78);
         }
         push('charcoal', box(0.10, 0.36, 0.08, 0, 0.28 + keepH * 0.48, -0.66));
         push('charcoal', box(0.08, 0.36, 0.10, -0.66, 0.28 + keepH * 0.48, 0));
@@ -5356,10 +5466,7 @@ function getBuildingParts(
         }
 
         // Hỏa lò Phong Hỏa Đài góc trái trước + cột đại kỳ góc phải trước + ống tên
-        push('stoneDark', rbox(0.26, 0.12, 0.26, 0.01, -0.56, deckY + 0.08, 0.54));
-        push('iron', cyl(0.15, 0.09, 0.18, 8, -0.56, deckY + 0.22, 0.54));
-        push('charcoal', cyl(0.115, 0.095, 0.04, 7, -0.56, deckY + 0.30, 0.54));
-        push('ember', createTorchFlameLathe().translate(-0.56, deckY + 0.32, 0.54));
+        addFireBrazier(-0.56, deckY + 0.02, 0.54, 0.95);
 
         push('woodDark', cyl(0.028, 0.034, 1.08, 6, 0.62, deckY + 0.54, 0.60));
         push(bannerMat, box(0.40, 0.26, 0.03, 0.62, deckY + 0.90, 0.60));
@@ -5373,8 +5480,7 @@ function getBuildingParts(
             push('gold', sphere(0.042, bx, deckY + 0.34, bz));
           }
           // Hỏa lò thứ 2 góc phải trước
-          push('iron', cyl(0.13, 0.08, 0.16, 8, 0.54, deckY + 0.20, 0.42));
-          push('ember', createTorchFlameLathe().translate(0.54, deckY + 0.29, 0.42));
+          addFireBrazier(0.54, deckY + 0.02, 0.42, 0.88);
           // Nỏ liên châu (Ballista) đặt giữa bệ trước
           push('woodDark', cyl(0.05, 0.07, 0.24, 8, 0, deckY + 0.14, 0.50));
           push('woodDark', rbox(0.10, 0.06, 0.46, 0.01, 0, deckY + 0.27, 0.50));
@@ -5471,6 +5577,7 @@ function getBuildingParts(
       addStall(-0.78, -0.78, 0, bannerMat);
       addStall(0.78, -0.78, 0, 'gold');
       addStall(-0.82, 0.65, Math.PI / 2, 'bamboo');
+      addVietnameseLantern(-0.26, 0.66, -0.58, 0.76, 'hanging');
       if (tier >= 2) {
         // Sạp thứ 4 ở góc phải trước
         addStall(0.82, 0.55, -Math.PI / 2, bannerMat);
@@ -5487,8 +5594,8 @@ function getBuildingParts(
         push(tileRoofMat, cone(0.78, 0.44, 4, 0.02, 1.24, -0.05, Math.PI / 4));
         push('gold', sphere(0.065, 0.02, 1.48, -0.05));
         // Đèn lồng thương hội & các bao hàng bổ sung
-        push('ember', sphere(0.055, -0.36, 0.95, 0.36));
-        push('ember', sphere(0.055, 0.4, 0.95, 0.36));
+        addVietnameseLantern(-0.36, 0.84, 0.34, 0.78, 'hanging');
+        addVietnameseLantern(0.40, 0.84, 0.34, 0.78, 'hanging');
         push('sack', rbox(0.22, 0.16, 0.18, 0.04, 0.18, 0.22, 0.46));
         push('ceramic', cyl(0.08, 0.1, 0.24, 8, -0.22, 0.25, 0.56));
       }
@@ -5508,6 +5615,95 @@ function getBuildingParts(
   }
   cachedPartGeometries.set(key, result);
   return result;
+}
+
+interface BuildingLightAnchor {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  color: number;
+  intensity: number;
+}
+
+function getBuildingLightAnchors(type: BaseBuildingType, level: number): BuildingLightAnchor[] {
+  const tier = Math.min(5, Math.max(1, level));
+  switch (type) {
+    case 'main_hall': {
+      const anchors: BuildingLightAnchor[] = [
+        { x: -0.54, y: 1.16, z: 2.24, size: 1.25, color: 0xffa43c, intensity: 2.4 },
+        { x: 0.54, y: 1.16, z: 2.24, size: 1.25, color: 0xffa43c, intensity: 2.4 },
+      ];
+      if (tier >= 2) {
+        anchors.push({ x: -0.66, y: 2.02, z: 0.38, size: 1.05, color: 0xffbc58, intensity: 1.8 });
+        anchors.push({ x: 0.66, y: 2.02, z: 0.38, size: 1.05, color: 0xffbc58, intensity: 1.8 });
+      }
+      return anchors;
+    }
+    case 'house': {
+      if (tier === 1) return [{ x: -0.28, y: 0.54, z: 0.44, size: 0.85, color: 0xffb34d, intensity: 1.5 }];
+      if (tier === 2) return [{ x: 0.32, y: 0.70, z: 0.48, size: 0.92, color: 0xffb34d, intensity: 1.7 }];
+      return [
+        { x: -0.40, y: 0.76, z: 0.52, size: 0.95, color: 0xffb854, intensity: 1.9 },
+        { x: 0.40, y: 0.76, z: 0.52, size: 0.95, color: 0xffb854, intensity: 1.9 },
+      ];
+    }
+    case 'barracks': {
+      const anchors: BuildingLightAnchor[] = [
+        { x: -0.92, y: 1.18, z: 2.3, size: 1.25, color: 0xff9f38, intensity: 2.4 },
+        { x: 0.92, y: 1.18, z: 2.3, size: 1.25, color: 0xff9f38, intensity: 2.4 },
+      ];
+      if (tier >= 3) {
+        anchors.push({ x: -0.34, y: 1.24, z: -1.20, size: 1.0, color: 0xffba52, intensity: 1.8 });
+      }
+      return anchors;
+    }
+    case 'food_storage':
+      return [{ x: 0.52, y: 0.88, z: 0.64, size: 0.95, color: 0xffb550, intensity: 1.8 }];
+    case 'armory': {
+      const anchors: BuildingLightAnchor[] = [{ x: 0.44, y: 1.08, z: 1.04, size: 1.15, color: 0xff9f38, intensity: 2.1 }];
+      if (tier >= 2) anchors.push({ x: -0.44, y: 1.08, z: 1.04, size: 1.15, color: 0xff9f38, intensity: 2.1 });
+      return anchors;
+    }
+    case 'forge': {
+      const anchors: BuildingLightAnchor[] = [{ x: -0.78, y: 0.58, z: -0.60, size: 1.2, color: 0xff7b26, intensity: 2.2 }];
+      if (tier >= 2) anchors.push({ x: 0.20, y: 1.13, z: -0.44, size: 0.92, color: 0xffb44c, intensity: 1.7 });
+      return anchors;
+    }
+    case 'farm':
+      return tier >= 2 ? [{ x: -1.46, y: 0.88, z: -0.78, size: 0.95, color: 0xffb550, intensity: 1.7 }] : [];
+    case 'gate': {
+      if (tier === 1) return [{ x: -1.15, y: 0.92, z: 0.56, size: 1.05, color: 0xffa43c, intensity: 2.0 }];
+      if (tier === 2) {
+        return [
+          { x: -0.94, y: 1.18, z: 0.44, size: 1.0, color: 0xffb550, intensity: 2.1 },
+          { x: 0.94, y: 1.18, z: 0.44, size: 1.0, color: 0xffb550, intensity: 2.1 },
+        ];
+      }
+      return [
+        { x: -1.14, y: 0.34, z: 0.60, size: 1.15, color: 0xff9730, intensity: 2.3 },
+        { x: 1.14, y: 0.34, z: 0.60, size: 1.15, color: 0xff9730, intensity: 2.3 },
+      ];
+    }
+    case 'watchtower': {
+      const deckY = getWatchtowerDeckY(tier);
+      if (tier === 1) return [{ x: 0, y: deckY + 0.78, z: 0.50, size: 0.88, color: 0xffb44c, intensity: 1.7 }];
+      if (tier === 2) return [{ x: 0, y: deckY + 0.84, z: 0.56, size: 0.95, color: 0xffb44c, intensity: 1.9 }];
+      const anchors: BuildingLightAnchor[] = [{ x: -0.56, y: deckY + 0.34, z: 0.54, size: 1.2, color: 0xff9028, intensity: 2.3 }];
+      if (tier >= 4) anchors.push({ x: 0.54, y: deckY + 0.32, z: 0.42, size: 1.1, color: 0xff9028, intensity: 2.1 });
+      return anchors;
+    }
+    case 'market': {
+      const anchors: BuildingLightAnchor[] = [{ x: -0.26, y: 0.66, z: -0.58, size: 0.9, color: 0xffb652, intensity: 1.8 }];
+      if (tier >= 3) {
+        anchors.push({ x: -0.36, y: 0.84, z: 0.34, size: 0.95, color: 0xffb652, intensity: 1.8 });
+        anchors.push({ x: 0.40, y: 0.84, z: 0.34, size: 0.95, color: 0xffb652, intensity: 1.8 });
+      }
+      return anchors;
+    }
+    default:
+      return [];
+  }
 }
 
 export function createBuildingGroup(
@@ -5701,6 +5897,31 @@ export function createBuildingGroup(
     screenMesh.castShadow = true;
     screenMesh.receiveShadow = true;
     group.add(scaffoldMesh, screenMesh);
+  }
+
+  // Đính quầng sáng (halo) & 1 PointLight ban đêm cho công trình đã hoàn thiện
+  if (!isConstructing) {
+    const anchors = getBuildingLightAnchors(type, level);
+    if (anchors.length > 0) {
+      const haloMat = getNightGlowHaloMaterial();
+      for (const a of anchors) {
+        const halo = new THREE.Sprite(haloMat);
+        halo.name = 'night_glow_halo';
+        halo.position.set(a.x, a.y, a.z);
+        halo.scale.set(a.size, a.size, 1);
+        halo.visible = false;
+        group.add(halo);
+      }
+      const primary = anchors[0];
+      const ptLight = new THREE.PointLight(primary.color, 0, 6.2, 1.65);
+      ptLight.name = 'night_point_light';
+      ptLight.castShadow = false;
+      ptLight.position.set(primary.x, primary.y + 0.14, primary.z + 0.12);
+      ptLight.visible = false;
+      ptLight.userData.baseIntensity = primary.intensity;
+      ptLight.userData.phase = Math.abs(primary.x * 5.3 + primary.z * 7.1);
+      group.add(ptLight);
+    }
   }
 
   return group;
