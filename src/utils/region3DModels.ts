@@ -3437,9 +3437,9 @@ function getBuildingParts(
         push('woodWarm', gable);
       }
       // Đòn nóc & đòn tay nhô nhẹ hai đầu hồi
-      push('woodDark', cyl(0.04, 0.04, 2.04, 7, 0, eaveY + 0.72, gCenterZ).rotateZ(Math.PI / 2));
+      push('woodDark', cyl(0.04, 0.04, 2.04, 7, 0, 0, 0).rotateZ(Math.PI / 2).translate(0, eaveY + 0.72, gCenterZ));
       for (const ez of [-0.90, 0.46]) {
-        push('woodDark', cyl(0.032, 0.032, 1.96, 6, 0, eaveY + 0.01, ez).rotateZ(Math.PI / 2));
+        push('woodDark', cyl(0.032, 0.032, 1.96, 6, 0, 0, 0).rotateZ(Math.PI / 2).translate(0, eaveY + 0.01, ez));
       }
       // Tấm lót mái chống lọt sáng
       const backSlopeF = box(2.04, 0.04, 0.96, 0, 0, 0);
@@ -3563,7 +3563,7 @@ function getBuildingParts(
         for (const cx of [-0.74, 0.74]) {
           push('woodDark', cyl(0.038, 0.044, 0.92, 6, cx, 0.52, 0.86));
         }
-        push(tileRoofMat, box(1.74, 0.06, 0.62, 0, 1.04, 0.66).rotateX(0.28));
+        push(tileRoofMat, box(1.74, 0.06, 0.62, 0, 0, 0).rotateX(0.28).translate(0, 1.04, 0.66));
         addRiceSack(0.92, 0.13, 0.52, -0.35, 1.02);
       }
       if (tier >= 3) {
@@ -3714,7 +3714,7 @@ function getBuildingParts(
         gable.translate(gx, eaveY + 0.35, aCenterZ);
         push('woodDark', gable);
       }
-      push('woodDark', cyl(0.044, 0.044, 2.26, 7, 0, eaveY + 0.73, aCenterZ).rotateZ(Math.PI / 2));
+      push('woodDark', cyl(0.044, 0.044, 2.26, 7, 0, 0, 0).rotateZ(Math.PI / 2).translate(0, eaveY + 0.73, aCenterZ));
 
       // Tấm lót mái chống lọt sáng
       const armSlopeF = box(2.28, 0.04, 1.24, 0, 0, 0);
