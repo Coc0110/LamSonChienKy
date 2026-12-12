@@ -7,7 +7,7 @@ import { Region3DCanvas } from './Region3DCanvas';
 interface Siege3DModalProps {
   initialState: SiegeBattleState;
   onComplete: (finalState: SiegeBattleState) => void;
-  onClose: () => void;
+  onClose: (liveBattle?: SiegeBattleState) => void;
 }
 
 const UNIT_LABELS: Array<{ key: RegionCombatUnit['unitType']; label: string }> = [
@@ -74,7 +74,7 @@ export const Siege3DModal: React.FC<Siege3DModalProps> = ({
         </div>
 
         <button
-          onClick={onClose}
+          onClick={() => onClose(battle)}
           className="pointer-events-auto relative group px-4 py-2 text-xs font-bold flex items-center gap-1.5 transition-transform hover:scale-105 active:scale-95 cursor-pointer"
         >
           <img

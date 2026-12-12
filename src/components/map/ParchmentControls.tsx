@@ -146,21 +146,25 @@ export const ParchmentControls: React.FC<ParchmentControlsProps> = ({
           <span className="relative z-10 text-[#fcf4e4]">Chiến Sự</span>
         </button>
 
-        <div className="relative z-10 h-4 w-px bg-[#8c6b44]/40 mx-1" />
+        {import.meta.env.DEV && (
+          <>
+            <div className="relative z-10 h-4 w-px bg-[#8c6b44]/40 mx-1" />
 
-        {/* Nút Thu gọn Công cụ Dev */}
-        <button
-          onClick={() => setShowDevTools(v => !v)}
-          className={`relative z-10 px-2 py-1 rounded transition-colors cursor-pointer flex items-center gap-1 font-semibold ${
-            showDevTools ? 'bg-[#8c6b44]/25 text-[#261304]' : 'text-[#6e4927] hover:bg-[#8c6b44]/15'
-          }`}
-          title="Mở/Đóng công cụ phát triển (Lưới, Địa hình, Sửa map, Test)"
-        >
-          <Wrench size={12} />
-          <span>Dev</span>
-        </button>
+            {/* Nút Thu gọn Công cụ Dev */}
+            <button
+              onClick={() => setShowDevTools(v => !v)}
+              className={`relative z-10 px-2 py-1 rounded transition-colors cursor-pointer flex items-center gap-1 font-semibold ${
+                showDevTools ? 'bg-[#8c6b44]/25 text-[#261304]' : 'text-[#6e4927] hover:bg-[#8c6b44]/15'
+              }`}
+              title="Mở/Đóng công cụ phát triển (Lưới, Địa hình, Sửa map, Test)"
+            >
+              <Wrench size={12} />
+              <span>Dev</span>
+            </button>
+          </>
+        )}
 
-        {showDevTools && (
+        {import.meta.env.DEV && showDevTools && (
           <>
             <div className="relative z-10 h-4 w-px bg-[#8c6b44]/40 mx-1" />
 

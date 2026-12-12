@@ -163,8 +163,7 @@ export const ScoutOverviewModal: React.FC = React.memo(() => {
                       disabled={!canDispatch}
                       onClick={() => {
                         if (!originBase) return;
-                        const res = dispatchScoutMission(originBase.id, city.id, 1);
-                        if (res.success) notify.success(`Đã phái 1 thám mã thâm nhập ${city.name}!`);
+                        dispatchScoutMission(originBase.id, city.id, 1);
                       }}
                       className="px-3.5 py-1 rounded bg-[#8c2d19] hover:bg-[#6e1e0d] text-[#fff3db] font-bold text-xs transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shadow active:scale-95"
                       title={

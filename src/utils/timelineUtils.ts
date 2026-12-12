@@ -23,6 +23,12 @@ export const dateToDayIndex = (day: number, month: number, year: number): number
   return days + (day - 1);
 };
 
+// Số ngày lịch chuẩn kể từ 01/02/1416 (1/2/1416 === 0), đơn điệu nghiêm ngặt không trùng lặp tháng 30/31 ngày
+const START_UTC_MS = Date.UTC(1416, 1, 1);
+export const getCalendarAbsDay = (year: number, month: number, day: number): number => {
+  return Math.floor((Date.UTC(year, month - 1, day) - START_UTC_MS) / 86_400_000);
+};
+
 // Đổi số ngày tuyệt đối sang Ngày/Tháng/Năm
 export const dayIndexToDate = (dayIndex: number): { day: number; month: number; year: number } => {
   let idx = Math.max(0, Math.floor(dayIndex));

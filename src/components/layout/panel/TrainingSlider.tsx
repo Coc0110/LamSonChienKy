@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
 import { notify } from '../../../store/dialogStore';
+import { useGameStore } from '../../../store/gameStore';
+import { getBarracksTrainingSpec } from '../../../data/regionBuildings';
 import { calculateTrainingDays } from '../../../store/slices/militarySlice';
 import type { CityPopulation, General, Resources } from '../../../types';
 import type { ArmyRosterCounts } from '../../../types/armyFormation';
@@ -56,12 +58,16 @@ export const TrainingSlider: React.FC<TrainingSliderProps> = ({
   weaponsAvailable: _weaponsAvailable,
   resources,
 }) => {
+  const lamSonLayout = useGameStore(s => s.regionLayouts?.lam_son);
+  const barracksSpec = getBarracksTrainingSpec(lamSonLayout);
+
   const { idleLaborers, farmLaborers, forgeLaborers, unfitPopulation, combatTroops } = population;
   const workingLaborers = farmLaborers + forgeLaborers;
   const totalSliderMax = idleLaborers + workingLaborers + unfitPopulation;
 
-  // Giới hạn số tráng phu có thể huy động: không vượt quá nhàn rỗi + số nghĩa binh rảnh có thể thế chỗ
-  const maxAllowed = Math.max(0, idleLaborers + Math.min(workingLaborers, combatTroops));
+  // Giới hạn số tráng phu có thể huy động: theo nhân lực thực tế & sức chứa Trại Luyện Binh
+  const manpowerCap = Math.max(0, idleLaborers + Math.min(workingLaborers, combatTroops));
+  const maxAllowed = Math.min(manpowerCap, barracksSpec.maxBatch);
 
   const availSwords = Math.max(0, Math.floor(resources.swords));
   const availSpears = Math.max(0, Math.floor(resources.spears));
@@ -95,7 +101,7 @@ export const TrainingSlider: React.FC<TrainingSliderProps> = ({
   const trainCount = rosterTotal(roster);
   const workingUsed = Math.max(0, trainCount - idleLaborers);
   const swappedCombatantsNeeded = workingUsed;
-  const trainingDays = calculateTrainingDays(selectedCoach);
+  const trainingDays = Math.max(7, calculateTrainingDays(selectedCoach) - barracksSpec.daysReduction);
 
   const idlePercent = totalSliderMax > 0 ? (idleLaborers / totalSliderMax) * 100 : 0;
   const workingPercent = totalSliderMax > 0 ? (workingLaborers / totalSliderMax) * 100 : 0;

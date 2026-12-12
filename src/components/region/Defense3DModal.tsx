@@ -65,9 +65,18 @@ export const Defense3DModal: React.FC<Defense3DModalProps> = ({ initialState, on
               className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
               draggable={false}
             />
-            {(['swordsman', 'spearman', 'archer'] as const).map((t) => {
+            {(['swordsman', 'spearman', 'archer', 'cavalry', 'elephant'] as const)
+              .filter((t) => t === 'swordsman' || t === 'spearman' || t === 'archer' || (battle.reservePool[t] || 0) > 0)
+              .map((t) => {
               const count = battle.reservePool[t] || 0;
               const isSelected = reserveType === t;
+              const labelMap: Record<typeof t, string> = {
+                swordsman: 'Đao Binh',
+                spearman: 'Thương Binh',
+                archer: 'Cung Thủ',
+                cavalry: 'Kỵ Binh',
+                elephant: 'Tượng Binh',
+              };
               return (
                 <button
                   key={t}
@@ -79,7 +88,7 @@ export const Defense3DModal: React.FC<Defense3DModalProps> = ({ initialState, on
                       : 'border-[#8c6b44]/40 bg-[#f7eed8]/80 text-[#261304] hover:bg-[#e7d09c]'
                   }`}
                 >
-                  {t === 'swordsman' ? 'Đao Binh' : t === 'spearman' ? 'Thương Binh' : 'Cung Thủ'} ({count})
+                  {labelMap[t]} ({count})
                 </button>
               );
             })}

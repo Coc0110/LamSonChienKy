@@ -44,7 +44,7 @@ interface UIState {
   showMainMenu: boolean;
   showIntroCinematic: boolean;
   tutorialDismissed: boolean;
-  activeDropdown: 'troops' | 'weapons' | null;
+  activeDropdown: 'troops' | 'weapons' | 'suspicion' | null;
 
   // Trạng thái Tấm Lưới Địa Hình & Sơn Địa Hình
   showGrid: boolean;
@@ -82,8 +82,8 @@ interface UIState {
   setTutorialDismissed: (dismissed: boolean) => void;
   toggleTimelineWheel: () => void;
   setTimelineWheelOpen: (open: boolean) => void;
-  toggleDropdown: (dropdown: 'troops' | 'weapons') => void;
-  setActiveDropdown: (dropdown: 'troops' | 'weapons' | null) => void;
+  toggleDropdown: (dropdown: 'troops' | 'weapons' | 'suspicion') => void;
+  setActiveDropdown: (dropdown: 'troops' | 'weapons' | 'suspicion' | null) => void;
 
   toggleGrid: () => void;
   toggleTerrainOverlay: () => void;

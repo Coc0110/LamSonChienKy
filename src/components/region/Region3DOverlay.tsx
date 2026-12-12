@@ -7,6 +7,7 @@ import districtPolygonsJson from '../../data/districtPolygons.json';
 import type { BaseBuilding, BaseBuildingType } from '../../types/region';
 import { canPlaceOnRegionGrid } from '../../utils/regionLayoutGenerator';
 import { getEligibleScoutDistricts, type DistrictPolygonEntry } from '../../utils/districtScoutUtils';
+import { mapDistPct } from '../../utils/mapGeo';
 import { Region3DCanvas } from './Region3DCanvas';
 import { RegionBuildHUD } from './RegionBuildHUD';
 
@@ -93,7 +94,7 @@ export const Region3DOverlay: React.FC = () => {
     const activeTargetIds = new Set(
       Object.values(activeWatchtowerScouts ?? {}).map((t) => t.targetId)
     );
-    const eligible = getEligibleScoutDistricts(allDistricts, scoutedIds, wtLevel).filter(
+    const eligible = getEligibleScoutDistricts(allDistricts, scoutedIds, wtLevel, cities).filter(
       (d) =>
         !activeTargetIds.has(d.id) &&
         !cities.some((c) => c.id === d.id && (c.faction === 'lam_son' || c.hasBase))
@@ -104,7 +105,7 @@ export const Region3DOverlay: React.FC = () => {
     return eligible.sort((a, b) => {
       const ca = centerById.get(a.id) ?? [bx, by];
       const cb = centerById.get(b.id) ?? [bx, by];
-      return Math.hypot(ca[0] - bx, ca[1] - by) - Math.hypot(cb[0] - bx, cb[1] - by);
+      return mapDistPct(ca[0], ca[1], bx, by) - mapDistPct(cb[0], cb[1], bx, by);
     });
   }, [activeRegion3D, selectedBuilding, scoutedRegionIds, activeWatchtowerScouts, cities, city]);
 

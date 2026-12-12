@@ -17,15 +17,15 @@ function findExactDistrictId(x: number, y: number): string | null {
 }
 
 // Ô lưới hình vuông thực sự (Square Grid Cells):
-// Cạnh ô = 1/4 chiều rộng ô cũ (0.5% / 4 = 0.125% theo chiều ngang, tương đương 0.7 đơn vị CRS.Simple)
+// Cạnh ô = 1/4 chiều rộng ô cũ (0.5% / 4 = 0.125% theo chiều ngang, tương đương 0.64 đơn vị CRS.Simple)
 export const GRID_CELL_W_PCT = 0.125;
 export const GRID_CELL_SIZE = GRID_CELL_W_PCT; // Giữ tương thích ngược
-export const GRID_CELL_UNITS = (GRID_CELL_W_PCT / 100) * MAP_COORD_W; // 0.7 px ở zoom 0
-export const GRID_CELL_H_PCT = (GRID_CELL_UNITS / MAP_COORD_H) * 100; // ~0.0951087% để ô hiển thị chuẩn hình vuông 1:1
+export const GRID_CELL_UNITS = (GRID_CELL_W_PCT / 100) * MAP_COORD_W; // 0.64 px ở zoom 0
+export const GRID_CELL_H_PCT = (GRID_CELL_UNITS / MAP_COORD_H) * 100; // 0.0625% để ô hiển thị chuẩn hình vuông 1:1
 
 export const GRID_COLS = Math.round(100 / GRID_CELL_W_PCT); // 800 cột
-export const GRID_ROWS = Math.ceil(100 / GRID_CELL_H_PCT); // 1052 hàng
-export const TOTAL_GRID_CELLS = GRID_COLS * GRID_ROWS; // 841,600 ô
+export const GRID_ROWS = Math.ceil(100 / GRID_CELL_H_PCT); // 1600 hàng
+export const TOTAL_GRID_CELLS = GRID_COLS * GRID_ROWS; // 1,280,000 ô
 
 export const TERRAIN_STORAGE_KEY = 'lam_son_terrain_grid_custom_v2';
 export const FARM_BASE_RADIUS_PCT = 4.0;

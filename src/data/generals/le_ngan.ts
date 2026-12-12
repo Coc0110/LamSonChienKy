@@ -34,7 +34,7 @@ export const le_ngan: General = {
   },
 
   // --- 3. BINH CHỦNG & ĐẶC KỸ CHIẾN TRẬN ---
-  troops: ["navy"],
+  troops: ["navy", "infantry", "archer"],
   buffName: 'THỦY SƯ ĐÔ',
   buffDescription: '-50% Thời gian vượt sông, +40% sức chiến đấu khi đánh ven sông',
   specialty: '-50% Thời gian vượt sông, +40% sức chiến đấu khi đánh ven sông',

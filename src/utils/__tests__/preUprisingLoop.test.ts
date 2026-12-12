@@ -114,6 +114,15 @@ useGameStore.setState((s) => ({
   },
   scoutedRegionIds: { tay_do: 1, quan_du: 2 },
   campaignStats: { ...s.campaignStats, raidsRepelled: 4, citiesCaptured: 2 },
+  regionLayouts: {
+    ...s.regionLayouts,
+    lam_son: {
+      ...s.regionLayouts.lam_son,
+      buildings: s.regionLayouts.lam_son.buildings.map((b) =>
+        b.type === 'main_hall' ? { ...b, level: 4, status: 'active' as const } : b
+      ),
+    },
+  },
   uprisingResult: null,
   gameStatus: 'playing',
 }));
@@ -328,6 +337,18 @@ useGameStore.setState((s) => ({
           spanRows: 3,
           hp: 900,
           maxHp: 900,
+          status: 'active' as const,
+        },
+        {
+          id: 'test_market_lv2',
+          type: 'market' as const,
+          level: 2,
+          col: 15,
+          row: 13,
+          spanCols: 3,
+          spanRows: 3,
+          hp: 520,
+          maxHp: 520,
           status: 'active' as const,
         },
       ],

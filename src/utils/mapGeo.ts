@@ -3,7 +3,33 @@ import L from 'leaflet';
 // Tọa độ hệ chuẩn Leaflet CRS.Simple tại Zoom 0 (bản đồ 8192x16384 tỉ lệ 1:2, maxNativeZoom 4):
 export const MAP_COORD_W = 512;
 export const MAP_COORD_H = 1024;
+export const MAP_ASPECT_Y = MAP_COORD_H / MAP_COORD_W;
 export const TILE_SIZE = 512;
+
+// Khoảng cách chuẩn tính theo % chiều rộng bản đồ (bù tỷ lệ dọc 1:2 của hệ 512x1024)
+export const mapDistPct = (x1: number, y1: number, x2: number, y2: number): number => {
+  return Math.hypot(x2 - x1, (y2 - y1) * MAP_ASPECT_Y);
+};
+
+export const mapPointToSegmentDist = (
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number => {
+  const dx = bx - ax;
+  const dy = (by - ay) * MAP_ASPECT_Y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-9) {
+    return Math.hypot(px - ax, (py - ay) * MAP_ASPECT_Y);
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + ((py - ay) * MAP_ASPECT_Y) * dy) / lenSq));
+  const cx = ax + t * dx;
+  const cy = ay + t * (by - ay);
+  return Math.hypot(px - cx, (py - cy) * MAP_ASPECT_Y);
+};
 
 // Chuyển đổi tọa độ phần trăm % (0..100) sang Leaflet CRS.Simple [lat, lng]
 export const percentToLatLng = (x: number, y: number): L.LatLng => {
@@ -46,7 +72,7 @@ export const findDistrictForCoord = <T extends { id: string; name: string; cente
   let closest: T | null = null;
   let minDist = Infinity;
   for (const d of districts) {
-    const dist = Math.hypot(d.center[0] - x, d.center[1] - y);
+    const dist = mapDistPct(d.center[0], d.center[1], x, y);
     if (dist < minDist) {
       minDist = dist;
       closest = d;

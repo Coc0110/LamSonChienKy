@@ -23,10 +23,11 @@ export const ArmyOverviewPanel: React.FC = React.memo(() => {
 
   if (activeModal !== 'army') return null;
 
-  const validFormations = formations.filter(f => f.totalTroops >= 0);
-  const totalTroops = formations.reduce((acc, f) => acc + (f.totalTroops || 0), 0);
-  const totalWeapons = formations.reduce((acc, f) => acc + (f.totalWeapons || 0), 0);
-  const totalFood = formations.reduce((acc, f) => acc + (f.totalFoodCarried || 0), 0);
+  const lamSonFormations = formations.filter(f => f.faction !== 'ming');
+  const validFormations = lamSonFormations.filter(f => f.totalTroops >= 0);
+  const totalTroops = lamSonFormations.reduce((acc, f) => acc + (f.totalTroops || 0), 0);
+  const totalWeapons = lamSonFormations.reduce((acc, f) => acc + (f.totalWeapons || 0), 0);
+  const totalFood = lamSonFormations.reduce((acc, f) => acc + (f.totalFoodCarried || 0), 0);
 
   return (
     <div 
@@ -61,7 +62,7 @@ export const ArmyOverviewPanel: React.FC = React.memo(() => {
           <div className="flex items-center justify-between">
             <span className="text-[#5c3e23]">{UI_TEXT.armyPanel.stats.totalArmies}: </span>
             <strong className="text-[#8c2d19] font-bold text-sm">
-              {formations.length} đạo
+              {lamSonFormations.length} đạo
             </strong>
           </div>
           <div className="flex items-center justify-between pt-1 border-t border-[#8c6b44]/15">

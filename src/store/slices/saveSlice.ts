@@ -7,7 +7,7 @@ import { notify } from '../dialogStore';
 import { useUIStore } from '../uiStore';
 import { START_DAY, START_MONTH, START_YEAR, INITIAL_CITIES, INITIAL_CONNECTIONS, INITIAL_STRUCTURES } from '../../data/mapData';
 import { INITIAL_GENERALS } from '../../data/generalsData';
-import { FORMATION_ROWS, FORMATION_COLS } from './armySlice';
+import { createInitialStarterFormation, resetArmyModuleState } from './armySlice';
 import { createInitialRefugeeWave } from './militarySlice';
 
 export const SAVE_GAME_STORAGE_KEY = 'lam_son_save_game_state_v1';
@@ -118,8 +118,38 @@ const buildSavePayload = (state: GameStore) => ({
   },
   militaryNotices: state.militaryNotices,
   pendingRefugees: state.pendingRefugees || [],
+  lastRefugeeRecruitDay: state.lastRefugeeRecruitDay ?? -99,
+  evacuationLastActionDay: state.evacuationLastActionDay ?? -1,
+  pendingMingRaid: state.pendingMingRaid ?? null,
+  inkStreams: state.inkStreams || [],
+  mingCampaigns: state.mingCampaigns || [],
+  intelClues: state.intelClues || [],
+  mapFragments: state.mapFragments || [],
+  sketchStrokes: state.sketchStrokes || [],
+  selectedInkStreamId: state.selectedInkStreamId ?? null,
+  warRoomRealtime: state.warRoomRealtime ?? false,
+  inkPassiveClueTimer: state.inkPassiveClueTimer ?? 0,
+  inkCampaignSeed: state.inkCampaignSeed ?? 1418,
+  activeFormationId: state.activeFormationId ?? 'formation_tien_phong_1',
   gameStatus: state.gameStatus,
 });
+
+const DEFAULT_SAVE_RESOURCES = {
+  troops: 70,
+  horses: 0,
+  elephants: 0,
+  food: 3500,
+  wood: 180,
+  ironOre: 60,
+  eliteTroops: 0,
+  weapons: 150,
+  swords: 52,
+  bows: 38,
+  spears: 60,
+  clothes: 400,
+  gold: 600,
+  morale: 95,
+};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const buildRestoredState = (saveData: any, currentState: GameStore): Partial<GameStore> => ({
@@ -128,12 +158,18 @@ const buildRestoredState = (saveData: any, currentState: GameStore): Partial<Gam
   year: saveData.year ?? START_YEAR,
   canhHour: saveData.canhHour ?? 4,
   isPaused: true,
-  timeMode: saveData.timeMode ?? 'hour',
-  previousActiveTimeMode: saveData.previousActiveTimeMode ?? 'hour',
-  isWarMode: saveData.isWarMode ?? false,
+  isAutoPaused: false,
+  timeMode: 'pause',
+  previousActiveTimeMode:
+    saveData.timeMode === 'day' || saveData.timeMode === 'hour'
+      ? saveData.timeMode
+      : saveData.previousActiveTimeMode === 'day'
+        ? 'day'
+        : 'hour',
+  isWarMode: saveData.isWarMode ?? (saveData.timeMode !== 'day'),
   hasUprising: saveData.hasUprising ?? false,
   gameSpeed: saveData.gameSpeed ?? 1,
-  resources: saveData.resources,
+  resources: { ...DEFAULT_SAVE_RESOURCES, ...(saveData.resources || {}) },
   cities: saveData.cities || INITIAL_CITIES,
   structures: saveData.structures || INITIAL_STRUCTURES,
   generals:
@@ -177,13 +213,26 @@ const buildRestoredState = (saveData: any, currentState: GameStore): Partial<Gam
     buildingsConstructed: 0,
     questsClaimed: 0,
   },
-  pendingMingRaid: null,
+  pendingMingRaid: saveData.pendingMingRaid ?? null,
   activeSiegeBattle: null,
   activeAmbushBattle: null,
   activeDefenseBattle: null,
   militaryNotices: saveData.militaryNotices || [],
   pendingRefugees: saveData.pendingRefugees || [],
   activeRefugeeModal: null,
+  isRefugeeModalOpen: false,
+  lastRefugeeRecruitDay: saveData.lastRefugeeRecruitDay ?? -99,
+  evacuationLastActionDay: saveData.evacuationLastActionDay ?? -1,
+  inkStreams: saveData.inkStreams || [],
+  mingCampaigns: saveData.mingCampaigns || [],
+  intelClues: saveData.intelClues || [],
+  mapFragments: saveData.mapFragments || [],
+  sketchStrokes: saveData.sketchStrokes || [],
+  selectedInkStreamId: saveData.selectedInkStreamId ?? null,
+  warRoomRealtime: saveData.warRoomRealtime ?? false,
+  inkPassiveClueTimer: saveData.inkPassiveClueTimer ?? 0,
+  inkCampaignSeed: saveData.inkCampaignSeed ?? 1418,
+  activeFormationId: saveData.activeFormationId ?? 'formation_tien_phong_1',
   gameStatus: 'playing',
   lastSavedAt: saveData.savedAt || null,
 });
@@ -236,6 +285,7 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       }
 
       const saveData = JSON.parse(raw);
+      resetArmyModuleState();
       set({
         ...buildRestoredState(saveData, get()),
         gameStatus: saveData.gameStatus || 'playing',
@@ -288,6 +338,7 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
         notify.warning('Chưa có Mốc Tự Động (Checkpoint) nào được lưu!');
         return { success: false, message: 'Không tìm thấy checkpoint' };
       }
+      resetArmyModuleState();
       set(buildRestoredState(target.payload, get()));
       notify.success(`Đã quay lại mốc ${target.label}!`);
       return { success: true, message: `Quay lại mốc ${target.label}` };
@@ -314,6 +365,7 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
     }
 
     const ui = useUIStore.getState();
+    resetArmyModuleState();
     ui.setActiveModal(null);
     ui.setActiveRegion3D(null);
     ui.setMarchDrawMode(null);
@@ -321,15 +373,17 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
     ui.setBaseRelocateMode(null);
     ui.set3DBuildPaletteOpen(false);
     ui.setMilitaryBookOpen(false);
+    ui.setWarRoomOpen(false);
 
     set({
       day: START_DAY,
       month: START_MONTH,
       year: START_YEAR,
       canhHour: 4,
-      timeMode: 'hour',
+      timeMode: 'pause',
       previousActiveTimeMode: 'hour',
-      isWarMode: false,
+      isWarMode: true,
+      isAutoPaused: false,
       isPaused: true,
       hasUprising: false,
       gameSpeed: 1,
@@ -358,6 +412,8 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       militaryNotices: [],
       pendingRefugees: [createInitialRefugeeWave()],
       activeRefugeeModal: null,
+      isRefugeeModalOpen: false,
+      lastRefugeeRecruitDay: -99,
       suspicion: 15,
       bribeCount: 0,
       scoutMissions: [],
@@ -396,27 +452,17 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       watchtowerLastForageDay: {},
       lastAuctionMonthKey: null,
       checkpoints: [],
-      formations: [
-        ensureFormationRosterAndLayers({
-          id: 'formation_tien_phong_1',
-          name: 'Tiên Phong Doanh Lam Sơn',
-          cityId: 'lam_son',
-          rows: FORMATION_ROWS,
-          cols: FORMATION_COLS,
-          grid: Array.from({ length: FORMATION_ROWS }, () => Array.from({ length: FORMATION_COLS }, () => null)),
-          commanderGeneralId: null,
-          status: 'idle',
-          createdAt: Date.now(),
-          totalTroops: 0,
-          totalWeapons: 0,
-          totalHorses: 0,
-          totalElephants: 0,
-          totalFoodCarried: 0,
-          assignedGeneralIds: [],
-          marchOrder: null,
-        }),
-      ],
-      activeFormationId: null,
+      inkStreams: [],
+      mingCampaigns: [],
+      intelClues: [],
+      mapFragments: [],
+      sketchStrokes: [],
+      selectedInkStreamId: null,
+      warRoomRealtime: false,
+      inkPassiveClueTimer: 0,
+      inkCampaignSeed: 1418,
+      formations: [createInitialStarterFormation()],
+      activeFormationId: 'formation_tien_phong_1',
       gameStatus: 'playing',
       lastSavedAt: null,
     });

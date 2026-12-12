@@ -1,11 +1,36 @@
+import type { General } from '../types';
 import type { TacticalFormation } from '../types/armyFormation';
 import type { AmbushBattleState, RegionCombatUnit } from '../types/region';
 import { extractDeployPoolFromFormation } from './siegeCombatEngine';
+import {
+  computeEliteBonus,
+  computeGeneralCombatBonus,
+  getUnitCounterMultiplier,
+  scaleSquadAtk,
+} from './combatModifiers';
+
+const AMBUSH_SQUAD_CONFIG: Record<
+  RegionCombatUnit['unitType'],
+  { groupSize: number; hpPerSoldier: number; atk: number; range: number; speed: number }
+> = {
+  swordsman: { groupSize: 20, hpPerSoldier: 14, atk: 20, range: 1.4, speed: 2.3 },
+  spearman: { groupSize: 20, hpPerSoldier: 15, atk: 21, range: 1.6, speed: 2.2 },
+  archer: { groupSize: 20, hpPerSoldier: 10, atk: 24, range: 5.0, speed: 2.3 },
+  cavalry: { groupSize: 15, hpPerSoldier: 20, atk: 28, range: 1.5, speed: 3.5 },
+  elephant: { groupSize: 3, hpPerSoldier: 220, atk: 46, range: 1.7, speed: 1.8 },
+};
 
 export function createAmbushBattle(
   formation: TacticalFormation,
   districtName: string,
-  mingTroops: number
+  mingTroops: number,
+  opts?: {
+    mingFormationId?: string;
+    mingSupplyCut?: boolean;
+    generals?: General[];
+    eliteTroops?: number;
+    totalBaseTroops?: number;
+  }
 ): AmbushBattleState {
   const blockedTiles: AmbushBattleState['blockedTiles'] = [];
   // Rừng rậm & vách đá hai bên đường mòn (cột 0..5 và 18..23)
@@ -21,47 +46,71 @@ export function createAmbushBattle(
   const pool = extractDeployPoolFromFormation(formation);
   const units: RegionCombatUnit[] = [];
 
-  const spawnLamSon = (unitType: RegionCombatUnit['unitType'], count: number, x: number, z: number, idx: number) => {
-    if (count <= 0) return;
-    units.push({
-      id: `ls_amb_${unitType}_${idx}`,
-      faction: 'lam_son',
-      unitType,
-      x,
-      z,
-      hp: count * 12,
-      maxHp: count * 12,
-      atk: unitType === 'cavalry' ? 28 : unitType === 'archer' ? 24 : 20,
-      range: unitType === 'archer' ? 5 : 1.4,
-      speed: unitType === 'cavalry' ? 3.5 : 2.3,
-      attackCooldown: 0,
-      soldiers: count,
-      maxSoldiers: count,
-    });
+  const genBonus = computeGeneralCombatBonus(formation.assignedGeneralIds, opts?.generals);
+  const eliteBonus = computeEliteBonus(
+    opts?.eliteTroops ?? 0,
+    Math.max(1, opts?.totalBaseTroops ?? formation.totalTroops)
+  );
+  const combatModifiers = {
+    atkMul: Number((genBonus.atkMul * eliteBonus.atkMul).toFixed(3)),
+    hpMul: Number((genBonus.hpMul * eliteBonus.hpMul).toFixed(3)),
   };
 
-  spawnLamSon('cavalry', pool.cavalry, 12, 18.5, 1);
-  spawnLamSon('swordsman', pool.swordsman, 10.5, 19.5, 2);
-  spawnLamSon('spearman', pool.spearman, 13.5, 19.5, 3);
-  spawnLamSon('archer', pool.archer, 12, 21, 4);
-  spawnLamSon('elephant', pool.elephant, 9.5, 20.5, 5);
+  const spawnLamSon = (unitType: RegionCombatUnit['unitType'], totalCount: number, baseX: number, baseZ: number) => {
+    if (totalCount <= 0) return;
+    const cfg = AMBUSH_SQUAD_CONFIG[unitType];
+    let remaining = totalCount;
+    let squadIdx = 0;
+    while (remaining > 0) {
+      const count = Math.min(cfg.groupSize, remaining);
+      remaining -= count;
+      const offsetX = ((squadIdx % 3) - 1) * 1.4;
+      const offsetZ = Math.floor(squadIdx / 3) * 1.1;
+      const squadHp = Math.round(count * cfg.hpPerSoldier * combatModifiers.hpMul);
+      const scaleRatio = Math.max(0.4, count / cfg.groupSize);
+      units.push({
+        id: `ls_amb_${unitType}_${squadIdx}`,
+        faction: 'lam_son',
+        unitType,
+        x: Math.max(6.2, Math.min(17.8, baseX + offsetX)),
+        z: Math.max(16, Math.min(22.5, baseZ + offsetZ)),
+        hp: squadHp,
+        maxHp: squadHp,
+        atk: Math.max(8, Math.round(cfg.atk * scaleRatio * combatModifiers.atkMul)),
+        range: cfg.range,
+        speed: cfg.speed,
+        attackCooldown: 0,
+        soldiers: count,
+        maxSoldiers: count,
+      });
+      squadIdx += 1;
+    }
+  };
 
-  const mingGroups = Math.min(6, Math.max(2, Math.floor(mingTroops / 80)));
-  const perGroup = Math.max(15, Math.round(mingTroops / mingGroups));
+  spawnLamSon('cavalry', pool.cavalry, 12, 18.2);
+  spawnLamSon('swordsman', pool.swordsman, 10.5, 19.4);
+  spawnLamSon('spearman', pool.spearman, 13.5, 19.4);
+  spawnLamSon('archer', pool.archer, 12, 21.0);
+  spawnLamSon('elephant', pool.elephant, 9.5, 20.2);
+
+  const supplyCutMul = opts?.mingSupplyCut ? 0.75 : 1.0;
+  const mingGroups = Math.min(8, Math.max(2, Math.ceil(mingTroops / 60)));
+  const perGroup = Math.max(10, Math.round(mingTroops / mingGroups));
   for (let i = 0; i < mingGroups; i++) {
     const isLeft = i % 2 === 0;
-    const ut: RegionCombatUnit['unitType'] = i % 3 === 0 ? 'archer' : 'swordsman';
+    const ut: RegionCombatUnit['unitType'] = i % 4 === 0 ? 'spearman' : i % 3 === 0 ? 'archer' : 'swordsman';
+    const baseHp = Math.round(perGroup * 10 * (opts?.mingSupplyCut ? 0.8 : 1.0));
     units.push({
       id: `ming_amb_${i}`,
       faction: 'ming',
       unitType: ut,
       x: isLeft ? 6.5 : 17.5,
-      z: 6 + Math.floor(i / 2) * 4.5,
-      hp: perGroup * 10,
-      maxHp: perGroup * 10,
-      atk: ut === 'archer' ? 20 : 18,
+      z: 6 + Math.floor(i / 2) * 3.5,
+      hp: baseHp,
+      maxHp: baseHp,
+      atk: Math.max(6, Math.round((ut === 'archer' ? 20 : 18) * supplyCutMul)),
       range: ut === 'archer' ? 4.8 : 1.3,
-      speed: 2.0,
+      speed: opts?.mingSupplyCut ? 1.7 : 2.0,
       attackCooldown: 0,
       soldiers: perGroup,
       maxSoldiers: perGroup,
@@ -80,6 +129,9 @@ export function createAmbushBattle(
     moveTargets: {},
     status: 'fighting',
     elapsedSeconds: 0,
+    mingFormationId: opts?.mingFormationId,
+    mingSupplyCut: Boolean(opts?.mingSupplyCut),
+    combatModifiers,
   };
 }
 
@@ -147,7 +199,8 @@ export function stepAmbushBattle(state: AmbushBattleState, dt: number): AmbushBa
         }
       }
       if (nearestEnemy && bestDist <= u.range && u.attackCooldown <= 0) {
-        nearestEnemy.hp = Math.max(0, nearestEnemy.hp - u.atk);
+        const dmg = scaleSquadAtk(u.atk, u.soldiers, u.maxSoldiers) * getUnitCounterMultiplier(u.unitType, nearestEnemy.unitType);
+        nearestEnemy.hp = Math.max(0, nearestEnemy.hp - dmg);
         nearestEnemy.soldiers = Math.ceil(
           (nearestEnemy.hp / Math.max(1, nearestEnemy.maxHp)) * nearestEnemy.maxSoldiers
         );
@@ -156,7 +209,8 @@ export function stepAmbushBattle(state: AmbushBattleState, dt: number): AmbushBa
     } else if (nearestEnemy) {
       if (bestDist <= u.range) {
         if (u.attackCooldown <= 0) {
-          nearestEnemy.hp = Math.max(0, nearestEnemy.hp - u.atk);
+          const dmg = scaleSquadAtk(u.atk, u.soldiers, u.maxSoldiers) * getUnitCounterMultiplier(u.unitType, nearestEnemy.unitType);
+          nearestEnemy.hp = Math.max(0, nearestEnemy.hp - dmg);
           nearestEnemy.soldiers = Math.ceil(
             (nearestEnemy.hp / Math.max(1, nearestEnemy.maxHp)) * nearestEnemy.maxSoldiers
           );

@@ -44,6 +44,7 @@ export interface BaseBuilding {
   activeForgeOrder?: ForgeOrder3D | null;
   assignedWorkers?: number;
   farmProgressDays?: number;
+  farmWorkerDays?: number;
   farmPaused?: boolean;
   lastHarvestYield?: number;
 }
@@ -95,6 +96,7 @@ export interface SiegeBattleState {
   lootGold: number;
   status: 'deploying' | 'fighting' | 'victory' | 'defeat';
   elapsedSeconds: number;
+  combatModifiers?: { atkMul: number; hpMul: number };
 }
 
 export interface AmbushBattleState {
@@ -109,6 +111,9 @@ export interface AmbushBattleState {
   moveTargets: Record<string, { x: number; z: number }>;
   status: 'fighting' | 'escaped' | 'victory' | 'defeat';
   elapsedSeconds: number;
+  mingFormationId?: string;
+  mingSupplyCut?: boolean;
+  combatModifiers?: { atkMul: number; hpMul: number };
 }
 
 export interface DefenseBattleState {
@@ -120,6 +125,8 @@ export interface DefenseBattleState {
   reservePool: Record<'swordsman' | 'spearman' | 'archer' | 'cavalry' | 'elephant', number>;
   initialGarrisonSoldiers?: number;
   initialReserveSoldiers?: number;
+  assignedFormationIds?: string[];
+  initialFormationTroops?: Record<string, number>;
   mainHallDestroyed: boolean;
   status: 'fighting' | 'victory' | 'defeat';
   elapsedSeconds: number;

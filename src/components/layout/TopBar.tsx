@@ -3,6 +3,7 @@ import { Volume2, VolumeX, Eye } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { sounds } from '../../utils/soundEffects';
+import { getBriberyCostAndEffect } from '../../types';
 import { TimeSpeedControls } from './topbar/TimeSpeedControls';
 import { TroopsDropdown } from './topbar/TroopsDropdown';
 import { SuppliesDropdown } from './topbar/SuppliesDropdown';
@@ -12,6 +13,8 @@ export const TopBar: React.FC = React.memo(() => {
   const food = useGameStore(state => state.resources.food);
   const gold = useGameStore(state => state.resources.gold);
   const suspicion = useGameStore(state => state.suspicion);
+  const bribeCount = useGameStore(state => state.bribeCount || 0);
+  const bribeMingOfficials = useGameStore(state => state.bribeMingOfficials);
   const timeMode = useGameStore(state => state.timeMode);
   const setTimeMode = useGameStore(state => state.setTimeMode);
   const previousActiveTimeMode = useGameStore(state => state.previousActiveTimeMode);
@@ -194,19 +197,52 @@ export const TopBar: React.FC = React.memo(() => {
 
             <div className="w-px h-5 bg-[#8c6b44]/35 shrink-0 self-center" />
 
-            {/* CHỈ SỐ NGHI NGỜ */}
-            <div
-              className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] font-serif font-bold shrink-0 self-center ${
-                suspicion >= 85
-                  ? 'bg-[#8c2d19]/20 border-[#8c2d19] text-[#8a180b] animate-pulse'
-                  : suspicion >= 60
-                  ? 'bg-amber-600/15 border-amber-700/60 text-amber-900'
-                  : 'bg-black/[0.04] border-[#8c6b44]/35 text-[#3a220f]'
-              }`}
-              title="Độ nghi ngờ của quân Minh (đạt 100% giặc sẽ xuất binh đánh căn cứ)"
-            >
-              <Eye size={12} />
-              <span>{Math.round(suspicion)}%</span>
+            {/* CHỈ SỐ NGHI NGỜ & ĐÚT LÓT QUAN MINH */}
+            <div className="relative topbar-dropdown-container shrink-0 self-center">
+              <button
+                type="button"
+                onClick={() => setActiveDropdown(activeDropdown === 'suspicion' ? null : 'suspicion')}
+                className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] font-serif font-bold cursor-pointer transition hover:brightness-105 ${
+                  suspicion >= 85
+                    ? 'bg-[#8c2d19]/20 border-[#8c2d19] text-[#8a180b] animate-pulse'
+                    : suspicion >= 60
+                    ? 'bg-amber-600/15 border-amber-700/60 text-amber-900'
+                    : 'bg-black/[0.04] border-[#8c6b44]/35 text-[#3a220f]'
+                }`}
+                title="Độ nghi ngờ của quân Minh (Nhấp để cử sứ giả đút lót giảm nghi ngờ)"
+              >
+                <Eye size={12} />
+                <span>{Math.round(suspicion)}%</span>
+              </button>
+              {activeDropdown === 'suspicion' && (() => {
+                const { cost, reduction } = getBriberyCostAndEffect(bribeCount);
+                const canAfford = gold >= cost && suspicion > 0;
+                return (
+                  <div className="topbar-paper-panel absolute right-0 top-8 z-[2700] w-64 rounded-lg border-2 border-[#8c6b44] bg-[#f6ecd4] p-3 text-xs text-[#261304] shadow-xl whitespace-normal">
+                    <div className="font-black text-[#8c2d19] mb-1">
+                      Đút Lót Quan Minh ({Math.round(suspicion)}%)
+                    </div>
+                    <p className="text-[11px] leading-snug text-[#4a2e16] mb-2">
+                      Cử mật sứ đem vàng bạc lễ vật hối lộ quan lại Tây Đô để làm dịu nghi ngờ (100% sẽ bị giặc càn quét).
+                    </p>
+                    <div className="flex items-center justify-between text-[11px] font-bold mb-2 px-2 py-1 rounded bg-black/[0.05]">
+                      <span>Chi phí: <strong className="text-amber-800">{cost} Vàng</strong></span>
+                      <span>Giảm: <strong className="text-emerald-800">-{reduction}%</strong></span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => {
+                        bribeMingOfficials('tay_do');
+                        setActiveDropdown(null);
+                      }}
+                      className="w-full py-1.5 rounded bg-[#8c2d19] hover:bg-[#6e1e0d] text-[#fcf4e4] font-bold text-xs cursor-pointer disabled:opacity-40"
+                    >
+                      {suspicion <= 0 ? 'Không cần đút lót (0%)' : gold < cost ? `Thiếu vàng (${cost}V)` : `Tiến Cống (-${cost}V)`}
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="w-px h-5 bg-[#8c6b44]/35 shrink-0 self-center" />

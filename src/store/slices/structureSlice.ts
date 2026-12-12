@@ -600,7 +600,7 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
   executeMarketTrade: (districtId, goodKey, action, lots) => {
     const cleanLots = Math.floor(lots);
     if (!Number.isFinite(cleanLots) || cleanLots <= 0) {
-      return { success: false, message: 'S? l??ng giao d?ch kh?ng h?p l?.', suspicionGain: 0 };
+      return { success: false, message: 'Số lượng giao dịch không hợp lệ.', suspicionGain: 0 };
     }
 
     const state = get();
@@ -608,25 +608,28 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
     const listings = getDistrictMarketListings(districtId, state.cities, date, state.marketUsedThisMonth);
     const listing = listings.find(l => l.config.key === goodKey);
     if (!listing) {
-      return { success: false, message: 'Kh?ng t?m th?y m?t h?ng t?i ch? n?y.', suspicionGain: 0 };
+      return { success: false, message: 'Không tìm thấy mặt hàng tại chợ này.', suspicionGain: 0 };
     }
 
     const meta = getDistrictMarketMeta(districtId, state.cities);
     const qty = cleanLots * listing.config.lotSize;
-    const suspicionGain = calculateMarketTradeSuspicion(districtId, goodKey, action, cleanLots, state.cities);
+    const buyKey = `${districtId}:${goodKey}`;
+    const tradeKey = action === 'buy' ? buyKey : `${districtId}:sell:${goodKey}`;
+    const priorLots = Math.max(0, Math.floor(state.marketUsedThisMonth[tradeKey] ?? 0));
+    const suspicionGain = calculateMarketTradeSuspicion(districtId, goodKey, action, cleanLots, state.cities, priorLots);
 
     if (action === 'buy') {
       if (listing.monthlyStock <= 0) {
         return {
           success: false,
-          message: `${meta.marketName} kh?ng kinh doanh m?t h?ng ${listing.config.label}.`,
+          message: `${meta.marketName} không kinh doanh mặt hàng ${listing.config.label}.`,
           suspicionGain: 0,
         };
       }
       if (cleanLots > listing.remainingStock) {
         return {
           success: false,
-          message: `${meta.marketName} th?ng n?y ch? c?n ${listing.remainingStock} l? ${listing.config.label}.`,
+          message: `${meta.marketName} tháng này chỉ còn ${listing.remainingStock} lô ${listing.config.label}.`,
           suspicionGain: 0,
         };
       }
@@ -634,7 +637,7 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
       if (state.resources.gold < totalCost) {
         return {
           success: false,
-          message: `Ng?n kh? ch? c?n ${Math.floor(state.resources.gold).toLocaleString()} v?ng (c?n ${totalCost.toLocaleString()}).`,
+          message: `Ngân khố chỉ còn ${Math.floor(state.resources.gold).toLocaleString()} vàng (cần ${totalCost.toLocaleString()}).`,
           suspicionGain: 0,
         };
       }
@@ -642,7 +645,6 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
       const pos = getDistrictMarketPosition(districtId);
       set(prev => {
         const nextSuspicion = Math.min(100, prev.suspicion + suspicionGain);
-        const key = `${districtId}:${goodKey}`;
         const existingIdx = prev.pendingMarketOrders.findIndex(
           o => o.districtId === districtId && o.goodKey === goodKey && o.status === 'awaiting_pickup'
         );
@@ -675,7 +677,7 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
           },
           marketUsedThisMonth: {
             ...prev.marketUsedThisMonth,
-            [key]: (prev.marketUsedThisMonth[key] ?? 0) + cleanLots,
+            [buyKey]: (prev.marketUsedThisMonth[buyKey] ?? 0) + cleanLots,
           },
           pendingMarketOrders: nextOrders,
           suspicion: nextSuspicion,
@@ -687,8 +689,8 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
         suspicionGain,
         message:
           suspicionGain > 0
-            ? `?? ??t mua ${qty.toLocaleString()} ${listing.config.label} t?i ${meta.marketName} (-${totalCost} v?ng, nghi ng? +${suspicionGain}%). H?y c? qu?n ??n ch? ch? h?ng v?!`
-            : `?? ??t mua ${qty.toLocaleString()} ${listing.config.label} t?i ${meta.marketName} (-${totalCost} v?ng). H?y c? qu?n ??n ch? ch? h?ng v?!`,
+            ? `Đã đặt mua ${qty.toLocaleString()} ${listing.config.label} tại ${meta.marketName} (-${totalCost} vàng, nghi ngờ +${suspicionGain}%). Hãy cử quân đến chợ chở hàng về!`
+            : `Đã đặt mua ${qty.toLocaleString()} ${listing.config.label} tại ${meta.marketName} (-${totalCost} vàng). Hãy cử quân đến chợ chở hàng về!`,
       };
     }
 
@@ -696,7 +698,7 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
     if (owned < qty) {
       return {
         success: false,
-        message: `Kho ch? c?n ${owned.toLocaleString()} ${listing.config.label} (c?n ${qty.toLocaleString()} ?? b?n).`,
+        message: `Kho chỉ còn ${owned.toLocaleString()} ${listing.config.label} (cần ${qty.toLocaleString()} để bán).`,
         suspicionGain: 0,
       };
     }
@@ -715,6 +717,10 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
           weapons: nextSwords + nextBows + nextSpears,
           gold: prev.resources.gold + totalEarned,
         },
+        marketUsedThisMonth: {
+          ...prev.marketUsedThisMonth,
+          [tradeKey]: (prev.marketUsedThisMonth[tradeKey] ?? 0) + cleanLots,
+        },
         suspicion: nextSuspicion,
       };
     });
@@ -724,8 +730,8 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
       suspicionGain,
       message:
         suspicionGain > 0
-          ? `?? b?n ${qty.toLocaleString()} ${listing.config.label} t?i ${meta.marketName} (+${totalEarned} v?ng). Giao d?ch l?n khi?n ?? nghi ng? t?ng +${suspicionGain}%!`
-          : `?? b?n ${qty.toLocaleString()} ${listing.config.label} t?i ${meta.marketName} (+${totalEarned} v?ng).`,
+          ? `Đã bán ${qty.toLocaleString()} ${listing.config.label} tại ${meta.marketName} (+${totalEarned} vàng). Giao dịch lớn khiến độ nghi ngờ tăng +${suspicionGain}%!`
+          : `Đã bán ${qty.toLocaleString()} ${listing.config.label} tại ${meta.marketName} (+${totalEarned} vàng).`,
     };
   },
 

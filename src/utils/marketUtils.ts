@@ -31,7 +31,7 @@ export const MARKET_GOODS: MarketGoodConfig[] = [
     lotSize: 500,
     icon: '/icons/food.png',
     baseBuyPrice: 95,
-    sellRatio: 0.72,
+    sellRatio: 0.55,
     safeLots: 2,
     suspicionWeight: 2.0,
   },
@@ -42,7 +42,7 @@ export const MARKET_GOODS: MarketGoodConfig[] = [
     lotSize: 1,
     icon: '/icons/weapon_sword.png',
     baseBuyPrice: 10,
-    sellRatio: 0.65,
+    sellRatio: 0.55,
     safeLots: 4,
     suspicionWeight: 1.5,
   },
@@ -53,7 +53,7 @@ export const MARKET_GOODS: MarketGoodConfig[] = [
     lotSize: 1,
     icon: '/icons/weapon_spear.png',
     baseBuyPrice: 9,
-    sellRatio: 0.65,
+    sellRatio: 0.55,
     safeLots: 4,
     suspicionWeight: 1.5,
   },
@@ -64,7 +64,7 @@ export const MARKET_GOODS: MarketGoodConfig[] = [
     lotSize: 1,
     icon: '/icons/weapon_bow.png',
     baseBuyPrice: 11,
-    sellRatio: 0.65,
+    sellRatio: 0.55,
     safeLots: 4,
     suspicionWeight: 1.5,
   },
@@ -75,7 +75,7 @@ export const MARKET_GOODS: MarketGoodConfig[] = [
     lotSize: 1,
     icon: '/icons/weapon_armor.png',
     baseBuyPrice: 7,
-    sellRatio: 0.65,
+    sellRatio: 0.55,
     safeLots: 5,
     suspicionWeight: 1.1,
   },
@@ -86,7 +86,7 @@ export const MARKET_GOODS: MarketGoodConfig[] = [
     lotSize: 1,
     icon: '/icons/unit_cavalry.png',
     baseBuyPrice: 48,
-    sellRatio: 0.68,
+    sellRatio: 0.55,
     safeLots: 0,
     suspicionWeight: 6.5,
   },
@@ -115,10 +115,10 @@ const DISTRICT_ECONOMY: Record<string, { tag: DistrictEconomyTag; tagLabel: stri
 };
 
 const TAG_MULTIPLIERS: Record<DistrictEconomyTag, Partial<Record<MarketGoodKey, number>>> = {
-  granary: { food: 0.78, clothes: 0.95, swords: 1.12, spears: 1.12, bows: 1.1, horses: 1.2 },
-  highland: { food: 1.18, swords: 1.05, spears: 0.96, bows: 0.88, clothes: 1.12, horses: 0.82 },
-  urban_ming: { food: 1.05, swords: 0.85, spears: 0.85, bows: 0.88, clothes: 0.84, horses: 1.05 },
-  coastal: { food: 0.95, swords: 1.02, spears: 1.0, bows: 1.0, clothes: 0.9, horses: 1.15 },
+  granary: { food: 0.85, clothes: 0.95, swords: 1.1, spears: 1.1, bows: 1.08, horses: 1.12 },
+  highland: { food: 1.12, swords: 1.04, spears: 0.96, bows: 0.9, clothes: 1.1, horses: 0.88 },
+  urban_ming: { food: 1.04, swords: 0.88, spears: 0.88, bows: 0.9, clothes: 0.88, horses: 1.04 },
+  coastal: { food: 0.95, swords: 1.02, spears: 1.0, bows: 1.0, clothes: 0.92, horses: 1.1 },
   balanced: { food: 1.0, swords: 1.0, spears: 1.0, bows: 1.0, clothes: 1.0, horses: 1.0 },
 };
 
@@ -244,8 +244,8 @@ export function getDistrictMarketListings(
 
   return MARKET_GOODS.map(cfg => {
     const seed = hashString(`${districtId}:${cfg.key}`);
-    const staticSpread = 0.92 + ((seed % 17) / 100);
-    const timeWave = 1 + Math.sin(monthIndex * 0.65 + (seed % 31)) * 0.1;
+    const staticSpread = 0.95 + ((seed % 11) / 100);
+    const timeWave = 1 + Math.sin(monthIndex * 0.65 + (seed % 31)) * 0.06;
     const mult = (tagMult[cfg.key] ?? 1.0) * staticSpread * timeWave;
     const buyPrice = Math.max(2, Math.round(cfg.baseBuyPrice * mult));
     const sellPrice = Math.max(1, Math.round(buyPrice * cfg.sellRatio));
@@ -268,7 +268,8 @@ export function calculateMarketTradeSuspicion(
   goodKey: MarketGoodKey,
   action: 'buy' | 'sell',
   lots: number,
-  cities: CityNode[]
+  cities: CityNode[],
+  alreadyUsedLots = 0
 ): number {
   const cleanLots = Math.max(0, Math.floor(lots));
   if (cleanLots <= 0) return 0;
@@ -278,7 +279,9 @@ export function calculateMarketTradeSuspicion(
   const meta = getDistrictMarketMeta(districtId, cities);
   // Mua ngựa gây chú ý cao hơn nhiều so với bán hoặc mua vật tư thông thường
   const safeLots = goodKey === 'horses' && action === 'sell' ? 1 : cfg.safeLots;
-  if (cleanLots <= safeLots) return 0;
+  const prior = Math.max(0, Math.floor(alreadyUsedLots));
+  const excess = Math.max(0, prior + cleanLots - safeLots) - Math.max(0, prior - safeLots);
+  if (excess <= 0) return 0;
 
   const weight =
     goodKey === 'horses'
@@ -286,7 +289,6 @@ export function calculateMarketTradeSuspicion(
         ? cfg.suspicionWeight
         : 3.0
       : cfg.suspicionWeight;
-  const excess = cleanLots - safeLots;
   const raw = excess * weight * meta.mingRiskMultiplier;
   return Math.min(40, Math.max(1, Math.round(raw)));
 }

@@ -3,6 +3,7 @@ import type { CityNode } from '../types';
 import { buildLayersFromRoster, rosterTotal } from './armyCompositionUtils';
 import { createMarchPathCell } from './marchPathUtils';
 import { GRID_CELL_W_PCT, coordToCell } from '../data/terrainGrid';
+import { MAP_ASPECT_Y, mapDistPct } from './mapGeo';
 
 /** Quân viễn chinh cách thành tiếp tế xa hơn mức này mới phụ thuộc đường lương. */
 export const SUPPLY_DEPENDENCY_DISTANCE_PCT = 3.5;
@@ -15,18 +16,20 @@ const STARVING_FOOD_PER_TROOP_PER_DAY = 0.18;
 let spawnCounter = 0;
 
 function buildStraightMarchOrder(formation: TacticalFormation, from: { x: number; y: number }, to: { x: number; y: number }): MarchOrder {
-  const dist = Math.hypot(to.x - from.x, to.y - from.y);
+  const dist = mapDistPct(from.x, from.y, to.x, to.y);
   const steps = Math.max(1, Math.ceil(dist / GRID_CELL_W_PCT));
   const cells: MarchPathCell[] = [];
   let cumulative = 0;
-  let prevKey = '';
+  let prevCol = -1;
+  let prevRow = -1;
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const { col, row } = coordToCell(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
-    const key = `${col},${row}`;
-    if (key === prevKey) continue;
-    prevKey = key;
-    const cell = createMarchPathCell(col, row, formation, cumulative);
+    if (col === prevCol && row === prevRow) continue;
+    const isDiag = cells.length > 0 && col !== prevCol && row !== prevRow;
+    prevCol = col;
+    prevRow = row;
+    const cell = createMarchPathCell(col, row, formation, cumulative, false, isDiag);
     if (cells.length === 0) {
       cell.moveCostDays = 0;
       cell.cumulativeDays = 0;
@@ -101,19 +104,19 @@ export function spawnMingFieldFormation(
   return base;
 }
 
-/** Khoảng cách từ điểm p tới đoạn a–b; trả null nếu hình chiếu nằm ngoài đoạn. */
+/** Khoảng cách từ điểm p tới đoạn a–b (bù tỷ lệ dọc 1:2); trả null nếu hình chiếu nằm ngoài đoạn. */
 function distanceToSegment(
   p: { x: number; y: number },
   a: { x: number; y: number },
   b: { x: number; y: number }
 ): number | null {
   const abx = b.x - a.x;
-  const aby = b.y - a.y;
+  const aby = (b.y - a.y) * MAP_ASPECT_Y;
   const len2 = abx * abx + aby * aby;
   if (len2 === 0) return null;
-  const t = ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2;
+  const t = ((p.x - a.x) * abx + ((p.y - a.y) * MAP_ASPECT_Y) * aby) / len2;
   if (t < 0 || t > 1) return null;
-  return Math.hypot(p.x - (a.x + abx * t), p.y - (a.y + aby * t));
+  return mapDistPct(p.x, p.y, a.x + abx * t, a.y + (b.y - a.y) * t);
 }
 
 export function updateMingFormationsAI(
@@ -137,7 +140,7 @@ export function updateMingFormationsAI(
       destroyed ||
       (!!f.isRouting &&
         !!f.mapPosition &&
-        lamSon.some(l => Math.hypot(l.mapPosition!.x - f.mapPosition!.x, l.mapPosition!.y - f.mapPosition!.y) <= ROUT_LOOT_RADIUS_PCT));
+        lamSon.some(l => mapDistPct(l.mapPosition!.x, l.mapPosition!.y, f.mapPosition!.x, f.mapPosition!.y) <= ROUT_LOOT_RADIUS_PCT));
     if (!looted) continue;
     const food = Math.max(0, Math.round(f.totalFoodCarried));
     const weapons = Math.round(Math.max(0, f.totalWeapons) * CONVOY_WEAPON_LOOT_RATIO);
@@ -162,7 +165,7 @@ export function updateMingFormationsAI(
       continue;
     }
     const pos = f.mapPosition;
-    const farFromSource = Math.hypot(source.x - pos.x, source.y - pos.y) > SUPPLY_DEPENDENCY_DISTANCE_PCT;
+    const farFromSource = mapDistPct(source.x, source.y, pos.x, pos.y) > SUPPLY_DEPENDENCY_DISTANCE_PCT;
     const blocked =
       farFromSource &&
       lamSon.some(l => {

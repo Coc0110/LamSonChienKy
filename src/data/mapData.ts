@@ -33,11 +33,11 @@ export const INITIAL_CITIES: CityNode[] = [
   },
 
   // --- HỆ THỐNG ĐỒN BỐT & THÀNH TRÌ ĐỒN TRÚ QUÂN MINH ---
-  { id: 'quan_du', name: 'Ải Quan Du', type: 'chokepoint', x: 52.8, y: 43.3, faction: 'ming', troops: 1200 },
-  { id: 'kinh_long', name: 'Ải Kình Lộng', type: 'chokepoint', x: 59.3, y: 45.0, faction: 'ming', troops: 1500 },
-  { id: 'tay_do', name: 'Thành Tây Đô', type: 'city', x: 59.29, y: 47.04, faction: 'ming', troops: 10000 },
-  { id: 'nga_lac', name: 'Đồn Nga Lạc', type: 'camp', x: 62.6, y: 47.4, faction: 'ming', troops: 1500 },
-  { id: 'da_cang', name: 'Đồn Đa Căng', type: 'camp', x: 60.4, y: 49.4, faction: 'ming', troops: 1800 },
+  { id: 'quan_du', name: 'Ải Quan Du', districtId: 'quan_du', type: 'chokepoint', x: 52.8, y: 43.3, faction: 'ming', troops: 1200 },
+  { id: 'kinh_long', name: 'Ải Kình Lộng', districtId: 'te_giang', type: 'chokepoint', x: 59.3, y: 45.0, faction: 'ming', troops: 1500 },
+  { id: 'tay_do', name: 'Thành Tây Đô', districtId: 'tay_do', type: 'city', x: 59.29, y: 47.04, faction: 'ming', troops: 10000 },
+  { id: 'nga_lac', name: 'Đồn Nga Lạc', districtId: 'an_lac', type: 'camp', x: 62.6, y: 47.4, faction: 'ming', troops: 1500 },
+  { id: 'da_cang', name: 'Đồn Đa Căng', districtId: 'dong_son', type: 'camp', x: 60.4, y: 49.4, faction: 'ming', troops: 1800 },
 ];
 
 // Mạng lưới quân lộ và đường hành quân kết nối các huyện thành

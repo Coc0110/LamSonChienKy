@@ -168,10 +168,10 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     requiredMainHallLevel: 1,
     description: 'Huấn luyện Binh sĩ và nâng cấp thành quân Tinh nhuệ (từ Cấp 3).',
     effectLabel: (lvl) => {
-      if (lvl >= 4) return 'Luyện 75 Binh sĩ / 30 Tinh nhuệ mỗi đợt';
-      if (lvl === 3) return 'Luyện 50 Binh sĩ / mở khóa Tinh nhuệ (15/đợt)';
-      if (lvl === 2) return 'Luyện tối đa 35 Binh sĩ / 9 ngày';
-      return 'Luyện tối đa 20 Binh sĩ / 10 ngày';
+      if (lvl >= 4) return 'Tối đa 140 quân/đợt (-4 ngày) · 30 Tinh nhuệ';
+      if (lvl === 3) return 'Tối đa 100 quân/đợt (-3 ngày) · 15 Tinh nhuệ';
+      if (lvl === 2) return 'Tối đa 80 quân/đợt (-2 ngày thao luyện)';
+      return 'Tối đa 60 quân/đợt (-1 ngày thao luyện)';
     },
   },
   wall: {
@@ -390,8 +390,14 @@ export const BUILDING_BUILD_ORDER: BaseBuildingType[] = [
 ];
 
 export function getBuildingMaxHp(type: BaseBuildingType, level: number): number {
-  const spec = BASE_BUILDING_CATALOG[type];
   const safeLevel = Math.max(1, level);
+  if (type === 'wall') {
+    return [550, 1000, 1600][Math.min(2, safeLevel - 1)];
+  }
+  if (type === 'gate') {
+    return [850, 1500, 2400][Math.min(2, safeLevel - 1)];
+  }
+  const spec = BASE_BUILDING_CATALOG[type];
   return Math.round(spec.baseHp * (1 + (safeLevel - 1) * 0.45));
 }
 
@@ -439,13 +445,22 @@ export function getForgeSmithsNeeded(level: number): number {
   return [4, 6, 8, 12][Math.min(3, Math.max(0, level - 1))];
 }
 
-export function getFarmCycleDays(): number {
-  return 15;
-}
-
-export function getFarmBaseYield(level: number): number {
-  const yields = [450, 750, 1150, 1650];
-  return yields[Math.min(3, Math.max(0, level - 1))];
+export function getBarracksTrainingSpec(layout: RegionLayout | undefined): {
+  level: number;
+  maxBatch: number;
+  daysReduction: number;
+} {
+  const maxLvl = (layout?.buildings ?? [])
+    .filter((b: BaseBuilding) => b.type === 'barracks' && b.status === 'active')
+    .reduce((m: number, b: BaseBuilding) => Math.max(m, b.level || 1), 0);
+  if (maxLvl <= 0) return { level: 0, maxBatch: 50, daysReduction: 0 };
+  const capTable = [60, 80, 100, 140];
+  const idx = Math.min(3, Math.max(0, maxLvl - 1));
+  return {
+    level: maxLvl,
+    maxBatch: capTable[idx],
+    daysReduction: idx + 1,
+  };
 }
 
 export function getForgeOrderSpec(level: number, hasSupervisor: boolean) {

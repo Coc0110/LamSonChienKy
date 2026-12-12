@@ -7,6 +7,7 @@ import { TACTICAL_UNIT_CONFIGS } from '../types/armyFormation';
 import type { General, TroopType } from '../types';
 import type { TerrainType } from '../types/terrain';
 import { TERRAIN_DEFINITIONS } from '../data/terrainData';
+import { calculateGeneralRating } from './generalRating';
 
 export const EMPTY_ROSTER: ArmyRosterCounts = {
   swordsman: 0,
@@ -91,18 +92,30 @@ export function mergeTrainedRoster(
   return out;
 }
 
-/** Rút ngẫu nhiên/lần lượt N binh sĩ khỏi trainedRoster khi phải cắt cử đi làm việc thế chỗ. */
-export function deductFromTrainedRoster(base: ArmyRosterCounts, count: number): ArmyRosterCounts {
+/** Rút ngẫu nhiên/lần lượt N binh sĩ khỏi trainedRoster và trả về cả phần đã rút lẫn phần còn lại. */
+export function takeFromTrainedRoster(
+  base: ArmyRosterCounts,
+  count: number
+): { remaining: ArmyRosterCounts; taken: Partial<ArmyRosterCounts> } {
   let rem = Math.max(0, Math.floor(count));
   const out: ArmyRosterCounts = { ...base };
+  const taken: Partial<ArmyRosterCounts> = {};
   const order: (keyof ArmyRosterCounts)[] = ['swordsman', 'spearman', 'archer', 'cavalry', 'scout', 'elephant'];
   for (const k of order) {
     if (rem <= 0) break;
     const take = Math.min(out[k], rem);
-    out[k] -= take;
-    rem -= take;
+    if (take > 0) {
+      out[k] -= take;
+      taken[k] = take;
+      rem -= take;
+    }
   }
-  return out;
+  return { remaining: out, taken };
+}
+
+/** Rút ngẫu nhiên/lần lượt N binh sĩ khỏi trainedRoster khi phải cắt cử đi làm việc thế chỗ. */
+export function deductFromTrainedRoster(base: ArmyRosterCounts, count: number): ArmyRosterCounts {
+  return takeFromTrainedRoster(base, count).remaining;
 }
 
 /** Cộng quân số vừa thao luyện/chi viện vào trainedRoster và đồng bộ combatTroops. */
@@ -130,7 +143,8 @@ const hp = (type: keyof ArmyRosterCounts): number => TACTICAL_UNIT_CONFIGS[type]
 /** Sức chứa quân tối đa của đạo quân theo Chủ tướng + Phó tướng (tối thiểu 300). */
 export function calculateCommandCapacity(commander: General | undefined, deputies: General[]): number {
   if (!commander) return 300;
-  const base = commander.stats.command * 12 + commander.stars * 120;
+  const computedStars = calculateGeneralRating(commander.stats).stars;
+  const base = commander.stats.command * 12 + computedStars * 120;
   const extra = deputies.reduce((s, d) => s + d.stats.command * 4, 0);
   return Math.max(300, Math.round(base + extra));
 }

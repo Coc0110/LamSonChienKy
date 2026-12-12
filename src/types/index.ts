@@ -89,6 +89,7 @@ export interface TrainingSession {
   traineesCount: number;      // Tổng số tráng phu được đưa vào thao luyện
   targetRoster?: Partial<ArmyRosterCounts>; // Phân bổ binh chủng dự kiến hoàn tất sau thao luyện
   swappedCount: number;       // Số nghĩa binh phải điều động thế chỗ làm việc
+  swappedRoster?: Partial<ArmyRosterCounts>; // Chi tiết binh chủng nghĩa binh đang thế chỗ
   takenFromFarm?: number;     // Số nông đinh rút từ ruộng đi thao luyện
   takenFromForge?: number;    // Số thợ rèn rút từ lò đi thao luyện
   weaponsUsed?: {             // Số lượng từng loại vũ khí đã xuất kho cho đợt thao luyện
@@ -96,6 +97,8 @@ export interface TrainingSession {
     bows: number;
     spears: number;
   };
+  horsesUsed?: number;        // Số chiến mã đã xuất chuồng cho đợt thao luyện
+  elephantsUsed?: number;     // Số voi chiến đã xuất cho đợt thao luyện
   totalDays: number;          // Tổng số ngày thao luyện
   remainingDays: number;      // Số ngày còn lại
 }

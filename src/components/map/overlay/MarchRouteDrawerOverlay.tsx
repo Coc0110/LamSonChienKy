@@ -31,6 +31,7 @@ import {
 } from '../../../utils/marchPathUtils';
 import type { MarchPathCell, MarchEndpointAction } from '../../../types/armyFormation';
 import type { TerrainType } from '../../../types/terrain';
+import { getCityIntelReport } from '../../../types';
 import { notify } from '../../../store/dialogStore';
 
 interface MarchRouteDrawerOverlayProps {
@@ -49,6 +50,7 @@ const CELL_DRAW_COLORS: Record<TerrainType, string> = {
 export const MarchRouteDrawerOverlay: React.FC<MarchRouteDrawerOverlayProps> = ({ map }) => {
   const formations = useGameStore(state => state.formations);
   const cities = useGameStore(state => state.cities);
+  const suspicion = useGameStore(state => state.suspicion);
   const startGridMarch = useGameStore(state => state.startGridMarch);
   const updateMarchEndpointAction = useGameStore(state => state.updateMarchEndpointAction);
   const stopFormationMarch = useGameStore(state => state.stopFormationMarch);
@@ -836,11 +838,15 @@ export const MarchRouteDrawerOverlay: React.FC<MarchRouteDrawerOverlayProps> = (
                       🌲 <b>Đặc tính địa hình đích ({endTerrainDef.name}):</b> Phòng thủ <b>+{endTerrainDef.defenseBonus}%</b> • Tỷ lệ Mai Phục thành công: <b>{endTerrainDef.ambushSuccessRate}%</b>.
                     </div>
                   )}
-                  {routeAnalysis.nearbyEnemyCity && (
-                    <div className="px-3 py-1.5 rounded-lg bg-[#8c2d19]/15 border border-[#8c2d19]/50 text-[#7f1d1d] font-bold">
-                      🎯 Phát hiện đồn quân Minh sát điểm cuối: <span className="underline">{routeAnalysis.nearbyEnemyCity.name}</span> ({routeAnalysis.nearbyEnemyCity.troops} binh) — Rất thích hợp để chọn <b>Tập Kích</b> hoặc <b>Trá Bại Dụ Địch</b>!
-                    </div>
-                  )}
+                  {routeAnalysis.nearbyEnemyCity && (() => {
+                    const enemyCity = routeAnalysis.nearbyEnemyCity;
+                    const intel = getCityIntelReport(enemyCity.troops, enemyCity.assignedScouts || 0, suspicion);
+                    return (
+                      <div className="px-3 py-1.5 rounded-lg bg-[#8c2d19]/15 border border-[#8c2d19]/50 text-[#7f1d1d] font-bold">
+                        🎯 Phát hiện đồn quân Minh sát điểm cuối: <span className="underline">{enemyCity.name}</span> ({intel.displayedTroops}) — Rất thích hợp để chọn <b>Tập Kích</b> hoặc <b>Trá Bại Dụ Địch</b>!
+                      </div>
+                    );
+                  })()}
                   {routeAnalysis.nearbyFriendlyAmbush && (
                     <div className="px-3 py-1.5 rounded-lg bg-emerald-700/15 border border-emerald-700/45 text-emerald-900 font-bold">
                       🔥 Điểm kết thúc nằm trong trận địa Mai Phục của <span className="underline">{routeAnalysis.nearbyFriendlyAmbush.name}</span> ({routeAnalysis.nearbyFriendlyAmbush.totalTroops} binh) — Giặc đuổi theo tới đây sẽ lập tức sập bẫy!

@@ -36,6 +36,7 @@ function App() {
   const exitAutoPause = useGameStore(state => state.exitAutoPause);
   const isWarMode = useGameStore(state => state.isWarMode);
   const canhHour = useGameStore(state => state.canhHour);
+  const gameSpeed = useGameStore(state => state.gameSpeed);
   const tick = useGameStore(state => state.tick);
   const tickCanh = useGameStore(state => state.tickCanh);
   const stepArmies = useGameStore(state => state.stepArmies);
@@ -123,57 +124,54 @@ function App() {
   }, [hasActiveMarching, timeMode, setTimeMode]);
 
   // Vòng lặp thời gian:
-  // - Chế độ Giờ: Mỗi 5000ms trôi qua 1 Canh Giờ (12 canh = 60 giây = 1 phút/ngày)
-  // - Chế độ Ngày: Mỗi 1000ms trôi qua 1 Ngày
+  // - Chế độ Giờ: Mỗi 5000ms / gameSpeed trôi qua 1 Canh Giờ
+  // - Chế độ Ngày: Mỗi 1000ms / gameSpeed trôi qua 1 Ngày
   useEffect(() => {
     if (isPaused) return;
+    const spd = Math.max(1, gameSpeed || 1);
 
     if (timeMode === 'hour' || isWarMode) {
       const intervalId = setInterval(() => {
         tickCanh();
-      }, 5000);
+      }, Math.max(100, Math.round(5000 / spd)));
       return () => clearInterval(intervalId);
     } else {
       const intervalId = setInterval(() => { 
         tick(); 
-      }, 1000);
+      }, Math.max(80, Math.round(1000 / spd)));
       return () => clearInterval(intervalId);
     }
-  }, [isPaused, timeMode, isWarMode, tick, tickCanh]);
+  }, [isPaused, timeMode, isWarMode, gameSpeed, tick, tickCanh]);
 
   // Vòng lặp bước đi mượt mà của đạo quân (đồng bộ tốc độ theo Canh Giờ khi ở Chế độ Giờ)
-  // Ban đêm (3 Canh nửa đêm: Giờ Tý index 0, Sửu 1, Dần 2 -> từ 23:00 đến 05:00 sáng):
-  // Nghĩa quân tạm hạ trại nghỉ ngơi qua đêm, bắt đầu hành quân lại vào bình minh (Giờ Mão 05:00)
+  // Ban đêm (3 Canh nửa đêm: Giờ Tý 0, Sửu 1, Dần 2): chỉ nghĩa quân Lam Sơn hạ trại nghỉ, quân Minh & thám mã vẫn di chuyển
   useEffect(() => {
     const canRunWarRoom = isWarRoomOpen && warRoomRealtime;
     if (isPaused && !canRunWarRoom) return;
 
+    const spd = Math.max(1, gameSpeed || 1);
     const isHourMode = timeMode === 'hour' || isWarMode || canRunWarRoom;
     const isNightTime = isHourMode && !canRunWarRoom && (canhHour >= 0 && canhHour <= 2);
-    if (isNightTime) return; // Tạm dừng bước chân hành quân khi đêm xuống để hạ trại nghỉ ngơi (3 canh: Tý, Sửu, Dần)
 
     const stepMs = 50; // Tần số 20 FPS cho bước di chuyển mượt mà
-    // Nếu ở Chế độ Giờ: 5 giây thực = 1 canh giờ => 60 giây = 1 ngày
-    // Nếu ở Chế độ Ngày: 1 giây thực = 1 ngày
-    const dayFractionPerSec = canRunWarRoom ? (1 / 24) : isHourMode ? (1 / 60) : 1;
+    const dayFractionPerSec = (canRunWarRoom ? (1 / 24) : isHourMode ? (1 / 60) : 1) * (canRunWarRoom ? 1 : spd);
     const deltaDays = (stepMs / 1000) * dayFractionPerSec;
 
     const armyInterval = setInterval(() => {
       if (!isWarRoomOpen) {
-        stepArmies(deltaDays);
+        stepArmies(deltaDays, isNightTime);
         stepScoutMissions(deltaDays);
-      }
-      if (useGameStore.getState().inkStreams.length > 0) {
+      } else if (canRunWarRoom && useGameStore.getState().inkStreams.length > 0) {
         stepInkWar(deltaDays);
       }
     }, stepMs);
     return () => clearInterval(armyInterval);
-  }, [isPaused, timeMode, isWarMode, canhHour, stepArmies, stepScoutMissions, stepInkWar, isWarRoomOpen, warRoomRealtime]);
+  }, [isPaused, timeMode, isWarMode, gameSpeed, canhHour, stepArmies, stepScoutMissions, stepInkWar, isWarRoomOpen, warRoomRealtime]);
 
   // Phím tắt điều khiển nhanh: Space (Ngưng/Chạy), Esc (Đóng bảng), B (Căn cứ 3D), M (Quân Thư)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) {
+      if (import.meta.env.DEV && e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) {
         e.preventDefault();
         setTestSandboxOpen(!useUIStore.getState().isTestSandboxOpen);
         return;

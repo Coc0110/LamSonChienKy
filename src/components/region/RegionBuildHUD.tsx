@@ -142,13 +142,16 @@ const BUILD_TABS: Array<{
   items: BaseBuildingType[];
 }> = [
   { key: 'production', label: 'Sản xuất', items: ['farm', 'forge', 'market'] },
-  { key: 'facility', label: 'Cơ sở', items: ['house', 'barracks', 'watchtower', 'spike_trap'] },
+  { key: 'facility', label: 'Cơ sở', items: ['house', 'food_storage', 'armory', 'barracks', 'watchtower', 'spike_trap'] },
   { key: 'road', label: 'Đường', items: ['road', 'wall', 'gate'] },
 ];
 
 const BUILDING_ICON: Partial<Record<BaseBuildingType, string>> = {
   farm: '/icons/structure_farm.png',
   forge: '/icons/structure_forge.png',
+  food_storage: '/icons/rice_basket.png',
+  armory: '/icons/weapon_crossed.png',
+  market: '/icons/gold.png',
   barracks: '/icons/flag.png',
   house: '/icons/structure_camp.png',
   watchtower: '/icons/watchtower.png',
@@ -1826,9 +1829,9 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                     ) : (
                                       (
                                         [
-                                          { tier: 1 as const, icon: '🍖', title: 'Săn Bắn Cấp 1', desc: 'Lương thực · 3 ngày' },
-                                          { tier: 2 as const, icon: '🪵', title: 'Săn Bắn Cấp 2', desc: 'Lương + Gỗ · 4 ngày' },
-                                          { tier: 3 as const, icon: '⛏️', title: 'Săn Bắn Cấp 3', desc: 'Lương + Gỗ + Quặng · 5 ngày' },
+                                          { tier: 1 as const, icon: '🍖', title: 'Săn Bắn Cấp 1', desc: 'Lương thực · 2 ngày' },
+                                          { tier: 2 as const, icon: '🪵', title: 'Săn Bắn Cấp 2', desc: 'Lương + Gỗ · 3 ngày' },
+                                          { tier: 3 as const, icon: '⛏️', title: 'Săn Bắn Cấp 3', desc: 'Lương + Gỗ + Quặng · 4 ngày' },
                                         ]
                                       ).map((t) => {
                                         const locked = !hasSupervisor || lv < t.tier;

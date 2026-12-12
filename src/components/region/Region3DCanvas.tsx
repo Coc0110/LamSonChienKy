@@ -1449,15 +1449,25 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
             Math.hypot(u.x - (cell.col + 0.5), u.z - (cell.row + 0.5)) <= 0.9
         ) || null;
 
-      if (!placementPreviewRef.current && !hitBuilding && !hitUnit) {
-        if (!isEnemyRef.current && refugeeCrowdPos) {
+      const activeRegionView = useUIStore.getState().activeRegion3D;
+      const gs = useGameStore.getState();
+      const canInteractBaseEnv =
+        !isEnemyRef.current &&
+        activeRegionView?.mode === 'base_build' &&
+        activeRegionView.cityId === layoutRef.current.cityId &&
+        !gs.activeSiegeBattle &&
+        !gs.activeAmbushBattle &&
+        !gs.activeDefenseBattle;
+
+      if (canInteractBaseEnv && !placementPreviewRef.current && !hitBuilding && !hitUnit) {
+        if (refugeeCrowdPos) {
           const dRef = Math.hypot(cell.wx - refugeeCrowdPos.x, cell.wz - refugeeCrowdPos.z);
           if (dRef <= 2.6) {
-            useGameStore.getState().openRefugeeModal();
+            gs.openRefugeeModal();
             return;
           }
         }
-        const currentBushes = useGameStore.getState().bushes?.[layoutRef.current.cityId] ?? [];
+        const currentBushes = gs.bushes?.[layoutRef.current.cityId] ?? [];
         const bushHit = currentBushes.find((b) => Math.hypot(b.wx - cell.wx, b.wz - cell.wz) < 1.25);
         if (bushHit) {
           dispatchForestWork('clear_bush', bushHit.id, bushHit.wx, bushHit.wz, bushHit.id);

@@ -7,7 +7,7 @@ import { Region3DCanvas } from './Region3DCanvas';
 interface Ambush3DModalProps {
   initialState: AmbushBattleState;
   onComplete: (finalState: AmbushBattleState) => void;
-  onRetreatToDefense?: () => void;
+  onRetreatToDefense?: (liveBattle?: AmbushBattleState) => void;
 }
 
 export const Ambush3DModal: React.FC<Ambush3DModalProps> = ({ initialState, onComplete, onRetreatToDefense }) => {
@@ -86,7 +86,7 @@ export const Ambush3DModal: React.FC<Ambush3DModalProps> = ({ initialState, onCo
         </div>
         {!isEnded && onRetreatToDefense && (
           <button
-            onClick={onRetreatToDefense}
+            onClick={() => onRetreatToDefense(battle)}
             className="pointer-events-auto relative group self-start px-5 py-2.5 text-xs font-bold transition-transform hover:scale-105 active:scale-95 cursor-pointer shrink-0"
           >
             <img
@@ -124,7 +124,9 @@ export const Ambush3DModal: React.FC<Ambush3DModalProps> = ({ initialState, onCo
               <p className="mt-1.5 text-sm text-[#3a220f]">
                 {battle.status === 'defeat'
                   ? 'Đạo quân không thể vượt qua vòng vây quân Minh.'
-                  : 'Nghĩa quân tiếp tục tiến bước về mục tiêu.'}
+                  : battle.status === 'escaped'
+                    ? 'Nghĩa quân phá vây rút lui thành công; quân Minh vẫn còn lực lượng tại thực địa.'
+                    : 'Nghĩa quân làm chủ chiến trường và tiếp tục chiến dịch.'}
               </p>
               <button
                 onClick={() => onComplete(battle)}

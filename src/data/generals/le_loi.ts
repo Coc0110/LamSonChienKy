@@ -43,5 +43,5 @@ export const le_loi: General = {
   joinYear: 1416,
   joinMonth: 2,
   joinDay: 1,
-  lore: 'Hào trưởng đất Lam Sơn, nuôi chí lớn đánh đuổi giặc Minh, cùng 18 hào kiệt lập Hội thề Lũng Nhai đồng sinh cộng tử.',
+  lore: 'Hào trưởng đất Lam Sơn, nuôi chí lớn đánh đuổi giặc Minh, cùng 17 nghĩa sĩ (cả thảy 18 anh hùng) lập Hội thề Lũng Nhai đồng sinh cộng tử.',
 };

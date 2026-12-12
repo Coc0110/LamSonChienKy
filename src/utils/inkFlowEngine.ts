@@ -92,6 +92,13 @@ function lerpPt(a: InkPoint, b: InkPoint, t: number): InkPoint {
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
 }
 
+function prependTacticalWaypoint(waypoints: InkPoint[], interceptPt: InkPoint): InkPoint[] {
+  if (waypoints.length === 0) return [{ ...interceptPt }];
+  const finalGoal = waypoints[waypoints.length - 1];
+  if (distPt(finalGoal, interceptPt) <= 0.15) return [{ ...interceptPt }];
+  return [{ ...interceptPt }, { ...finalGoal }];
+}
+
 function seededRandom(seed: number): () => number {
   let s = (Math.floor(seed) % 2147483647) || 1;
   if (s < 0) s += 2147483646;
@@ -363,11 +370,30 @@ export function stepInkStreams(
   }
 
   // Detect active combat engagement before movement & store nearest enemy contact so streams can disengage if redrawn away
-  const engagedInfo = new Map<string, { enemyPt: InkPoint; dist: number; contact: number }>();
-  const recordEngaged = (id: string, enemyPt: InkPoint, dist: number, contact: number) => {
+  const engagedInfo = new Map<
+    string,
+    { enemyPt: InkPoint; dist: number; contact: number; totalEnemyTroops: number; seenEnemyIds: Set<string> }
+  >();
+  const recordEngaged = (id: string, enemyId: string, enemyTroops: number, enemyPt: InkPoint, dist: number, contact: number) => {
     const prev = engagedInfo.get(id);
-    if (!prev || dist < prev.dist) {
-      engagedInfo.set(id, { enemyPt, dist, contact });
+    if (!prev) {
+      engagedInfo.set(id, {
+        enemyPt,
+        dist,
+        contact,
+        totalEnemyTroops: enemyTroops,
+        seenEnemyIds: new Set([enemyId]),
+      });
+      return;
+    }
+    if (!prev.seenEnemyIds.has(enemyId)) {
+      prev.seenEnemyIds.add(enemyId);
+      prev.totalEnemyTroops += enemyTroops;
+    }
+    if (dist < prev.dist) {
+      prev.enemyPt = enemyPt;
+      prev.dist = dist;
+      prev.contact = contact;
     }
   };
 
@@ -398,13 +424,14 @@ export function stepInkStreams(
         }
       }
       if (bestDist <= contact && bestPt) {
-        recordEngaged(a.id, bestPt, bestDist, contact);
-        recordEngaged(b.id, aHead, bestDist, contact);
+        recordEngaged(a.id, b.id, b.troops, bestPt, bestDist, contact);
+        recordEngaged(b.id, a.id, a.troops, aHead, bestDist, contact);
       }
     }
   }
 
   // 1. Movement, stamina, supply, and ambush charging
+  const deliveredSupplyTargets: string[] = [];
   const movedStreams: InkStream[] = inputStreams.map(orig => {
     const s: InkStream = {
       ...orig,
@@ -430,10 +457,13 @@ export function stepInkStreams(
       s.supplyLevel = clamp(s.supplyLevel + deltaDays * 2, 0, 100);
     }
 
-    // Ambush charging in forest/mountain when speedMode === 'ambush'
+    // Ambush charging ONLY in forest/mountain cover when speedMode === 'ambush'
     if (s.speedMode === 'ambush') {
-      const coverBonus = terrain === 'forest' || terrain === 'mountain' ? 0.85 : 0.35;
-      s.ambushCharge = clamp(s.ambushCharge + deltaDays * coverBonus, 0, 1);
+      if (terrain === 'forest' || terrain === 'mountain') {
+        s.ambushCharge = clamp(s.ambushCharge + deltaDays * 0.85, 0, 1);
+      } else {
+        s.ambushCharge = 0;
+      }
       s.stamina = clamp(s.stamina + deltaDays * 12, 0, 100);
     } else {
       s.ambushCharge = clamp(s.ambushCharge - deltaDays * 0.15, 0, 1);
@@ -453,9 +483,10 @@ export function stepInkStreams(
       for (const other of inputStreams) {
         if (other.faction !== 'lam_son' || other.role !== 'combat' || other.troops < 0.5) continue;
         const oM = computeStreamVisualMetrics(other);
-        if (oM.isStealthedAmbush) continue;
         const oHead = other.trail[other.trail.length - 1];
         if (!oHead) continue;
+        const oTerrain = getTerrainAt(oHead.x, oHead.y);
+        if (oM.isStealthedAmbush && (oTerrain === 'forest' || oTerrain === 'mountain')) continue;
         const d = distPt(head, oHead);
         if (d <= sM.visionRadiusPct) {
           totalSpottedTroops += other.troops;
@@ -472,8 +503,10 @@ export function stepInkStreams(
         }
         const curWp = s.waypoints[0];
         if (!curWp || distPt(curWp, closestVisible.pt) > 0.15) {
-          s.waypoints = [{ ...closestVisible.pt }, ...s.waypoints.slice(0, 2)];
+          s.waypoints = prependTacticalWaypoint(s.waypoints, closestVisible.pt);
         }
+      } else if (s.speedMode === 'slow' && !s.isSupplyCut && s.supplyLevel > 55 && s.waypoints.length > 0) {
+        s.speedMode = 'normal';
       }
     }
 
@@ -483,7 +516,8 @@ export function stepInkStreams(
     const staminaMul = s.stamina < 25 ? 0.65 : 1.0;
 
     let combatDragMul = 1.0;
-    if (eng && s.waypoints.length > 0) {
+    const blockedBySignificantEnemy = Boolean(eng && eng.totalEnemyTroops >= s.troops * 0.15);
+    if (eng && blockedBySignificantEnemy && s.waypoints.length > 0) {
       const wp = s.waypoints[0];
       const mdx = wp.x - head.x;
       const mdy = wp.y - head.y;
@@ -505,8 +539,10 @@ export function stepInkStreams(
       } else {
         combatDragMul = 0;
       }
-    } else if (eng) {
+    } else if (eng && blockedBySignificantEnemy) {
       combatDragMul = 0;
+    } else if (eng) {
+      combatDragMul = 0.85;
     }
 
     const speedPct = BASE_SPEED_PCT_PER_DAY * terrainMul * modeMul * supplyMul * staminaMul * combatDragMul;
@@ -529,13 +565,23 @@ export function stepInkStreams(
       s.trail = appendTrailHead(s, cur);
     }
 
-    // Supply stream auto-delivers to linked stream when reaching it
-    if (s.role === 'supply' && s.linkedTargetStreamId && s.waypoints.length === 0) {
-      s.troops = 0; // arrived and merged supplies
+    // Supply stream auto-delivers to linked stream (+45 supply & clears supply cut)
+    if (s.role === 'supply' && s.troops >= 0.5 && s.linkedTargetStreamId && s.waypoints.length === 0) {
+      deliveredSupplyTargets.push(s.linkedTargetStreamId);
+      s.troops = 0;
     }
 
     return s;
   });
+
+  for (const targetId of deliveredSupplyTargets) {
+    const target = movedStreams.find(x => x.id === targetId && x.troops >= 0.5);
+    if (target) {
+      target.supplyLevel = clamp(target.supplyLevel + 45, 0, 100);
+      target.isSupplyCut = false;
+      notices.push(`Đoàn vận lương tiếp tế thành công cho ${target.name} (+45 quân lương)!`);
+    }
+  }
 
   // 2. Resolve the 4 Ink-Flow Combat Rules (+ Supply Cut & Trapped)
   const damageAcc = new Map<string, { troopLoss: number; moraleLoss: number }>();
@@ -608,8 +654,20 @@ export function stepInkStreams(
           const aRoutVuln = a.morale <= 15 ? 1.4 : 1.0;
           const bRoutVuln = b.morale <= 15 ? 1.4 : 1.0;
 
-          const dmgToB = BASE_BATTLE_RATE * clamp(aPower / Math.max(4, bPower), 0.25, 4.0) * (0.65 + aMetrics.density * 0.5) * bRoutVuln * deltaDays;
-          const dmgToA = BASE_BATTLE_RATE * clamp(bPower / Math.max(4, aPower), 0.25, 4.0) * (0.65 + bMetrics.density * 0.5) * aRoutVuln * deltaDays;
+          const dmgToB =
+            BASE_BATTLE_RATE *
+            clamp(aPower / Math.max(4, bPower), 0.02, 4.0) *
+            clamp(a.troops / Math.max(20, b.troops * 0.25), 0.12, 1.0) *
+            (0.65 + aMetrics.density * 0.5) *
+            bRoutVuln *
+            deltaDays;
+          const dmgToA =
+            BASE_BATTLE_RATE *
+            clamp(bPower / Math.max(4, aPower), 0.02, 4.0) *
+            clamp(b.troops / Math.max(20, a.troops * 0.25), 0.12, 1.0) *
+            (0.65 + bMetrics.density * 0.5) *
+            aRoutVuln *
+            deltaDays;
 
           const moraleLossB = (dmgToB / Math.max(20, b.troops)) * 180 + 4 * deltaDays;
           const moraleLossA = (dmgToA / Math.max(20, a.troops)) * 180 + 4 * deltaDays;
@@ -655,7 +713,58 @@ export function stepInkStreams(
     }
   }
 
-  // Rule B (pass 2) & Rule C: Apply genuine flank soaking, pincer x1.85, ambush burst, and counter-damage
+  // Rule B (pass 2) & Rule C: Apply genuine flank soaking, geometric pincer check, ambush burst, and counter-damage
+  const flankHitsByTarget = new Map<string, FlankHit[]>();
+  for (const hit of flankHits) {
+    const targetId = movedStreams[hit.defenderIdx].id;
+    const arr = flankHitsByTarget.get(targetId) ?? [];
+    arr.push(hit);
+    flankHitsByTarget.set(targetId, arr);
+  }
+
+  const pincerTargets = new Map<string, boolean>();
+  for (const [targetId, hits] of flankHitsByTarget.entries()) {
+    const defender = movedStreams.find(s => s.id === targetId);
+    if (!defender || hits.length < 2) {
+      pincerTargets.set(targetId, false);
+      continue;
+    }
+    const combinedFlankTroops = hits.reduce((sum, h) => sum + movedStreams[h.attackerIdx].troops, 0);
+    if (combinedFlankTroops < defender.troops * 0.35) {
+      pincerTargets.set(targetId, false);
+      continue;
+    }
+    let hasGeometricSpread = false;
+    for (let x = 0; x < hits.length && !hasGeometricSpread; x++) {
+      const h1 = hits[x];
+      const att1 = movedStreams[h1.attackerIdx];
+      const head1 = att1.trail[att1.trail.length - 1] ?? h1.bestPt;
+      const v1x = head1.x - h1.bestPt.x;
+      const v1y = head1.y - h1.bestPt.y;
+      const l1 = Math.hypot(v1x, v1y);
+      for (let y = x + 1; y < hits.length; y++) {
+        const h2 = hits[y];
+        if (distPt(h1.bestPt, h2.bestPt) >= 0.06) {
+          hasGeometricSpread = true;
+          break;
+        }
+        const att2 = movedStreams[h2.attackerIdx];
+        const head2 = att2.trail[att2.trail.length - 1] ?? h2.bestPt;
+        const v2x = head2.x - h2.bestPt.x;
+        const v2y = head2.y - h2.bestPt.y;
+        const l2 = Math.hypot(v2x, v2y);
+        if (l1 > 1e-4 && l2 > 1e-4) {
+          const dot = (v1x / l1) * (v2x / l2) + (v1y / l1) * (v2y / l2);
+          if (dot <= 0.25) {
+            hasGeometricSpread = true;
+            break;
+          }
+        }
+      }
+    }
+    pincerTargets.set(targetId, hasGeometricSpread);
+  }
+
   for (const hit of flankHits) {
     const a = movedStreams[hit.attackerIdx];
     const b = movedStreams[hit.defenderIdx];
@@ -667,18 +776,21 @@ export function stepInkStreams(
     const bRoutVuln = b.morale <= 15 ? 1.4 : 1.0;
 
     const totalFlankers = flankersByTarget.get(b.id) ?? 1;
-    const isPincer = totalFlankers >= 2;
-    const isAmbush = a.ambushCharge >= 0.75;
+    const isPincer = Boolean(pincerTargets.get(b.id));
+    const aHeadTerrain = getTerrainAt((a.trail[a.trail.length - 1] ?? hit.bestPt).x, (a.trail[a.trail.length - 1] ?? hit.bestPt).y);
+    const isAmbush = a.ambushCharge >= 0.75 && (aHeadTerrain === 'forest' || aHeadTerrain === 'mountain');
     const ambushMul = isAmbush ? 1.45 : 1.0;
     const pincerMul = isPincer ? 1.85 : 1.0;
     const baseFlankMul = isPincer ? 2.2 : 2.1;
+    const swarmDampening = totalFlankers > 2 ? Math.sqrt(2 / totalFlankers) : 1.0;
+    const massScaleAB = clamp(a.troops / Math.max(20, b.troops * 0.25), 0.12, 1.0);
 
     // Flank attack hits the weak side body (2.1x damage, weak 0.48x counter-fire while un-turned);
     // once Ming's head turns and meets head-to-head (Rule A), full frontal strength crushes a lone small force.
-    const powerRatioAB = clamp(aPower / Math.max(4, bPower), 0.2, 3.6);
-    const powerRatioBA = clamp(bPower / Math.max(4, aPower), 0.25, 4.0);
+    const powerRatioAB = clamp(aPower / Math.max(4, bPower), 0.02, 3.6);
+    const powerRatioBA = clamp(bPower / Math.max(4, aPower), 0.02, 4.0);
 
-    const dmgToB = BASE_BATTLE_RATE * baseFlankMul * powerRatioAB * ambushMul * pincerMul * bRoutVuln * deltaDays;
+    const dmgToB = BASE_BATTLE_RATE * baseFlankMul * powerRatioAB * massScaleAB * swarmDampening * ambushMul * pincerMul * bRoutVuln * deltaDays;
     const counterMul = isPincer ? 0.25 : 0.48;
     const dmgToA = BASE_BATTLE_RATE * counterMul * powerRatioBA * aRoutVuln * deltaDays;
 
@@ -699,12 +811,12 @@ export function stepInkStreams(
       b.combatFeedback = { kind: 'flank', timer: 0.9, point: hit.bestPt };
     }
 
-    // Ming reactive counter-turn: when hit on flank by a single attacker (not pincered), turn to fight!
-    if (b.faction === 'ming' && !isPincer && a.trail.length > 0) {
+    // Ming reactive counter-turn: when hit on flank by a single significant attacker (not pincered), turn to fight while preserving goal!
+    if (b.faction === 'ming' && !isPincer && a.troops >= b.troops * 0.15 && a.trail.length > 0) {
       const aHeadPt = a.trail[a.trail.length - 1];
       const curWp = b.waypoints[0];
       if (!curWp || distPt(curWp, aHeadPt) > 0.15) {
-        b.waypoints = [{ ...aHeadPt }, ...b.waypoints.slice(0, 2)];
+        b.waypoints = prependTacticalWaypoint(b.waypoints, aHeadPt);
       }
     }
 

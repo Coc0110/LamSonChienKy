@@ -7,6 +7,7 @@ import type { CityNode } from '../types';
 import type { TerrainType } from '../types/terrain';
 import { getGridTerrain, coordToCell, cellToCoord, GRID_COLS, GRID_ROWS } from '../data/terrainGrid';
 import { TERRAIN_DEFINITIONS } from '../data/terrainData';
+import { mapDistPct } from './mapGeo';
 
 export interface EndpointActionMeta {
   id: MarchEndpointAction;
@@ -150,23 +151,35 @@ export function getFormationTerrainSpeedFactor(
   let totalMounted = 0;
   let totalInfantry = 0;
 
-  const seen = new Set<string>();
-  formation.grid.forEach(row => {
-    row.forEach(u => {
-      if (u && !seen.has(u.parentUnitId) && u.type !== 'general') {
-        seen.add(u.parentUnitId);
-        const mult = u.multiplier || 1;
-        if (u.type === 'cavalry' || u.type === 'scout') {
-          hasCavalry = true;
-          totalMounted += mult;
-        } else if (u.type === 'elephant' || u.type === 'supply_cart') {
-          hasHeavy = true;
-        } else {
-          totalInfantry += mult;
+  const r = formation.roster;
+  const rosterSum = r
+    ? (r.swordsman || 0) + (r.spearman || 0) + (r.archer || 0) + (r.cavalry || 0) + (r.elephant || 0) + (r.scout || 0) + (r.supply_cart || 0)
+    : 0;
+
+  if (r && rosterSum > 0) {
+    totalMounted = (r.cavalry || 0) + (r.scout || 0);
+    hasCavalry = totalMounted > 0;
+    hasHeavy = (r.elephant || 0) + (r.supply_cart || 0) > 0;
+    totalInfantry = (r.swordsman || 0) + (r.spearman || 0) + (r.archer || 0);
+  } else {
+    const seen = new Set<string>();
+    formation.grid.forEach(row => {
+      row.forEach(u => {
+        if (u && !seen.has(u.parentUnitId) && u.type !== 'general') {
+          seen.add(u.parentUnitId);
+          const mult = u.multiplier || 1;
+          if (u.type === 'cavalry' || u.type === 'scout') {
+            hasCavalry = true;
+            totalMounted += mult;
+          } else if (u.type === 'elephant' || u.type === 'supply_cart') {
+            hasHeavy = true;
+          } else {
+            totalInfantry += mult;
+          }
         }
-      }
+      });
     });
-  });
+  }
 
   let factor = 1.0;
 
@@ -210,7 +223,8 @@ export const BASE_CELL_DAYS = 0.048;
 export function calculateCellMoveCostDays(
   terrain: TerrainType,
   formation: TacticalFormation,
-  isRetreat = false
+  isRetreat = false,
+  isDiagonal = false
 ): number {
   // Cho phép vượt sông (water) bằng cách đóng bè mảng nhưng tốn nhiều thời gian (moveCost = 5.2)
   const rawTerrainCost =
@@ -219,7 +233,8 @@ export function calculateCellMoveCostDays(
       : TERRAIN_DEFINITIONS[terrain]?.moveSpeedCost || 1.0;
 
   const speedFactor = getFormationTerrainSpeedFactor(formation, terrain, isRetreat);
-  return Math.max(0.015, Number(((BASE_CELL_DAYS * rawTerrainCost) / speedFactor).toFixed(4)));
+  const diagMult = isDiagonal ? Math.SQRT2 : 1.0;
+  return Math.max(0.015, Number((((BASE_CELL_DAYS * rawTerrainCost) / speedFactor) * diagMult).toFixed(4)));
 }
 
 export function createMarchPathCell(
@@ -227,13 +242,14 @@ export function createMarchPathCell(
   row: number,
   formation: TacticalFormation,
   prevCumulativeDays = 0,
-  isRetreat = false
+  isRetreat = false,
+  isDiagonal = false
 ): MarchPathCell {
   const { minX, minY, maxX, maxY } = cellToCoord(col, row);
   const x = Number(((minX + maxX) / 2).toFixed(4));
   const y = Number(((minY + maxY) / 2).toFixed(4));
   const terrain = getGridTerrain(col, row);
-  const moveCostDays = calculateCellMoveCostDays(terrain, formation, isRetreat);
+  const moveCostDays = calculateCellMoveCostDays(terrain, formation, isRetreat, isDiagonal);
   const cumulativeDays = Number((prevCumulativeDays + moveCostDays).toFixed(3));
   // Lương thảo tiêu hao: mỗi quân 0.15 lương/ngày trên đường hành quân
   const troops = Math.max(1, formation.totalTroops);
@@ -357,7 +373,8 @@ export function appendCellsToMarchPath(
       }
     }
 
-    const cellObj = createMarchPathCell(pt.col, pt.row, formation, cumDays, isRetreat);
+    const isDiag = Boolean(prev && prev.col !== pt.col && prev.row !== pt.row);
+    const cellObj = createMarchPathCell(pt.col, pt.row, formation, cumDays, isRetreat, isDiag);
     cumDays = cellObj.cumulativeDays;
     nextCells.push(cellObj);
   }
@@ -430,7 +447,7 @@ export function analyzeMarchRoute(
     let minDist = Infinity;
     for (const city of cities) {
       if (city.faction === 'ming' && city.troops > 0) {
-        const d = Math.hypot(city.x - primaryEndCell.x, city.y - primaryEndCell.y);
+        const d = mapDistPct(city.x, city.y, primaryEndCell.x, primaryEndCell.y);
         if (d <= 2.4 && d < minDist) {
           minDist = d;
           nearbyEnemyCity = city;

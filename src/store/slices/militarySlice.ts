@@ -3,8 +3,9 @@ import { INITIAL_GENERALS } from '../../data/generalsData';
 import { notify } from '../dialogStore';
 import type { Resources, ScoutMission, PendingRefugeeWave } from '../../types';
 import { CAMP_CAPACITY_BY_LEVEL } from '../../types';
-import { getBasePopulationCap } from '../../data/regionBuildings';
+import { getBarracksTrainingSpec, getBasePopulationCap } from '../../data/regionBuildings';
 import { findShortestScoutPath } from '../../utils/scoutPathfinding';
+import { getCalendarAbsDay } from '../../utils/timelineUtils';
 
 export function createInitialRefugeeWave(): PendingRefugeeWave {
   return {
@@ -27,8 +28,9 @@ import { formatRemainingDays } from '../../utils/formatters';
 import {
   TRAINABLE_BRANCH_KEYS,
   canGeneralTrainBranch,
-  deductFromTrainedRoster,
   getCityTrainedRoster,
+  mergeTrainedRoster,
+  takeFromTrainedRoster,
 } from '../../utils/armyCompositionUtils';
 import { TACTICAL_UNIT_CONFIGS } from '../../types/armyFormation';
 import type { MilitarySlice, GameStore } from './types';
@@ -152,6 +154,7 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
   pendingRefugees: [createInitialRefugeeWave()],
   activeRefugeeModal: null,
   isRefugeeModalOpen: false,
+  lastRefugeeRecruitDay: -99,
   hasUprising: false,
 
   assignGeneralToCity: (generalId, cityId) => set((state) => ({
@@ -261,20 +264,38 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
       return state;
     }
 
+    const barracksSpec = getBarracksTrainingSpec(state.regionLayouts?.[cityId]);
+    if (traineesCount > barracksSpec.maxBatch) {
+      notify.error(`Trại luyện binh hiện tại chỉ thao luyện tối đa ${barracksSpec.maxBatch} binh sĩ mỗi đợt!`);
+      return state;
+    }
+    const effectiveTotalDays =
+      totalDays > 1 ? Math.max(7, totalDays - barracksSpec.daysReduction) : totalDays;
+
     const weaponsUsed = weaponsNeeded ?? deductWeaponsFromPool(state.resources, traineesCount);
+    const horsesNeeded = targetRoster
+      ? Math.max(0, Math.floor((targetRoster.cavalry ?? 0) + (targetRoster.scout ?? 0)))
+      : 0;
+    const elephantsNeeded = targetRoster ? Math.max(0, Math.floor(targetRoster.elephant ?? 0)) : 0;
     const nextSwords = Math.max(0, state.resources.swords - weaponsUsed.swords);
     const nextBows = Math.max(0, state.resources.bows - weaponsUsed.bows);
     const nextSpears = Math.max(0, state.resources.spears - weaponsUsed.spears);
+    const nextHorses = Math.max(0, state.resources.horses - horsesNeeded);
+    const nextElephants = Math.max(0, state.resources.elephants - elephantsNeeded);
 
     const updatedCities = state.cities.map(c => {
       if (c.id !== cityId || !c.population) return c;
+      const swapResult =
+        actualSwapped > 0
+          ? takeFromTrainedRoster(getCityTrainedRoster(c.population), actualSwapped)
+          : null;
 
       return {
         ...c,
         population: {
           ...c.population,
           combatTroops: c.population.combatTroops - actualSwapped,
-          trainedRoster: actualSwapped > 0 ? deductFromTrainedRoster(getCityTrainedRoster(c.population), actualSwapped) : c.population.trainedRoster,
+          trainedRoster: swapResult ? swapResult.remaining : c.population.trainedRoster,
           idleLaborers: c.population.idleLaborers - takenFromIdle,
           // Binh sĩ rảnh rỗi tự động thế chỗ vào đồn điền và lò rèn ngay lập tức
           // Giữ nguyên 100% nhân lực làm việc để công việc không bị đình trệ
@@ -287,11 +308,14 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
           traineesCount,
           targetRoster,
           swappedCount: actualSwapped,
+          swappedRoster: swapResult?.taken,
           takenFromFarm,
           takenFromForge,
           weaponsUsed,
-          totalDays,
-          remainingDays: totalDays,
+          horsesUsed: horsesNeeded,
+          elephantsUsed: elephantsNeeded,
+          totalDays: effectiveTotalDays,
+          remainingDays: effectiveTotalDays,
         }
       };
     });
@@ -304,6 +328,8 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
         bows: nextBows,
         spears: nextSpears,
         weapons: nextSwords + nextBows + nextSpears,
+        horses: nextHorses,
+        elephants: nextElephants,
       }
     };
   }),
@@ -313,16 +339,21 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
     const targetCity = state.cities.find(c => c.id === cityId);
     if (!targetCity || !targetCity.training || !targetCity.population) return state;
 
-    const { traineesCount, swappedCount, takenFromFarm = 0, takenFromForge = 0, weaponsUsed } = targetCity.training;
+    const { traineesCount, swappedCount, swappedRoster, takenFromFarm = 0, takenFromForge = 0, weaponsUsed, horsesUsed = 0, elephantsUsed = 0 } = targetCity.training;
     const takenFromIdle = Math.max(0, traineesCount - takenFromFarm - takenFromForge);
 
     const updatedCities = state.cities.map(c => {
       if (c.id !== cityId || !c.population) return c;
+      const restoredRoster =
+        swappedCount > 0 && swappedRoster
+          ? mergeTrainedRoster(getCityTrainedRoster(c.population), swappedRoster, 1)
+          : c.population.trainedRoster;
       return {
         ...c,
         population: {
           ...c.population,
           combatTroops: c.population.combatTroops + swappedCount,
+          trainedRoster: restoredRoster,
           idleLaborers: c.population.idleLaborers + takenFromIdle,
           // Khi hủy thao luyện, tráng phu trở về vị trí cũ, trả nghĩa binh về hàng ngũ dự bị
           farmLaborers: c.population.farmLaborers,
@@ -349,6 +380,8 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
         bows: nextBows,
         spears: nextSpears,
         weapons: nextSwords + nextBows + nextSpears,
+        horses: state.resources.horses + horsesUsed,
+        elephants: state.resources.elephants + elephantsUsed,
       }
     };
   }),
@@ -589,7 +622,13 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
           notify.success(
             `Toán thám mã (${arr.scoutCount} quân) đã vượt đèo lội suối thâm nhập thành công vào ${arr.targetCityName}! Bản đồ 3D khu vực đã được mở khóa.`
           );
-          queueMicrotask(() => get().markRegionScouted(arr.targetCityId));
+          const targetCity = citiesMap.get(arr.targetCityId);
+          queueMicrotask(() => {
+            get().markRegionScouted(arr.targetCityId);
+            if (targetCity?.districtId && targetCity.districtId !== arr.targetCityId) {
+              get().markRegionScouted(targetCity.districtId);
+            }
+          });
         });
       }
 
@@ -745,8 +784,11 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
     if (!city || !city.population) return { success: false, message: 'Không tìm thấy căn cứ tiếp nhận!' };
 
     const pop = city.population;
-    const currentCityPop = (pop.combatTroops || 0) + (pop.idleLaborers || 0) + (pop.farmLaborers || 0) + 
-                           (pop.forgeLaborers || 0) + (pop.swappedCombatants || 0) + (pop.unfitPopulation || 0) + 
+    const deployedTroops = (state.formations || [])
+      .filter((f) => f.faction !== 'ming' && f.cityId === city.id)
+      .reduce((sum, f) => sum + (f.totalTroops || 0), 0);
+    const currentCityPop = (pop.combatTroops || 0) + deployedTroops + (pop.idleLaborers || 0) + (pop.farmLaborers || 0) + 
+                           (pop.forgeLaborers || 0) + (pop.unfitPopulation || 0) + 
                            (city.training?.traineesCount || 0);
     const layout = state.regionLayouts[city.id];
     const baseCap = layout
@@ -892,6 +934,14 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
     if (state.evacuationDaysRemaining > 0) {
       return { success: false, message: 'Căn cứ đang sơ tán lên Chí Linh, chưa thể mở cổng chiêu mộ lưu dân!' };
     }
+    const absDay = getCalendarAbsDay(state.year, state.month, state.day);
+    const daysSince = absDay - (state.lastRefugeeRecruitDay ?? -99);
+    if (daysSince < 7) {
+      return {
+        success: false,
+        message: `Cần chờ ${7 - daysSince} ngày nữa mới có thể tiếp tục phái người chiêu mộ lưu dân!`,
+      };
+    }
     if (state.resources.food < 20) {
       return { success: false, message: 'Cần ít nhất 20 thạch lương thảo làm lộ phí chiêu mộ hào kiệt!' };
     }
@@ -935,23 +985,40 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
     };
 
     set(curr => ({
+      lastRefugeeRecruitDay: absDay,
       resources: {
         ...curr.resources,
         food: curr.resources.food - 20,
       },
+      suspicion: Math.min(100, curr.suspicion + 1.5),
       pendingRefugees: [newWave, ...curr.pendingRefugees],
     }));
 
-    notify.success(`Nghĩa sĩ đã dẫn đường cho đoàn ${totalCount} người từ ${picked.name} về trước cổng trại Lam Sơn!`);
+    notify.success(`Nghĩa sĩ đã dẫn đường cho đoàn ${totalCount} người từ ${picked.name} về trước cổng trại Lam Sơn! (+1.5% nghi ngờ)`);
     return { success: true, message: `Đã chiêu tập được đoàn ${totalCount} người!` };
   },
 
   // Phất cờ khởi nghĩa (Dựng cờ Bình Định Vương - Bước ngoặt lịch sử)
   triggerUprising: () => {
+    const state = get();
+    if (state.hasUprising) {
+      return { success: false, message: 'Nghĩa quân Lam Sơn đã Phất Cờ Khởi Nghĩa rồi!' };
+    }
+    const lamSonLayout = state.regionLayouts?.lam_son;
+    const mainHall = lamSonLayout?.buildings.find(b => b.type === 'main_hall' && b.status === 'active');
+    const mainLvl = mainHall?.level ?? 0;
+    const { troops, food, weapons, morale } = state.resources;
+    if (mainLvl < 4 || troops < 300 || food < 3000 || weapons < 250 || morale < 60) {
+      return {
+        success: false,
+        message: 'Cần Nhà Chính Cấp 4 và đủ >= 300 quân, 3.000 lương, 250 khí giới, 60% sĩ khí mới có thể Phất Cờ Khởi Nghĩa!',
+      };
+    }
+
     let result = { success: false, message: '' };
-    set((state) => {
+    set((curr) => {
       // Mở khóa toàn bộ danh tướng gia nhập đợt Khởi nghĩa 1418
-      const updatedGenerals = state.generals.map(g => {
+      const updatedGenerals = curr.generals.map(g => {
         if (!g.joinYear || g.joinYear <= 1418) {
           return { ...g, unlocked: true };
         }
@@ -964,7 +1031,7 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
         id: `uprising_${Date.now()}`,
         type: 'combat' as const,
         title: 'Phất Cờ Khởi Nghĩa Lam Sơn (Mậu Tuất 1418)',
-        dateStr: `Ngày ${state.day}/${state.month}/${state.year}`,
+        dateStr: `Ngày ${curr.day}/${curr.month}/${curr.year}`,
         description: 'Lê Lợi xưng Bình Định Vương, truyền Hịch Khởi Nghĩa khắp bốn phương! Các anh hùng hào kiệt Đinh Liệt, Lê Thạch, Lê Khôi, Nguyễn Xí... đồng loạt tụ nghĩa dưới ngọn cờ Lam Sơn. Toàn quân bước vào Thời Chiến toàn diện!',
         read: false,
         timestamp: Date.now(),
@@ -973,13 +1040,14 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
       result = { success: true, message: 'Phất cờ khởi nghĩa thành công!' };
 
       return {
+        hasUprising: true,
         isWarMode: true,
         generals: updatedGenerals,
         resources: {
-          ...state.resources,
+          ...curr.resources,
           morale: 100,
         },
-        militaryNotices: [notice, ...state.militaryNotices],
+        militaryNotices: [notice, ...curr.militaryNotices],
       };
     });
     return result;

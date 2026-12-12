@@ -78,3 +78,12 @@ globalThis.document = {
   documentElement: { style: {} },
 };
 globalThis.navigator = { userAgent: 'node', platform: 'Win32' };
+if (typeof globalThis.Image === 'undefined') {
+  globalThis.Image = class MockImage {
+    src = '';
+    width = 0;
+    height = 0;
+    onload = null;
+    onerror = null;
+  };
+}

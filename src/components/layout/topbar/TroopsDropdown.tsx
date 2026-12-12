@@ -87,10 +87,12 @@ export const TroopsDropdown: React.FC = React.memo(() => {
       }
     });
 
-    // Quân nhân đã biên chế trong các đạo quân
+    // Quân nhân đã biên chế trong các đạo quân Lam Sơn
     let formationTroops = 0;
     formations.forEach(f => {
-      formationTroops += f.totalTroops || 0;
+      if (f.faction !== 'ming') {
+        formationTroops += f.totalTroops || 0;
+      }
     });
 
     // Tổng quân số tác chiến (dự bị tại căn cứ + trong đạo quân)
@@ -132,6 +134,7 @@ export const TroopsDropdown: React.FC = React.memo(() => {
     let formOtherTroops = 0;
 
     formations.forEach(f => {
+      if (f.faction === 'ming') return;
       const seen = new Set<string>();
       f.grid.forEach(row => {
         row.forEach(cell => {

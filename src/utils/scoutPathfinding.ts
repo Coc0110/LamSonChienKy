@@ -179,7 +179,7 @@ export function findShortestScoutPath(
 
   let targetNode: NodeRecord | null = null;
   let steps = 0;
-  const maxSteps = 12000;
+  const maxSteps = 30000;
 
   while (openHeap.size > 0 && steps++ < maxSteps) {
     const current = openHeap.pop()!;
@@ -244,9 +244,22 @@ export function findShortestScoutPath(
     }
     rawCells.reverse();
   } else {
-    // Dự phòng trường hợp bị cô lập hoàn toàn: Đường thẳng trực tiếp
-    rawCells.push({ col: startCell.col, row: startCell.row });
-    rawCells.push({ col: goalCell.col, row: goalCell.row });
+    // Dự phòng khi không tìm được đường vòng: nội suy từng ô dọc đường thẳng để tránh dịch chuyển tức thời
+    const stepCount = Math.max(
+      1,
+      Math.abs(goalCell.col - startCell.col),
+      Math.abs(goalCell.row - startCell.row)
+    );
+    let prevKey = '';
+    for (let i = 0; i <= stepCount; i++) {
+      const t = i / stepCount;
+      const c = Math.round(startCell.col + (goalCell.col - startCell.col) * t);
+      const r = Math.round(startCell.row + (goalCell.row - startCell.row) * t);
+      const key = `${c},${r}`;
+      if (key === prevKey) continue;
+      prevKey = key;
+      rawCells.push({ col: c, row: r });
+    }
   }
 
   // Chuyển đổi sang mảng MarchPathCell hoàn chỉnh
@@ -261,8 +274,9 @@ export function findShortestScoutPath(
     if (idx > 0) {
       const prev = rawCells[idx - 1];
       const isDiag = prev.col !== cell.col && prev.row !== cell.row;
-      const baseCost = getScoutCellMoveCostDays(cell.col, cell.row);
-      moveCostDays = Number((baseCost * (isDiag ? 1.4142 : 1.0)).toFixed(4));
+      const rawMoveCost = getScoutCellMoveCostDays(cell.col, cell.row);
+      const baseCost = Number.isFinite(rawMoveCost) ? rawMoveCost : BASE_CELL_DAYS * 3.0;
+      moveCostDays = Number((baseCost * (isDiag ? Math.SQRT2 : 1.0)).toFixed(4));
     }
 
     cumulativeDays += moveCostDays;

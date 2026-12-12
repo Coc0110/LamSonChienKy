@@ -14,6 +14,7 @@ import type { DistrictInfo } from '../../types/map';
 import districtData from '../../data/districtPolygons.json';
 import { getGridTerrainAt } from '../../data/terrainGrid';
 import { getFormationMapPos } from '../../utils/marchPathUtils';
+import { EMPTY_ROSTER, buildLayersFromRoster, takeFromTrainedRoster, rosterTotal } from '../../utils/armyCompositionUtils';
 import {
   advanceMingCampaign,
   decodeClueToFragment,
@@ -39,9 +40,12 @@ function getTotalDays(day: number, month: number, year: number): number {
 function getHighestWatchtowerLevel(state: GameStore): number {
   let maxLv = 1;
   const layouts = state.regionLayouts || {};
-  for (const layout of Object.values(layouts)) {
+  for (const city of state.cities || []) {
+    if (city.faction !== 'lam_son') continue;
+    const layout = layouts[city.id];
+    if (!layout) continue;
     for (const b of layout.buildings || []) {
-      if (b.type === 'watchtower') {
+      if (b.type === 'watchtower' && b.status === 'active') {
         maxLv = Math.max(maxLv, b.level || 1);
       }
     }
@@ -112,11 +116,11 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     let nextStreams = [...state.inkStreams];
     let nextSelectedId = state.selectedInkStreamId;
 
-    // Ensure Lam Son player ink streams exist (sync from active formations or create starter streams)
+    // Ensure Lam Son player ink streams exist (sync from real formations or real base reserve)
     const hasPlayerStream = nextStreams.some(s => s.faction === 'lam_son' && s.troops > 0);
     if (!hasPlayerStream && lamSonBase) {
       const playerFormations = state.formations.filter(
-        f => f.faction === 'lam_son' && f.totalTroops > 0
+        f => (f.faction ?? 'lam_son') === 'lam_son' && f.totalTroops > 0
       );
 
       if (playerFormations.length > 0) {
@@ -148,17 +152,17 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
           });
         }
       } else {
-        const baseTroops = Math.max(600, lamSonBase.troops || 1200);
-        const mainTroops = Math.round(baseTroops * 0.65);
-        const scoutTroops = Math.max(200, baseTroops - mainTroops);
-        nextStreams.push(
-          {
+        const realPool = Math.max(0, lamSonBase.population?.combatTroops ?? lamSonBase.troops ?? 0);
+        if (realPool > 0) {
+          const mainTroops = Math.round(realPool * 0.65);
+          const scoutTroops = Math.max(0, realPool - mainTroops);
+          nextStreams.push({
             id: 'ink_ls_main',
             name: 'Trung Quân Lam Sơn',
             faction: 'lam_son',
             role: 'combat',
             troops: mainTroops,
-            maxTroops: mainTroops,
+            maxTroops: Math.max(1, mainTroops),
             morale: 100,
             supplyLevel: 100,
             stamina: 100,
@@ -169,26 +173,28 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
             ambushCharge: 0,
             isSupplyCut: false,
             isTrapped: false,
-          },
-          {
-            id: 'ink_ls_vanguard',
-            name: 'Tiền Quân Phục Kích',
-            faction: 'lam_son',
-            role: 'combat',
-            troops: scoutTroops,
-            maxTroops: scoutTroops,
-            morale: 100,
-            supplyLevel: 100,
-            stamina: 100,
-            formMode: 'narrow',
-            speedMode: 'normal',
-            trail: [{ x: Math.min(96, lamSonBase.x + 1.2), y: Math.max(4, lamSonBase.y - 0.8) }],
-            waypoints: [],
-            ambushCharge: 0,
-            isSupplyCut: false,
-            isTrapped: false,
+          });
+          if (scoutTroops > 0) {
+            nextStreams.push({
+              id: 'ink_ls_vanguard',
+              name: 'Tiền Quân Phục Kích',
+              faction: 'lam_son',
+              role: 'combat',
+              troops: scoutTroops,
+              maxTroops: scoutTroops,
+              morale: 100,
+              supplyLevel: 100,
+              stamina: 100,
+              formMode: 'narrow',
+              speedMode: 'normal',
+              trail: [{ x: Math.min(96, lamSonBase.x + 1.2), y: Math.max(4, lamSonBase.y - 0.8) }],
+              waypoints: [],
+              ambushCharge: 0,
+              isSupplyCut: false,
+              isTrapped: false,
+            });
           }
-        );
+        }
       }
     }
 
@@ -199,9 +205,10 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     let nextCampaigns = [...state.mingCampaigns];
     let nextClues = [...state.intelClues];
     let nextSeed = state.inkCampaignSeed;
+    let nextCities = state.cities;
 
     const hasActiveMing = nextCampaigns.some(c => c.active) && nextStreams.some(s => s.faction === 'ming' && s.troops > 0);
-    if (!hasActiveMing) {
+    if (!hasActiveMing && state.cities.some(c => c.faction === 'ming' && c.troops > 0)) {
       nextSeed += 37;
       const dateLabel = formatDateLabel(state.day, state.month, state.year);
       const totalDays = getTotalDays(state.day, state.month, state.year);
@@ -212,12 +219,26 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
         ALL_DISTRICTS,
         nextSeed
       );
-      nextCampaigns = [...nextCampaigns.filter(c => c.active), plan];
-      nextStreams = [...nextStreams, ...mingStreams];
-      nextClues = [initialClue, ...nextClues];
+      const sourceCity = state.cities.find(c => c.id === plan.sourceCityId && c.faction === 'ming');
+      const cappedTroops = sourceCity ? Math.min(sourceCity.troops, plan.initialTroops) : 0;
+      if (cappedTroops > 0) {
+        const adjustedStreams = mingStreams.map(ms =>
+          ms.id === plan.mainStreamId
+            ? { ...ms, troops: cappedTroops, maxTroops: cappedTroops }
+            : ms
+        );
+        const adjustedPlan: MingCampaignPlan = { ...plan, initialTroops: cappedTroops };
+        nextCities = state.cities.map(c =>
+          c.id === plan.sourceCityId ? { ...c, troops: Math.max(0, c.troops - cappedTroops) } : c
+        );
+        nextCampaigns = [...nextCampaigns.filter(c => c.active), adjustedPlan];
+        nextStreams = [...nextStreams, ...adjustedStreams];
+        nextClues = [initialClue, ...nextClues];
+      }
     }
 
     set({
+      cities: nextCities,
       inkStreams: nextStreams,
       mingCampaigns: nextCampaigns,
       intelClues: nextClues,
@@ -419,22 +440,62 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
 
   spawnNewMingCampaign: () => {
     const state = get();
+    // Hoàn trả binh lực Minh đang còn ngoài đồng về thành xuất phát trước khi phát động chiến dịch mới
+    const refundedByCity = new Map<string, number>();
+    for (const camp of state.mingCampaigns) {
+      if (!camp.active) continue;
+      for (const s of state.inkStreams) {
+        if (
+          s.faction === 'ming' &&
+          s.role === 'combat' &&
+          s.troops > 0 &&
+          (s.id === camp.mainStreamId ||
+            s.id === camp.branchStreamId ||
+            s.parentStreamId === camp.mainStreamId ||
+            s.parentStreamId === camp.branchStreamId)
+        ) {
+          refundedByCity.set(camp.sourceCityId, (refundedByCity.get(camp.sourceCityId) ?? 0) + Math.round(s.troops));
+        }
+      }
+    }
+    const restoredCities = state.cities.map(c => {
+      const ref = refundedByCity.get(c.id) ?? 0;
+      return ref > 0 && c.faction === 'ming' ? { ...c, troops: c.troops + ref } : c;
+    });
+    if (!restoredCities.some(c => c.faction === 'ming' && c.troops > 0)) {
+      notify.info('Toàn bộ đồn thành quân Minh đã trống, không thể phát động thêm chiến dịch.');
+      return;
+    }
+
     const nextSeed = state.inkCampaignSeed + 97;
     const dateLabel = formatDateLabel(state.day, state.month, state.year);
     const totalDays = getTotalDays(state.day, state.month, state.year);
     const { plan, streams: mingStreams, initialClue } = generateDynamicMingCampaign(
-      state.cities,
+      restoredCities,
       totalDays,
       dateLabel,
       ALL_DISTRICTS,
       nextSeed
     );
 
+    const sourceCity = restoredCities.find(c => c.id === plan.sourceCityId && c.faction === 'ming');
+    const cappedTroops = sourceCity ? Math.min(sourceCity.troops, plan.initialTroops) : 0;
+    const adjustedStreams = mingStreams.map(ms =>
+      ms.id === plan.mainStreamId
+        ? { ...ms, troops: cappedTroops, maxTroops: cappedTroops }
+        : ms
+    );
+    const adjustedPlan: MingCampaignPlan = { ...plan, initialTroops: cappedTroops };
+    const nextCities = restoredCities.map(c =>
+      c.id === plan.sourceCityId ? { ...c, troops: Math.max(0, c.troops - cappedTroops) } : c
+    );
+
     const playerOnly = state.inkStreams.filter(s => s.faction === 'lam_son');
     set({
+      cities: nextCities,
       inkCampaignSeed: nextSeed,
-      mingCampaigns: [plan],
-      inkStreams: [...playerOnly, ...mingStreams],
+      mingCampaigns: [adjustedPlan],
+      inkStreams: [...playerOnly, ...adjustedStreams],
       intelClues: [initialClue, ...state.intelClues],
       mapFragments: [],
     });
@@ -451,6 +512,18 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     let workingStreams = state.inkStreams;
     const nextCampaigns: MingCampaignPlan[] = [];
     const newClues: IntelClue[] = [];
+    let defeatedCampaignsCount = 0;
+
+    // Lưu mapping streamId -> formationId trước khi tách nhánh/xóa dòng wiped
+    const streamToFormId = new Map<string, string>();
+    const initialLinkedFormIds = new Set<string>();
+    for (const s of workingStreams) {
+      const resolved = s.formationId || (s.parentStreamId ? streamToFormId.get(s.parentStreamId) : undefined);
+      if (resolved) {
+        streamToFormId.set(s.id, resolved);
+        initialLinkedFormIds.add(resolved);
+      }
+    }
 
     for (const camp of state.mingCampaigns) {
       if (!camp.active) {
@@ -459,13 +532,29 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       }
       const adv = advanceMingCampaign(camp, workingStreams, totalDays, ALL_DISTRICTS);
       workingStreams = adv.streams;
-      const stillHasMing = workingStreams.some(
-        s => s.faction === 'ming' && s.troops > 0 && (s.id === adv.plan.mainStreamId || s.id === adv.plan.branchStreamId)
-      );
-      nextCampaigns.push({ ...adv.plan, active: stillHasMing });
+      nextCampaigns.push({ ...adv.plan });
     }
 
     const simResult = stepInkStreams(workingStreams, deltaDays, (x, y) => getGridTerrainAt(x, y));
+
+    // Đánh dấu trạng thái active của từng chiến dịch Minh sau khi giao chiến (giữ cả cánh bị chẻ đôi!)
+    for (let idx = 0; idx < nextCampaigns.length; idx++) {
+      const camp = nextCampaigns[idx];
+      if (!camp.active) continue;
+      const stillHasMing = simResult.streams.some(
+        s =>
+          s.faction === 'ming' &&
+          s.troops > 0 &&
+          (s.id === camp.mainStreamId ||
+            s.id === camp.branchStreamId ||
+            s.parentStreamId === camp.mainStreamId ||
+            s.parentStreamId === camp.branchStreamId)
+      );
+      if (!stillHasMing) {
+        defeatedCampaignsCount += 1;
+        nextCampaigns[idx] = { ...camp, active: false };
+      }
+    }
 
     // Passive watchtower intel trickle
     const watchtowerLv = getHighestWatchtowerLevel(state);
@@ -495,29 +584,62 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       notify.info(msg);
     }
 
-    // Sync linked TacticalFormation troop counts if any
+    // Tổng hợp tất cả dòng/nhánh (gồm cả nhánh bị tách) về formationId gốc và đồng bộ wiped (0 quân)
+    for (const s of simResult.streams) {
+      if (s.formationId) {
+        streamToFormId.set(s.id, s.formationId);
+        initialLinkedFormIds.add(s.formationId);
+      } else if (s.parentStreamId && streamToFormId.has(s.parentStreamId)) {
+        const rootFormId = streamToFormId.get(s.parentStreamId)!;
+        streamToFormId.set(s.id, rootFormId);
+        initialLinkedFormIds.add(rootFormId);
+      }
+    }
+
+    const aggregated = new Map<string, { troops: number; moraleWeighted: number; head?: InkPoint }>();
+    for (const s of simResult.streams) {
+      const formId = s.formationId || streamToFormId.get(s.id);
+      if (!formId || s.troops <= 0) continue;
+      const prevAgg = aggregated.get(formId) ?? { troops: 0, moraleWeighted: 0 };
+      const nextT = prevAgg.troops + s.troops;
+      aggregated.set(formId, {
+        troops: nextT,
+        moraleWeighted: prevAgg.moraleWeighted + s.morale * s.troops,
+        head: s.trail[s.trail.length - 1] ?? prevAgg.head,
+      });
+    }
+
     let nextFormations = state.formations;
     let formationsChanged = false;
-    const byFormationId = new Map<string, InkStream>();
-    for (const s of simResult.streams) {
-      if (s.formationId) byFormationId.set(s.formationId, s);
-    }
-    if (byFormationId.size > 0) {
+    let inkWarCasualties = 0;
+    if (initialLinkedFormIds.size > 0) {
       nextFormations = state.formations.map(f => {
-        const linked = byFormationId.get(f.id);
-        if (!linked) return f;
-        const head = linked.trail[linked.trail.length - 1];
-        const linkedTroops = Math.round(linked.troops);
-        if (linkedTroops === f.totalTroops && Math.round(linked.morale) === Math.round(f.morale ?? 100)) {
+        if (!initialLinkedFormIds.has(f.id)) return f;
+        const agg = aggregated.get(f.id);
+        const nextTroops = agg ? Math.round(agg.troops) : 0;
+        const nextMorale = agg && agg.troops > 0 ? Math.round(agg.moraleWeighted / agg.troops) : 0;
+        if (nextTroops === f.totalTroops && nextMorale === Math.round(f.morale ?? 100)) {
           return f;
         }
         formationsChanged = true;
+        if (nextTroops < f.totalTroops) {
+          inkWarCasualties += f.totalTroops - nextTroops;
+        }
+        const deltaLoss = Math.max(0, f.totalTroops - nextTroops);
+        const updatedRoster =
+          nextTroops <= 0
+            ? { ...EMPTY_ROSTER }
+            : f.roster && deltaLoss > 0
+              ? takeFromTrainedRoster(f.roster, Math.min(deltaLoss, f.totalTroops)).remaining
+              : f.roster;
         return {
           ...f,
-          totalTroops: linkedTroops,
-          morale: Math.round(linked.morale),
-          ...(head && f.mapPosition
-            ? { mapPosition: { ...f.mapPosition, x: head.x, y: head.y } }
+          totalTroops: updatedRoster && nextTroops > 0 ? Math.max(nextTroops, rosterTotal(updatedRoster)) : nextTroops,
+          ...(updatedRoster ? { roster: updatedRoster, layers: buildLayersFromRoster(updatedRoster) } : {}),
+          morale: nextMorale,
+          status: nextTroops <= 0 ? ('idle' as const) : f.status,
+          ...(agg?.head && f.mapPosition
+            ? { mapPosition: { ...f.mapPosition, x: agg.head.x, y: agg.head.y } }
             : {}),
         };
       });
@@ -529,6 +651,22 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       intelClues: newClues.length > 0 ? [...newClues, ...state.intelClues] : state.intelClues,
       inkPassiveClueTimer: nextTimer,
       ...(formationsChanged ? { formations: nextFormations } : {}),
+      ...(inkWarCasualties > 0
+        ? {
+            resources: {
+              ...state.resources,
+              troops: Math.max(0, state.resources.troops - inkWarCasualties),
+            },
+          }
+        : {}),
+      ...(defeatedCampaignsCount > 0
+        ? {
+            campaignStats: {
+              ...state.campaignStats,
+              raidsRepelled: (state.campaignStats?.raidsRepelled ?? 0) + defeatedCampaignsCount,
+            },
+          }
+        : {}),
     });
   },
 });

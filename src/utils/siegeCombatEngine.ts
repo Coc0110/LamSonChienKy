@@ -1,10 +1,18 @@
 import { TACTICAL_UNIT_CONFIGS, type TacticalFormation } from '../types/armyFormation';
+import type { General } from '../types';
 import type {
   BaseBuilding,
   RegionCombatUnit,
   RegionLayout,
   SiegeBattleState,
 } from '../types/region';
+import {
+  computeEliteBonus,
+  computeGeneralCombatBonus,
+  findBlockingWallOrGate,
+  getUnitCounterMultiplier,
+  scaleSquadAtk,
+} from './combatModifiers';
 
 type UnitKind = RegionCombatUnit['unitType'];
 
@@ -27,16 +35,29 @@ export function extractDeployPoolFromFormation(
     elephant: 0,
   };
 
-  for (const row of formation.grid) {
-    for (const cell of row) {
-      if (!cell) continue;
-      if (cell.row !== cell.rootRow || cell.col !== cell.rootCol) continue;
-      const count = TACTICAL_UNIT_CONFIGS[cell.type]?.cost.combatTroops || 1;
-      if (cell.type === 'swordsman') pool.swordsman += count;
-      else if (cell.type === 'spearman') pool.spearman += count;
-      else if (cell.type === 'archer') pool.archer += count;
-      else if (cell.type === 'cavalry') pool.cavalry += count;
-      else if (cell.type === 'elephant') pool.elephant += count;
+  const r = formation.roster;
+  const rosterSum = r
+    ? (r.swordsman || 0) + (r.spearman || 0) + (r.archer || 0) + (r.cavalry || 0) + (r.elephant || 0)
+    : 0;
+
+  if (r && rosterSum > 0) {
+    pool.swordsman = Math.max(0, r.swordsman || 0);
+    pool.spearman = Math.max(0, r.spearman || 0);
+    pool.archer = Math.max(0, r.archer || 0);
+    pool.cavalry = Math.max(0, r.cavalry || 0);
+    pool.elephant = Math.max(0, r.elephant || 0);
+  } else {
+    for (const row of formation.grid) {
+      for (const cell of row) {
+        if (!cell) continue;
+        if (cell.row !== cell.rootRow || cell.col !== cell.rootCol) continue;
+        const count = (TACTICAL_UNIT_CONFIGS[cell.type]?.cost.combatTroops || 1) * (cell.multiplier || 1);
+        if (cell.type === 'swordsman') pool.swordsman += count;
+        else if (cell.type === 'spearman') pool.spearman += count;
+        else if (cell.type === 'archer') pool.archer += count;
+        else if (cell.type === 'cavalry') pool.cavalry += count;
+        else if (cell.type === 'elephant') pool.elephant += count;
+      }
     }
   }
 
@@ -55,7 +76,12 @@ export function createSiegeBattle(
   targetCityName: string,
   formation: TacticalFormation,
   enemyLayout: RegionLayout,
-  enemyTroops: number
+  enemyTroops: number,
+  combatOpts?: {
+    generals?: General[];
+    eliteTroops?: number;
+    totalBaseTroops?: number;
+  }
 ): SiegeBattleState {
   const clonedLayout: RegionLayout = {
     ...enemyLayout,
@@ -65,15 +91,15 @@ export function createSiegeBattle(
   const units: RegionCombatUnit[] = [];
   const gs = enemyLayout.gridSize || 32;
   const center = gs / 2;
-  const troopScale = Math.max(1.3, Math.min(3.2, enemyTroops / 1000));
-  const garrisonCount = Math.min(14, Math.max(6, Math.round(enemyTroops / 250)));
+  const troopScale = Math.max(1.15, Math.min(5.0, 0.85 + Math.sqrt(Math.max(100, enemyTroops) / 500) * 0.85));
+  const garrisonCount = Math.min(18, Math.max(5, Math.round(4 + Math.sqrt(Math.max(100, enemyTroops)) * 0.14)));
   for (let i = 0; i < garrisonCount; i++) {
     const kind: UnitKind = i % 4 === 0 ? 'cavalry' : i % 3 === 0 ? 'archer' : i % 2 === 0 ? 'spearman' : 'swordsman';
     const st = UNIT_STATS[kind];
     const angle = (i / garrisonCount) * Math.PI * 2;
     const radius = i % 2 === 0 ? 5.2 : 8.4;
     const scaledHp = Math.round(st.hp * troopScale);
-    const scaledSoldiers = Math.round(st.groupSize * Math.min(2.5, troopScale));
+    const scaledSoldiers = Math.round(st.groupSize * Math.min(2.8, troopScale));
     units.push({
       id: `ming_garrison_${i}`,
       faction: 'ming',
@@ -91,6 +117,13 @@ export function createSiegeBattle(
     });
   }
 
+  const genBonus = computeGeneralCombatBonus(formation.assignedGeneralIds, combatOpts?.generals);
+  const eliteBonus = computeEliteBonus(combatOpts?.eliteTroops ?? 0, Math.max(1, combatOpts?.totalBaseTroops ?? formation.totalTroops));
+  const combatModifiers = {
+    atkMul: Number((genBonus.atkMul * eliteBonus.atkMul).toFixed(3)),
+    hpMul: Number((genBonus.hpMul * eliteBonus.hpMul).toFixed(3)),
+  };
+
   return {
     id: `siege_${targetCityId}_${Date.now()}`,
     targetCityId,
@@ -106,6 +139,7 @@ export function createSiegeBattle(
     lootGold: 0,
     status: 'deploying',
     elapsedSeconds: 0,
+    combatModifiers,
   };
 }
 
@@ -126,6 +160,8 @@ export function deploySiegeUnit(
   const st = UNIT_STATS[unitType];
   const count = Math.min(st.groupSize, available);
   const ratio = count / st.groupSize;
+  const atkMul = state.combatModifiers?.atkMul ?? 1;
+  const hpMul = state.combatModifiers?.hpMul ?? 1;
 
   const newUnit: RegionCombatUnit = {
     id: `ls_siege_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
@@ -133,9 +169,9 @@ export function deploySiegeUnit(
     unitType,
     x: col + 0.5,
     z: row + 0.5,
-    hp: Math.round(st.hp * ratio),
-    maxHp: Math.round(st.hp * ratio),
-    atk: Math.max(8, Math.round(st.atk * ratio)),
+    hp: Math.round(st.hp * ratio * hpMul),
+    maxHp: Math.round(st.hp * ratio * hpMul),
+    atk: Math.max(8, Math.round(st.atk * ratio * atkMul)),
     range: st.range,
     speed: st.speed,
     attackCooldown: 0,
@@ -168,9 +204,9 @@ export function stepSiegeBattle(state: SiegeBattleState, dt: number): SiegeBattl
   let lootWeapons = state.lootWeapons;
   let lootGold = state.lootGold;
 
-  // 1. Chòi canh & bẫy chông phòng thủ
+  // 1. Chòi canh & bẫy chông phòng thủ (chỉ kích hoạt khi đang active)
   for (const b of buildings) {
-    if (b.status === 'destroyed') continue;
+    if (b.status !== 'active') continue;
     const bc = buildingCenter(b);
 
     if (b.type === 'watchtower') {
@@ -187,7 +223,8 @@ export function stepSiegeBattle(state: SiegeBattleState, dt: number): SiegeBattl
         (u) => u.faction === 'lam_son' && u.hp > 0 && Math.hypot(u.x - bc.x, u.z - bc.z) <= 0.9
       );
       if (victim) {
-        victim.hp = Math.max(0, victim.hp - 90 * b.level);
+        const trapDmg = [90, 170, 280][Math.min(2, Math.max(0, (b.level || 1) - 1))];
+        victim.hp = Math.max(0, victim.hp - trapDmg);
         victim.soldiers = Math.ceil((victim.hp / Math.max(1, victim.maxHp)) * victim.maxSoldiers);
         b.hp = 0;
         b.status = 'destroyed';
@@ -198,9 +235,10 @@ export function stepSiegeBattle(state: SiegeBattleState, dt: number): SiegeBattl
   // 2. Cập nhật từng đơn vị
   for (const u of units) {
     if (u.hp <= 0) continue;
+    const effectiveAtk = scaleSquadAtk(u.atk, u.soldiers, u.maxSoldiers);
 
     if (u.faction === 'lam_son') {
-      // Ưu tiên lính địch gần (< 3.5 ô) hoặc công trình (trừ tường nếu không chặn)
+      // Ưu tiên lính địch gần (< 3.5 ô) hoặc công trình (bị chặn bởi tường/cổng thành với quân cận chiến)
       let nearestUnit: RegionCombatUnit | null = null;
       let nearestUnitDist = 3.5;
       for (const other of units) {
@@ -215,26 +253,37 @@ export function stepSiegeBattle(state: SiegeBattleState, dt: number): SiegeBattl
       if (nearestUnit) {
         if (nearestUnitDist <= u.range) {
           if (u.attackCooldown <= 0) {
-            nearestUnit.hp = Math.max(0, nearestUnit.hp - u.atk);
+            const dmg = effectiveAtk * getUnitCounterMultiplier(u.unitType, nearestUnit.unitType);
+            nearestUnit.hp = Math.max(0, nearestUnit.hp - dmg);
             nearestUnit.soldiers = Math.ceil(
               (nearestUnit.hp / Math.max(1, nearestUnit.maxHp)) * nearestUnit.maxSoldiers
             );
             u.attackCooldown = 0.85;
           }
         } else {
-          const dx = nearestUnit.x - u.x;
-          const dz = nearestUnit.z - u.z;
-          u.x += (dx / nearestUnitDist) * u.speed * dt;
-          u.z += (dz / nearestUnitDist) * u.speed * dt;
+          const step = u.speed * dt;
+          const nextX = u.x + ((nearestUnit.x - u.x) / nearestUnitDist) * step;
+          const nextZ = u.z + ((nearestUnit.z - u.z) / nearestUnitDist) * step;
+          const wall = u.range < 3 ? findBlockingWallOrGate(u.x, u.z, nextX, nextZ, buildings) : null;
+          if (wall) {
+            if (u.attackCooldown <= 0) {
+              wall.hp = Math.max(0, wall.hp - effectiveAtk * 1.4);
+              u.attackCooldown = 0.85;
+              if (wall.hp <= 0) wall.status = 'destroyed';
+            }
+          } else {
+            u.x = nextX;
+            u.z = nextZ;
+          }
         }
         continue;
       }
 
-      // Tìm công trình địch (ưu tiên non-wall trước; nếu là tường/cổng gần nhất thì phá)
+      // Tìm công trình địch (ưu tiên non-wall trước; nếu gặp tường/cổng chắn đường thì công phá trước)
       let targetB: BaseBuilding | null = null;
       let bestDist = Infinity;
       const nonWalls = buildings.filter(
-        (b) => b.status !== 'destroyed' && b.type !== 'wall' && b.type !== 'spike_trap' && b.type !== 'road'
+        (b) => b.status !== 'destroyed' && b.type !== 'wall' && b.type !== 'gate' && b.type !== 'spike_trap' && b.type !== 'road'
       );
       const pool = nonWalls.length > 0 ? nonWalls : buildings.filter((b) => b.status !== 'destroyed' && b.type !== 'spike_trap' && b.type !== 'road');
 
@@ -249,10 +298,16 @@ export function stepSiegeBattle(state: SiegeBattleState, dt: number): SiegeBattl
 
       if (targetB) {
         const bc = buildingCenter(targetB);
+        const blocker = u.range < 3 ? findBlockingWallOrGate(u.x, u.z, bc.x, bc.z, buildings) : null;
+        if (blocker && blocker.id !== targetB.id) {
+          targetB = blocker;
+        }
+        const activeBc = buildingCenter(targetB);
+        const activeDist = Math.hypot(activeBc.x - u.x, activeBc.z - u.z);
         const reach = u.range + Math.max(targetB.spanCols, targetB.spanRows) * 0.45;
-        if (bestDist <= reach) {
+        if (activeDist <= reach) {
           if (u.attackCooldown <= 0) {
-            targetB.hp = Math.max(0, targetB.hp - u.atk * 1.4);
+            targetB.hp = Math.max(0, targetB.hp - effectiveAtk * 1.4);
             u.attackCooldown = 0.85;
             if (targetB.hp <= 0) {
               targetB.status = 'destroyed';
@@ -263,10 +318,10 @@ export function stepSiegeBattle(state: SiegeBattleState, dt: number): SiegeBattl
             }
           }
         } else {
-          const dx = bc.x - u.x;
-          const dz = bc.z - u.z;
-          u.x += (dx / bestDist) * u.speed * dt;
-          u.z += (dz / bestDist) * u.speed * dt;
+          const dx = activeBc.x - u.x;
+          const dz = activeBc.z - u.z;
+          u.x += (dx / activeDist) * u.speed * dt;
+          u.z += (dz / activeDist) * u.speed * dt;
         }
       }
     } else {
@@ -285,7 +340,8 @@ export function stepSiegeBattle(state: SiegeBattleState, dt: number): SiegeBattl
       if (nearestAttacker) {
         if (bestDist <= u.range) {
           if (u.attackCooldown <= 0) {
-            nearestAttacker.hp = Math.max(0, nearestAttacker.hp - u.atk);
+            const dmg = effectiveAtk * getUnitCounterMultiplier(u.unitType, nearestAttacker.unitType);
+            nearestAttacker.hp = Math.max(0, nearestAttacker.hp - dmg);
             nearestAttacker.soldiers = Math.ceil(
               (nearestAttacker.hp / Math.max(1, nearestAttacker.maxHp)) * nearestAttacker.maxSoldiers
             );

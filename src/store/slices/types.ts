@@ -120,6 +120,7 @@ export interface MilitarySlice {
   pendingRefugees: PendingRefugeeWave[];
   activeRefugeeModal: PendingRefugeeWave | null;
   isRefugeeModalOpen: boolean;
+  lastRefugeeRecruitDay: number;
   openRefugeeModal: (wave?: PendingRefugeeWave) => void;
   closeRefugeeModal: () => void;
   setActiveRefugeeModal: (wave: PendingRefugeeWave | null) => void;

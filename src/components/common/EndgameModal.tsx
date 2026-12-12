@@ -149,7 +149,11 @@ export const EndgameModal: React.FC = () => {
 
             <button
               onClick={() => {
-                setGameStatus('playing');
+                if (!isVictory) {
+                  resetGame();
+                } else {
+                  setGameStatus('playing');
+                }
                 setShowMainMenu(true);
               }}
               className="relative group w-full sm:w-auto px-6 py-2.5 font-serif font-bold text-sm transition-transform hover:scale-105 active:scale-95 flex items-center justify-center gap-2 cursor-pointer"

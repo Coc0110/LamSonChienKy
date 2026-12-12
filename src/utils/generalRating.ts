@@ -74,14 +74,16 @@ export const calculateGeneralRating = (stats: {
   if (redStatsCount >= 1) {
     tier = 'red';
 
-    if (redStatsCount === 3) {
-      stars = avg >= 95.0 ? 5 : 4; // 3 đỏ avg >= 95 mới được 5* đỏ, còn lại 3 đỏ là 4* đỏ
+    if (redStatsCount === 3 || (redStatsCount >= 2 && avg >= 90.0)) {
+      stars = avg >= 95.0 ? 5 : redStatsCount === 3 ? 4 : 5;
     } else if (redStatsCount === 2) {
-      stars = 3; // 2 đỏ là 3* đỏ
+      stars = 4;
     } else if (redStatsCount === 1 && goldStatsCount === 2) {
-      stars = 2; // 1 đỏ 2 vàng mới được 2* đỏ
+      stars = 3;
+    } else if (redStatsCount === 1 && goldStatsCount === 1) {
+      stars = 2;
     } else {
-      stars = 1; // 1 đỏ 1 vàng hoặc 1 đỏ 0 vàng vẫn chỉ là 1* đỏ
+      stars = 1;
     }
   }
   // --- TRƯỜNG HỢP 2: KHÔNG CÓ ĐỎ, NHƯNG AVG >= 80 => VIỀN VÀNG & SAO VÀNG ---
