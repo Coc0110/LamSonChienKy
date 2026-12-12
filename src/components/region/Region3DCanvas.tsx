@@ -1463,7 +1463,14 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         if (refugeeCrowdPos) {
           const dRef = Math.hypot(cell.wx - refugeeCrowdPos.x, cell.wz - refugeeCrowdPos.z);
           if (dRef <= 2.6) {
-            gs.openRefugeeModal();
+            const southGate = layoutRef.current.buildings.find(
+              (b) => b.type === 'gate' && b.status !== 'destroyed'
+            );
+            if (southGate) {
+              onClickCellRef.current?.(southGate.col, southGate.row, southGate, null);
+            } else {
+              gs.openRefugeeModal();
+            }
             return;
           }
         }

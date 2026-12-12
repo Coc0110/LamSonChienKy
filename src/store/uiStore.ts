@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { StructureType, PlacedStructure } from '../types';
 import type { TerrainType } from '../types/terrain';
-import type { Region3DViewState } from '../types/region';
+import type { BaseBuildingType, Region3DViewState } from '../types/region';
 import type { SketchTool } from '../types/inkWar';
 
 export type ModalType = 'army' | 'tactical_grid' | 'supplies' | 'generals' | 'training' | 'scout' | 'market' | null;
@@ -59,9 +59,11 @@ interface UIState {
   hoveredCell: { col: number; row: number } | null;
   flyToTarget: { x: number; y: number } | null;
   activeRegion3D: Region3DViewState | null;
+  pendingSelectBuildingType: BaseBuildingType | null;
 
   setActiveModal: (modal: ModalType) => void;
   setActiveRegion3D: (region: Region3DViewState | null) => void;
+  setPendingSelectBuildingType: (type: BaseBuildingType | null) => void;
   set3DBuildPaletteOpen: (open: boolean) => void;
   openDistrictMarket: (districtId: string) => void;
   setFlyToTarget: (target: { x: number; y: number } | null) => void;
@@ -130,6 +132,7 @@ export const useUIStore = create<UIState>((set) => ({
   hoveredCell: null,
   flyToTarget: null,
   activeRegion3D: null,
+  pendingSelectBuildingType: null,
 
   openDistrictMarket: (districtId) => set({
     activeModal: 'market',
@@ -149,7 +152,11 @@ export const useUIStore = create<UIState>((set) => ({
     } : {}),
   }),
   setFlyToTarget: (target) => set({ flyToTarget: target }),
-  setActiveRegion3D: (region) => set({ activeRegion3D: region, ...(!region ? { is3DBuildPaletteOpen: false } : {}) }),
+  setActiveRegion3D: (region) => set({
+    activeRegion3D: region,
+    ...(!region ? { is3DBuildPaletteOpen: false, pendingSelectBuildingType: null } : {}),
+  }),
+  setPendingSelectBuildingType: (type) => set({ pendingSelectBuildingType: type }),
   set3DBuildPaletteOpen: (open) => set({ is3DBuildPaletteOpen: open }),
   toggleEditMode: () => set((state) => ({ 
     isEditMode: !state.isEditMode, 

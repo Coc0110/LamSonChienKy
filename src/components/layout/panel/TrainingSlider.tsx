@@ -59,7 +59,8 @@ export const TrainingSlider: React.FC<TrainingSliderProps> = ({
   resources,
 }) => {
   const lamSonLayout = useGameStore(s => s.regionLayouts?.lam_son);
-  const barracksSpec = getBarracksTrainingSpec(lamSonLayout);
+  const allGenerals = useGameStore(s => s.generals);
+  const barracksSpec = getBarracksTrainingSpec(lamSonLayout, allGenerals);
 
   const { idleLaborers, farmLaborers, forgeLaborers, unfitPopulation, combatTroops } = population;
   const workingLaborers = farmLaborers + forgeLaborers;

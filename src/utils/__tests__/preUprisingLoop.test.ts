@@ -138,7 +138,7 @@ useGameStore.getState().resetGame();
 const day1State = useGameStore.getState();
 assert(day1State.pendingRefugees.length >= 1, 'Day 1 should start with an initial refugee wave outside Lam Son gate');
 const baseLayout = day1State.regionLayouts.lam_son;
-assert(baseLayout.buildings.length === 5, `Starter estate must have 5 buildings, got ${baseLayout.buildings.length}`);
+assert(baseLayout.buildings.length === 6 && baseLayout.buildings.some((b) => b.type === 'gate'), `Starter estate must have 6 buildings including gate, got ${baseLayout.buildings.length}`);
 const starterMainHall = baseLayout.buildings.find((b) => b.type === 'main_hall')!;
 const starterFoodStorage = baseLayout.buildings.find((b) => b.type === 'food_storage')!;
 const starterArmory = baseLayout.buildings.find((b) => b.type === 'armory')!;
@@ -238,7 +238,7 @@ useGameStore.getState().craftWeaponAtForge3D('lam_son', forgeId, 'sword');
 for (let d = 0; d < 3; d++) {
   useGameStore.getState().tickRegionConstruction();
 }
-assert(useGameStore.getState().resources.swords === swordsBeforeForge + 10, 'Supervised forge must deliver +10 swords after 3 days');
+assert(useGameStore.getState().resources.swords === swordsBeforeForge + 15, 'Supervised forge with Lê Lai (ML 84 -> +5 bonus) must deliver +15 swords after 3 days');
 assert(
   useGameStore.getState().cities.find((c) => c.id === 'lam_son')!.population!.forgeLaborers === smithsBefore,
   'Completed forge order must return smiths from forgeLaborers'

@@ -111,6 +111,7 @@ export function generateLamSonStarterLayout(cityId = 'lam_son'): RegionLayout {
   add('house', 16, 9, 1);
   add('food_storage', 19, 13, 1, 0.45);
   add('armory', 19, 17, 1, 0.45);
+  add('gate', 14, 24, 1);
 
   return {
     cityId,

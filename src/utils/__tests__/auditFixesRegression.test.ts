@@ -10,6 +10,11 @@ import { getUnitCounterMultiplier, scaleSquadAtk } from '../combatModifiers';
 import { spawnMingFieldFormation } from '../mingMapAI';
 import { createSiegeBattle } from '../siegeCombatEngine';
 import { EMPTY_ROSTER, buildLayersFromRoster } from '../armyCompositionUtils';
+import {
+  buildingSupportsSupervisor,
+  getBarracksTrainingSpec,
+  getSupervisorBuildingBuff,
+} from '../../data/regionBuildings';
 import type { InkStream } from '../../types/inkWar';
 import type { TacticalFormation } from '../../types/armyFormation';
 
@@ -518,4 +523,93 @@ function makeInkStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(afterMay1419.resources.troops === expectedReconciled, `resources.troops (${afterMay1419.resources.troops}) must reconcile to ${expectedReconciled}`);
 }
 
-console.log('PASS: auditFixesRegression tests (all 8 suites passed)');
+// 9. Supervisor scoping, stat-based general buffs, starter gate & gate-linked refugees
+{
+  for (const nonSup of ['house', 'food_storage', 'armory', 'wall', 'spike_trap', 'road'] as const) {
+    assert(buildingSupportsSupervisor(nonSup) === false, `${nonSup} must NOT support supervisor general`);
+  }
+  for (const sup of ['barracks', 'forge', 'farm', 'watchtower', 'market', 'gate'] as const) {
+    assert(buildingSupportsSupervisor(sup) === true, `${sup} must support supervisor general`);
+  }
+
+  useGameStore.getState().resetGame();
+  const s0 = useGameStore.getState();
+  const lsLay = s0.regionLayouts.lam_son;
+  const starterGate = lsLay.buildings.find((b) => b.type === 'gate' && b.status !== 'destroyed');
+  assert(Boolean(starterGate), 'Lam Sơn starter layout must include an active Gate');
+
+  const starterHouse = lsLay.buildings.find((b) => b.type === 'house')!;
+  const starterStore = lsLay.buildings.find((b) => b.type === 'food_storage')!;
+  assert(
+    useGameStore.getState().assignBuildingSupervisor('lam_son', starterHouse.id, 'le_lai').success === false,
+    'assignBuildingSupervisor must reject non-efficiency House'
+  );
+  assert(
+    useGameStore.getState().assignBuildingSupervisor('lam_son', starterStore.id, 'le_lai').success === false,
+    'assignBuildingSupervisor must reject non-efficiency Food Storage'
+  );
+
+  // Lê Lai (command=88, martial=92) supervising Gate discounts refugee foodCost (-29%) & grants +3 bonus laborers
+  useGameStore.setState((s) => ({
+    regionLayouts: {
+      ...s.regionLayouts,
+      lam_son: {
+        ...s.regionLayouts.lam_son,
+        buildings: s.regionLayouts.lam_son.buildings.map((b) =>
+          b.type === 'main_hall' ? { ...b, level: 1 } : b
+        ),
+      },
+    },
+  }));
+  assert(
+    useGameStore.getState().assignBuildingSupervisor('lam_son', starterGate!.id, 'le_lai').success === true,
+    'assignBuildingSupervisor must accept Gate'
+  );
+  const sBeforeWave = useGameStore.getState();
+  const wave = sBeforeWave.pendingRefugees[0];
+  const foodBeforeRef = sBeforeWave.resources.food;
+  const idleBeforeRef = sBeforeWave.cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers;
+  const accRes = useGameStore.getState().acceptRefugeeWave(wave.id, 'full');
+  assert(accRes.success, `acceptRefugeeWave with supervised gate must succeed: ${accRes.message}`);
+  const sAfterWave = useGameStore.getState();
+  const expectedFoodSpent = Math.max(1, Math.round(wave.foodCost * (1 - 29 / 100)));
+  assert(
+    foodBeforeRef - sAfterWave.resources.food === expectedFoodSpent && expectedFoodSpent < wave.foodCost,
+    `Supervised gate must discount refugee food cost to ${expectedFoodSpent} (was ${wave.foodCost}), spent ${foodBeforeRef - sAfterWave.resources.food}`
+  );
+  const idleAfterRef = sAfterWave.cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers;
+  assert(
+    idleAfterRef === idleBeforeRef + wave.idleCount + 3,
+    `Supervised gate (command 88) must add +3 bonus laborers (expected ${idleBeforeRef + wave.idleCount + 3}, got ${idleAfterRef})`
+  );
+
+  // Lê Lai (martial=92) supervising Barracks Lv.1 grants +9 bonus training batch (60 -> 69)
+  const leLai = sAfterWave.generals.find((g) => g.id === 'le_lai')!;
+  assert(getSupervisorBuildingBuff('barracks', leLai).barracksBonusBatch === 9, 'Lê Lai martial 92 must give +9 barracks batch');
+  const barLayout = {
+    ...sAfterWave.regionLayouts.lam_son,
+    buildings: [
+      ...sAfterWave.regionLayouts.lam_son.buildings,
+      {
+        id: 'test_bar_sup',
+        type: 'barracks' as const,
+        level: 1,
+        col: 8,
+        row: 19,
+        spanCols: 5,
+        spanRows: 5,
+        hp: 900,
+        maxHp: 900,
+        status: 'active' as const,
+        supervisorGeneralId: 'le_lai',
+      },
+    ],
+  };
+  const barSpec = getBarracksTrainingSpec(barLayout, sAfterWave.generals);
+  assert(
+    barSpec.bonusBatch === 9 && barSpec.maxBatch === 69,
+    `Lê Lai supervising Lv.1 barracks must give bonusBatch=9 & maxBatch=69, got ${barSpec.bonusBatch}/${barSpec.maxBatch}`
+  );
+}
+
+console.log('PASS: auditFixesRegression tests (all 9 suites passed)');

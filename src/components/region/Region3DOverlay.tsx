@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { notify } from '../../store/dialogStore';
-import { BASE_BUILDING_CATALOG, getBasePopulationCap } from '../../data/regionBuildings';
+import { BASE_BUILDING_CATALOG, getBarracksTrainingSpec, getBasePopulationCap } from '../../data/regionBuildings';
 import districtPolygonsJson from '../../data/districtPolygons.json';
 import type { BaseBuilding, BaseBuildingType } from '../../types/region';
 import { canPlaceOnRegionGrid } from '../../utils/regionLayoutGenerator';
@@ -18,6 +18,8 @@ export const Region3DOverlay: React.FC = () => {
   const is3DBuildPaletteOpen = useUIStore((s) => s.is3DBuildPaletteOpen);
   const set3DBuildPaletteOpen = useUIStore((s) => s.set3DBuildPaletteOpen);
   const setMarchDrawMode = useUIStore((s) => s.setMarchDrawMode);
+  const pendingSelectBuildingType = useUIStore((s) => s.pendingSelectBuildingType);
+  const setPendingSelectBuildingType = useUIStore((s) => s.setPendingSelectBuildingType);
 
   const cities = useGameStore((s) => s.cities);
   const resources = useGameStore((s) => s.resources);
@@ -40,6 +42,7 @@ export const Region3DOverlay: React.FC = () => {
   const toggleFarm3DActive = useGameStore((s) => s.toggleFarm3DActive);
   const pendingRefugees = useGameStore((s) => s.pendingRefugees);
   const openRefugeeModal = useGameStore((s) => s.openRefugeeModal);
+  const acceptRefugeeWave = useGameStore((s) => s.acceptRefugeeWave);
   const dispatchRefugeeRecruit = useGameStore((s) => s.dispatchRefugeeRecruit);
   const day = useGameStore((s) => s.day);
   const formations = useGameStore((s) => s.formations);
@@ -65,6 +68,7 @@ export const Region3DOverlay: React.FC = () => {
   const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>(null);
   const [activeBuildType, setActiveBuildType] = useState<BaseBuildingType | null>(null);
   const [isMovingBuilding, setIsMovingBuilding] = useState(false);
+  const [isDemolishMode, setIsDemolishMode] = useState(false);
   const [buildRotation, setBuildRotation] = useState<0 | 1 | 2 | 3>(0);
 
   const city = useMemo(
@@ -77,10 +81,16 @@ export const Region3DOverlay: React.FC = () => {
     return regionLayouts[activeRegion3D.cityId] || getOrCreateRegionLayout(activeRegion3D.cityId);
   }, [activeRegion3D, regionLayouts, getOrCreateRegionLayout]);
 
-  const selectedBuilding = useMemo(
-    () => layout?.buildings.find((b) => b.id === selectedBuildingId && b.status !== 'destroyed') || null,
-    [layout, selectedBuildingId]
-  );
+  const selectedBuilding = useMemo(() => {
+    if (!layout) return null;
+    if (selectedBuildingId) {
+      return layout.buildings.find((b) => b.id === selectedBuildingId && b.status !== 'destroyed') || null;
+    }
+    if (pendingSelectBuildingType) {
+      return layout.buildings.find((b) => b.type === pendingSelectBuildingType && b.status !== 'destroyed') || null;
+    }
+    return null;
+  }, [layout, selectedBuildingId, pendingSelectBuildingType]);
 
   const scoutableDistricts = useMemo(() => {
     if (!activeRegion3D) return [];
@@ -215,6 +225,14 @@ export const Region3DOverlay: React.FC = () => {
         return;
       }
 
+      // Trong chế độ xây dựng: nếu đang bật Phá hủy thì nhấn trực tiếp công trình để tháo dỡ
+      if (is3DBuildPaletteOpen && isDemolishMode) {
+        if (building) {
+          handleDemolish(building.id);
+        }
+        return;
+      }
+
       // Trong chế độ xây dựng: nhấn vào công trình sẽ vào thẳng chế độ di dời, không mở thông tin chi tiết
       if (is3DBuildPaletteOpen && building) {
         setSelectedBuildingId(building.id);
@@ -225,8 +243,14 @@ export const Region3DOverlay: React.FC = () => {
     }
 
     setSelectedBuildingId(building ? building.id : null);
+    setPendingSelectBuildingType(null);
     setIsMovingBuilding(false);
   };
+
+  const barracksSpec = getBarracksTrainingSpec(layout ?? undefined, generals);
+  const activePendingWaves = (pendingRefugees ?? []).filter(
+    (w) => !w.departed && (w.daysRemaining ?? 0) > 0
+  );
 
   const handleUpgrade = (buildingId: string) => {
     const res = upgradeBaseBuilding(activeRegion3D.cityId, buildingId);
@@ -248,6 +272,7 @@ export const Region3DOverlay: React.FC = () => {
     setSelectedBuildingId(null);
     setActiveBuildType(null);
     setIsMovingBuilding(false);
+    setIsDemolishMode(false);
     setActiveRegion3D(null);
   };
 
@@ -303,6 +328,20 @@ export const Region3DOverlay: React.FC = () => {
         activeBuildType={activeBuildType}
         isBuildPaletteOpen={is3DBuildPaletteOpen}
         isMovingBuilding={isMovingBuilding}
+        isDemolishMode={isDemolishMode}
+        onToggleDemolishMode={() => {
+          setActiveBuildType(null);
+          setIsMovingBuilding(false);
+          setSelectedBuildingId(null);
+          setIsDemolishMode((v) => !v);
+        }}
+        barracksMaxBatch={barracksSpec.maxBatch}
+        barracksBonusBatch={barracksSpec.bonusBatch}
+        pendingRefugees={activePendingWaves}
+        onAcceptRefugeeWave={(waveId, policy) => {
+          const res = acceptRefugeeWave(waveId, policy);
+          if (!res.success) notify.warning(res.message);
+        }}
         enemyTroops={city?.troops}
         baseAutomation={
           baseAutomationMap?.[activeRegion3D.cityId] ?? {
@@ -383,11 +422,21 @@ export const Region3DOverlay: React.FC = () => {
           if (res.success) notify.info(res.message);
           else notify.warning(res.message);
         }}
-        pendingRefugeesCount={
-          (pendingRefugees ?? []).filter((w) => !w.departed && (w.daysRemaining ?? 0) > 0).length
-        }
+        pendingRefugeesCount={activePendingWaves.length}
         populationSummary={populationSummary}
-        onOpenRefugeeModal={() => openRefugeeModal()}
+        onOpenRefugeeModal={() => {
+          const gate = layout.buildings.find(
+            (b) => b.type === 'gate' && b.status !== 'destroyed'
+          );
+          if (gate) {
+            setSelectedBuildingId(gate.id);
+            setIsMovingBuilding(false);
+            setIsDemolishMode(false);
+            setActiveBuildType(null);
+          } else {
+            openRefugeeModal();
+          }
+        }}
         onDispatchRefugeeRecruit={() => {
           const res = dispatchRefugeeRecruit(activeRegion3D.cityId);
           if (!res.success) notify.warning(res.message);
@@ -411,6 +460,7 @@ export const Region3DOverlay: React.FC = () => {
         }}
         onSelectBuildType={(type) => {
           setIsMovingBuilding(false);
+          setIsDemolishMode(false);
           setActiveBuildType(type);
           setBuildRotation(0);
           if (type) setSelectedBuildingId(null);
@@ -418,20 +468,22 @@ export const Region3DOverlay: React.FC = () => {
         onCloseBuildPalette={() => {
           set3DBuildPaletteOpen(false);
           setIsMovingBuilding(false);
+          setIsDemolishMode(false);
           setSelectedBuildingId(null);
         }}
         onUpgradeBuilding={handleUpgrade}
         onStartMoveBuilding={() => {
           setActiveBuildType(null);
+          setIsDemolishMode(false);
           setBuildRotation(selectedBuilding?.rotation ?? 0);
           setIsMovingBuilding((v) => !v);
         }}
-        onDemolishBuilding={handleDemolish}
         onOpenBuildingAction={(modal) => {
           setActiveModal(modal);
         }}
         onClearSelection={() => {
           setSelectedBuildingId(null);
+          setPendingSelectBuildingType(null);
           setIsMovingBuilding(false);
         }}
         onZoomOut={handleZoomOut}

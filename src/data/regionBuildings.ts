@@ -1,4 +1,180 @@
+import type { General } from '../types';
 import type { BaseBuilding, BaseBuildingCategory, BaseBuildingType, RegionLayout } from '../types/region';
+
+export const SUPERVISABLE_BUILDING_TYPES: ReadonlySet<BaseBuildingType> = new Set([
+  'barracks',
+  'forge',
+  'farm',
+  'watchtower',
+  'market',
+  'gate',
+]);
+
+export function buildingSupportsSupervisor(type: BaseBuildingType): boolean {
+  return SUPERVISABLE_BUILDING_TYPES.has(type);
+}
+
+export interface SupervisorBuildingBuff {
+  statKey: 'command' | 'martial' | 'intellect';
+  statLabel: string;
+  statValue: number;
+  summaryLines: string[];
+  emptyHint: string;
+  barracksBonusBatch: number;
+  barracksEliteGoldDiscount: number;
+  forgeBonusBatch: number;
+  forgeDaysSaved: number;
+  forgeSuspicionReduction: number;
+  farmYieldBonusPct: number;
+  watchtowerDaysSaved: number;
+  watchtowerHuntYieldBonusPct: number;
+  marketPriceBonusPct: number;
+  gateRefugeeFoodDiscountPct: number;
+  gateBonusAbleBodied: number;
+  gateHpBonusPct: number;
+}
+
+export function getSupervisorBuildingBuff(
+  type: BaseBuildingType,
+  general: General | null | undefined
+): SupervisorBuildingBuff {
+  const cmd = general?.stats.command ?? 0;
+  const mar = general?.stats.martial ?? 0;
+  const intl = general?.stats.intellect ?? 0;
+
+  const empty: SupervisorBuildingBuff = {
+    statKey: 'command',
+    statLabel: 'Thống Lĩnh',
+    statValue: 0,
+    summaryLines: [],
+    emptyHint: 'Cắt cử tướng để kích hoạt bổ trợ theo chỉ số.',
+    barracksBonusBatch: 0,
+    barracksEliteGoldDiscount: 0,
+    forgeBonusBatch: 0,
+    forgeDaysSaved: 0,
+    forgeSuspicionReduction: 0,
+    farmYieldBonusPct: 0,
+    watchtowerDaysSaved: 0,
+    watchtowerHuntYieldBonusPct: 0,
+    marketPriceBonusPct: 0,
+    gateRefugeeFoodDiscountPct: 0,
+    gateBonusAbleBodied: 0,
+    gateHpBonusPct: 0,
+  };
+
+  switch (type) {
+    case 'barracks': {
+      const barracksBonusBatch = general ? Math.floor(mar / 10) : 0;
+      const barracksEliteGoldDiscount = general ? Math.min(6, Math.floor(mar / 20)) : 0;
+      return {
+        ...empty,
+        statKey: 'martial',
+        statLabel: 'Võ Nghệ',
+        statValue: mar,
+        barracksBonusBatch,
+        barracksEliteGoldDiscount,
+        emptyHint: 'Dựa theo Võ Nghệ: +⌊VN/10⌋ binh/đợt luyện & giảm vàng Tinh Nhuệ.',
+        summaryLines: general
+          ? [
+              `+${barracksBonusBatch} binh tối đa / đợt luyện (Võ nghệ ${mar})`,
+              `-${barracksEliteGoldDiscount} Vàng / binh khi tinh tuyển Tinh Nhuệ`,
+            ]
+          : [],
+      };
+    }
+    case 'forge': {
+      const forgeBonusBatch = general ? Math.max(1, Math.floor(intl / 15)) : 0;
+      const forgeDaysSaved = general && intl >= 70 ? 1 : 0;
+      const forgeSuspicionReduction = general
+        ? Math.min(0.15, Number((intl / 600).toFixed(2)))
+        : 0;
+      return {
+        ...empty,
+        statKey: 'intellect',
+        statLabel: 'Mưu Lược',
+        statValue: intl,
+        forgeBonusBatch,
+        forgeDaysSaved,
+        forgeSuspicionReduction,
+        emptyHint: 'Dựa theo Mưu Lược: +⌊ML/15⌋ khí giới/lô, giảm nghi ngờ & rút ngày đúc.',
+        summaryLines: general
+          ? [
+              `+${forgeBonusBatch} binh khí / lô đúc (Mưu lược ${intl})`,
+              ...(forgeDaysSaved > 0 ? [`Rút ngắn ${forgeDaysSaved} ngày rèn (Mưu lược ≥ 70)`] : []),
+              `Giảm ${forgeSuspicionReduction} Nghi Ngờ/ngày khi giữ lò`,
+            ]
+          : [],
+      };
+    }
+    case 'farm': {
+      const farmYieldBonusPct = general ? Math.round(intl / 3) : 0;
+      return {
+        ...empty,
+        statKey: 'intellect',
+        statLabel: 'Mưu Lược',
+        statValue: intl,
+        farmYieldBonusPct,
+        emptyHint: 'Dựa theo Mưu Lược: tăng sản lượng thu hoạch mùa vụ 15/5 & 15/10.',
+        summaryLines: general ? [`+${farmYieldBonusPct}% sản lượng thu hoạch mùa vụ`] : [],
+      };
+    }
+    case 'watchtower': {
+      const watchtowerDaysSaved = general && cmd >= 60 ? 1 : 0;
+      const watchtowerHuntYieldBonusPct = general ? Math.round(cmd / 4) : 0;
+      return {
+        ...empty,
+        statKey: 'command',
+        statLabel: 'Thống Lĩnh',
+        statValue: cmd,
+        watchtowerDaysSaved,
+        watchtowerHuntYieldBonusPct,
+        emptyHint: 'Dựa theo Thống Lĩnh: rút thời gian do thám/săn & tăng sản vật thu về.',
+        summaryLines: general
+          ? [
+              `+${watchtowerHuntYieldBonusPct}% lương & sản vật đi săn`,
+              ...(watchtowerDaysSaved > 0 ? ['Rút ngắn 1 ngày do thám & đi săn'] : []),
+            ]
+          : [],
+      };
+    }
+    case 'market': {
+      const marketPriceBonusPct = general ? Math.round(intl / 5) : 0;
+      return {
+        ...empty,
+        statKey: 'intellect',
+        statLabel: 'Mưu Lược',
+        statValue: intl,
+        marketPriceBonusPct,
+        emptyHint: 'Dựa theo Mưu Lược: tăng giá bán sản vật & hàng hóa tại chợ.',
+        summaryLines: general ? [`+${marketPriceBonusPct}% giá thu mua tại Chợ Phiên`] : [],
+      };
+    }
+    case 'gate': {
+      const gateRefugeeFoodDiscountPct = general ? Math.min(35, Math.round(cmd / 3)) : 0;
+      const gateBonusAbleBodied = general ? Math.floor(cmd / 25) : 0;
+      const gateHpBonusPct = general ? Math.round(cmd / 5) : 0;
+      return {
+        ...empty,
+        statKey: 'command',
+        statLabel: 'Thống Lĩnh',
+        statValue: cmd,
+        gateRefugeeFoodDiscountPct,
+        gateBonusAbleBodied,
+        gateHpBonusPct,
+        emptyHint: 'Dựa theo Thống Lĩnh: giảm lương cứu tế lưu dân & chiêu mộ thêm tráng phu.',
+        summaryLines: general
+          ? [
+              `-${gateRefugeeFoodDiscountPct}% lương cứu tế khi đón lưu dân`,
+              ...(gateBonusAbleBodied > 0 ? [`+${gateBonusAbleBodied} tráng phu quy phụ thêm mỗi đợt đón đủ`] : []),
+              `+${gateHpBonusPct}% độ bền phòng thủ cửa thành`,
+            ]
+          : [],
+      };
+    }
+    default:
+      return empty;
+  }
+}
 
 export interface BaseBuildingSpec {
   type: BaseBuildingType;
@@ -445,32 +621,62 @@ export function getForgeSmithsNeeded(level: number): number {
   return [4, 6, 8, 12][Math.min(3, Math.max(0, level - 1))];
 }
 
-export function getBarracksTrainingSpec(layout: RegionLayout | undefined): {
+export function getBarracksTrainingSpec(
+  layout: RegionLayout | undefined,
+  generals?: General[]
+): {
   level: number;
+  baseMaxBatch: number;
+  bonusBatch: number;
   maxBatch: number;
   daysReduction: number;
 } {
-  const maxLvl = (layout?.buildings ?? [])
-    .filter((b: BaseBuilding) => b.type === 'barracks' && b.status === 'active')
-    .reduce((m: number, b: BaseBuilding) => Math.max(m, b.level || 1), 0);
-  if (maxLvl <= 0) return { level: 0, maxBatch: 50, daysReduction: 0 };
+  const activeBarracks = (layout?.buildings ?? []).filter(
+    (b: BaseBuilding) => b.type === 'barracks' && b.status === 'active'
+  );
+  const maxLvl = activeBarracks.reduce((m: number, b: BaseBuilding) => Math.max(m, b.level || 1), 0);
+  if (maxLvl <= 0) return { level: 0, baseMaxBatch: 50, bonusBatch: 0, maxBatch: 50, daysReduction: 0 };
   const capTable = [60, 80, 100, 140];
   const idx = Math.min(3, Math.max(0, maxLvl - 1));
+  const baseMaxBatch = capTable[idx];
+  let bonusBatch = 0;
+  if (generals && generals.length > 0) {
+    for (const b of activeBarracks) {
+      if (!b.supervisorGeneralId) continue;
+      const sup = generals.find((g) => g.id === b.supervisorGeneralId && !g.isDeceased);
+      if (sup) {
+        bonusBatch = Math.max(bonusBatch, getSupervisorBuildingBuff('barracks', sup).barracksBonusBatch);
+      }
+    }
+  }
   return {
     level: maxLvl,
-    maxBatch: capTable[idx],
+    baseMaxBatch,
+    bonusBatch,
+    maxBatch: baseMaxBatch + bonusBatch,
     daysReduction: idx + 1,
   };
 }
 
-export function getForgeOrderSpec(level: number, hasSupervisor: boolean) {
-  const batch = [10, 18, 28, 42][Math.min(3, Math.max(0, level - 1))];
+export function getForgeOrderSpec(level: number, supervisor?: General | boolean | null) {
+  const baseBatch = [10, 18, 28, 42][Math.min(3, Math.max(0, level - 1))];
   const costMult = level >= 4 ? 0.75 : level >= 2 ? 0.9 : 1;
-  const oreCost = Math.max(1, Math.round(batch * costMult));
-  const goldCost = Math.max(1, Math.round(batch * 1.5 * costMult));
+  const supervisorObj = typeof supervisor === 'object' ? supervisor : null;
+  const buff = supervisorObj ? getSupervisorBuildingBuff('forge', supervisorObj) : null;
+  const batch = buff
+    ? baseBatch + buff.forgeBonusBatch
+    : baseBatch;
+  const oreCost = Math.max(1, Math.round(baseBatch * costMult));
+  const goldCost = Math.max(1, Math.round(baseBatch * 1.5 * costMult));
   const smithsNeeded = getForgeSmithsNeeded(level);
-  const totalDays = hasSupervisor ? 3 : 4;
-  const dailySuspicion = Number((hasSupervisor ? 0.3 : 0.4).toFixed(2));
+  const totalDays = buff
+    ? Math.max(2, 4 - buff.forgeDaysSaved)
+    : supervisor === true
+      ? 3
+      : 4;
+  const dailySuspicion = buff
+    ? Number(Math.max(0.15, 0.4 - buff.forgeSuspicionReduction).toFixed(2))
+    : Number((supervisor === true ? 0.3 : 0.4).toFixed(2));
   return { batch, oreCost, goldCost, smithsNeeded, totalDays, dailySuspicion };
 }
 
@@ -483,8 +689,7 @@ export function getBasePopulationCap(layout: RegionLayout | undefined): number {
   let housesCap = 0;
   for (const b of active) {
     if (b.type === 'house') {
-      const base = houseCapTable[Math.min(2, Math.max(0, b.level - 1))];
-      housesCap += b.supervisorGeneralId ? Math.round(base * 1.2) : base;
+      housesCap += houseCapTable[Math.min(2, Math.max(0, b.level - 1))];
     }
   }
   return 280 + mainLevel * 80 + housesCap;
@@ -499,11 +704,9 @@ export function getBaseStorageCaps(layout: RegionLayout | undefined): { foodCap:
   let matBonus = 0;
   for (const b of active) {
     if (b.type === 'food_storage') {
-      const base = foodCapTable[Math.min(2, Math.max(0, b.level - 1))];
-      foodBonus += b.supervisorGeneralId ? Math.round(base * 1.2) : base;
+      foodBonus += foodCapTable[Math.min(2, Math.max(0, b.level - 1))];
     } else if (b.type === 'armory') {
-      const base = matCapTable[Math.min(2, Math.max(0, b.level - 1))];
-      matBonus += b.supervisorGeneralId ? Math.round(base * 1.2) : base;
+      matBonus += matCapTable[Math.min(2, Math.max(0, b.level - 1))];
     }
   }
   return {

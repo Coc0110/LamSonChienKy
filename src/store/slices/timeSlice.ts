@@ -241,16 +241,13 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
     const isRefugeeDay = !isEvacuating && (newDay === 10 || newDay === 24);
     const lamSonBase = updatedCities.find(c => c.id === 'lam_son' && c.faction === 'lam_son');
     const lamSonLayout = lamSonBase ? state.regionLayouts?.[lamSonBase.id] : undefined;
-    const hasSupervisedHouse = Boolean(
-      lamSonLayout?.buildings.some(b => b.type === 'house' && b.status === 'active' && Boolean(b.supervisorGeneralId))
-    );
+    const hasBaseGate = !lamSonLayout || lamSonLayout.buildings.some(b => b.type === 'gate' && b.status !== 'destroyed');
 
-    if (isRefugeeDay && lamSonBase && lamSonBase.population) {
+    if (isRefugeeDay && lamSonBase && lamSonBase.population && hasBaseGate) {
       // Giữ tối đa 5 đoàn lưu dân chờ cùng lúc trước cổng trại để tránh dồn ứ vô hạn
       if (nextPendingRefugees.filter(w => !w.departed && (w.daysRemaining ?? 0) > 0).length < 5) {
         const unfitCount = Math.floor(Math.random() * 3) + 2; // 2 - 4 lão, ấu
-        const baseIdle = Math.floor(Math.random() * 5) + 6; // 6 - 10 tráng phu
-        const idleCount = hasSupervisedHouse ? Math.round(baseIdle * 1.25) : baseIdle;
+        const idleCount = Math.floor(Math.random() * 5) + 6; // 6 - 10 tráng phu
         const totalCount = idleCount + unfitCount;
         const goldContribution = Math.random() < 0.4 ? Math.floor(Math.random() * 6) : 0; // 40% cơ hội mang 0 - 5 Vàng
         const foodCost = totalCount * 3;
@@ -313,7 +310,7 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
       const activeHouseLevels = (lamSonLayout?.buildings ?? [])
         .filter(b => b.type === 'house' && b.status === 'active')
         .reduce((sum, b) => sum + b.level, 0);
-      const rawGrowth = activeHouseLevels * 2 * (hasSupervisedHouse ? 1.25 : 1);
+      const rawGrowth = activeHouseLevels * 2;
       const growth = Math.min(Math.max(0, popCap - currentPop), Math.round(rawGrowth));
       if (growth > 0) {
         citiesChanged = true;

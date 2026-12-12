@@ -11,12 +11,14 @@ import type {
 import {
   BASE_BUILDING_CATALOG,
   FORAGED_ITEM_CATALOG,
+  buildingSupportsSupervisor,
   checkMainHallUpgradeRequirements,
   getBaseStorageCaps,
   getBuildingMaxHp,
   getBuildingRepairCost,
   getFarmMaxWorkers,
   getForgeOrderSpec,
+  getSupervisorBuildingBuff,
   getUpgradeCost,
 } from '../../data/regionBuildings';
 import { isHarvestDay, rollSeasonClimate, rollFarmMicroEvent } from '../../utils/harvestSeasons';
@@ -624,6 +626,9 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const layout = state.getOrCreateRegionLayout(cityId);
     const target = layout.buildings.find((b) => b.id === buildingId);
     if (!target) return { success: false, message: 'Không tìm thấy công trình!' };
+    if (generalId && !buildingSupportsSupervisor(target.type)) {
+      return { success: false, message: 'Công trình này không cần cắt cử tướng giám sát.' };
+    }
 
     if (generalId) {
       const gen = state.generals.find((g) => g.id === generalId && g.unlocked);
@@ -738,9 +743,15 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       return { success: false, message: 'Cần Trại Luyện Binh Cấp 3 trở lên để huấn luyện quân Tinh Nhuệ!' };
     }
 
-    const hasSupervisedBarracks = layout.buildings.some(
-      (b) => b.type === 'barracks' && b.status === 'active' && Boolean(b.supervisorGeneralId)
-    );
+    let maxDiscount = 0;
+    for (const b of layout.buildings) {
+      if (b.type === 'barracks' && b.status === 'active' && b.supervisorGeneralId) {
+        const sup = state.generals.find((g) => g.id === b.supervisorGeneralId && !g.isDeceased);
+        if (sup) {
+          maxDiscount = Math.max(maxDiscount, getSupervisorBuildingBuff('barracks', sup).barracksEliteGoldDiscount);
+        }
+      }
+    }
     const batchLimit = maxBarracksLvl >= 4 ? 30 : 15;
     const req = Math.min(batchLimit, Math.max(1, Math.floor(count)));
     const availRegular = Math.max(0, Math.floor(state.resources.troops - (state.resources.eliteTroops ?? 0)));
@@ -748,7 +759,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       return { success: false, message: `Không đủ Binh sĩ thường để thăng cấp (hiện có ${availRegular})!` };
     }
 
-    const goldPerSoldier = hasSupervisedBarracks ? 12 : 15;
+    const goldPerSoldier = Math.max(8, 15 - maxDiscount);
     const goldCost = req * goldPerSoldier;
     const weaponCost = req;
     const totalPoolWeapons = state.resources.swords + state.resources.bows + state.resources.spears;
@@ -1629,7 +1640,10 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     if ((weaponType === 'bow' || weaponType === 'spear') && forge.level < 2) {
       return { success: false, message: 'Cần Lò Rèn Cấp 2 trở lên để đúc Cung và Giáo!' };
     }
-    const spec = getForgeOrderSpec(forge.level, Boolean(forge.supervisorGeneralId));
+    const supGen = forge.supervisorGeneralId
+      ? state.generals.find((g) => g.id === forge.supervisorGeneralId && !g.isDeceased) ?? null
+      : null;
+    const spec = getForgeOrderSpec(forge.level, supGen);
     const city = state.cities.find((c) => c.id === cityId);
     const idleAvail = city?.population?.idleLaborers ?? 0;
     if (city?.population && idleAvail < spec.smithsNeeded) {
@@ -2079,8 +2093,12 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     if (state.activeNormalHunt?.[watchtowerId]) {
       return { success: false, message: 'Chòi canh đang có 1 đội đi săn Cấp 1–3 chưa trở về!' };
     }
+    const wtSup = wt.supervisorGeneralId
+      ? state.generals.find((g) => g.id === wt.supervisorGeneralId && !g.isDeceased) ?? null
+      : null;
+    const wtBuff = getSupervisorBuildingBuff('watchtower', wtSup);
     const baseDays = tier === 1 ? 3 : tier === 2 ? 4 : 5;
-    const days = Math.max(1, baseDays - (wt.supervisorGeneralId ? 1 : 0));
+    const days = Math.max(1, baseDays - wtBuff.watchtowerDaysSaved);
     set((s) => ({
       activeNormalHunt: {
         ...s.activeNormalHunt,
@@ -2297,7 +2315,11 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       return { success: false, message: 'Cần xây dựng Chợ Phiên tại căn cứ trước khi giao thương!' };
     }
     const marketLvl = market.level;
-    const bonus = marketLvl >= 3 ? 1.25 : marketLvl === 2 ? 1.12 : 1.0;
+    const marketSup = market.supervisorGeneralId
+      ? state.generals.find((g) => g.id === market.supervisorGeneralId && !g.isDeceased) ?? null
+      : null;
+    const marketBuff = getSupervisorBuildingBuff('market', marketSup);
+    const bonus = (marketLvl >= 3 ? 1.25 : marketLvl === 2 ? 1.12 : 1.0) * (1 + marketBuff.marketPriceBonusPct / 100);
     const price = Math.round(item.basePrice * bonus);
 
     set((s) => ({
@@ -2327,7 +2349,11 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       return { success: false, message: 'Cần xây dựng Chợ Phiên tại căn cứ trước khi giao thương!' };
     }
     const marketLvl = market.level;
-    const bonus = marketLvl >= 3 ? 1.25 : marketLvl === 2 ? 1.12 : 1.0;
+    const marketSup = market.supervisorGeneralId
+      ? state.generals.find((g) => g.id === market.supervisorGeneralId && !g.isDeceased) ?? null
+      : null;
+    const marketBuff = getSupervisorBuildingBuff('market', marketSup);
+    const bonus = (marketLvl >= 3 ? 1.25 : marketLvl === 2 ? 1.12 : 1.0) * (1 + marketBuff.marketPriceBonusPct / 100);
     const unitBase = kind === 'food' ? 0.2 : kind === 'swords' ? 3 : kind === 'spears' ? 3.2 : 3.5;
     const goldGain = Math.max(1, Math.round(amount * unitBase * bonus));
     const label =
@@ -2373,7 +2399,11 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         message: `Thương nhân chỉ thu mua theo lô tối thiểu ${minLot} đơn vị!`,
       };
     }
-    const bonus = marketLvl >= 3 ? 1.25 : marketLvl === 2 ? 1.12 : 1.0;
+    const marketSup = market.supervisorGeneralId
+      ? state.generals.find((g) => g.id === market.supervisorGeneralId && !g.isDeceased) ?? null
+      : null;
+    const marketBuff = getSupervisorBuildingBuff('market', marketSup);
+    const bonus = (marketLvl >= 3 ? 1.25 : marketLvl === 2 ? 1.12 : 1.0) * (1 + marketBuff.marketPriceBonusPct / 100);
 
     let itemName = '';
     let fairTotal = 0;
@@ -2484,7 +2514,11 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       return { success: false, message: 'Cần xây dựng Chợ Phiên tại căn cứ mới có thể mở đấu giá!' };
     }
     const marketLvl = market.level;
-    const bonus = marketLvl >= 3 ? 1.25 : marketLvl === 2 ? 1.12 : 1.0;
+    const marketSup = market.supervisorGeneralId
+      ? state.generals.find((g) => g.id === market.supervisorGeneralId && !g.isDeceased) ?? null
+      : null;
+    const marketBuff = getSupervisorBuildingBuff('market', marketSup);
+    const bonus = (marketLvl >= 3 ? 1.25 : marketLvl === 2 ? 1.12 : 1.0) * (1 + marketBuff.marketPriceBonusPct / 100);
 
     let itemName = '';
     let fairValue = 0;
@@ -2793,17 +2827,29 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const normalEntries = Object.entries(normalHunts);
     if (normalEntries.length > 0) {
       const nextNormal: Record<string, WatchtowerNormalHuntTask> = {};
-      const doneNormal: WatchtowerNormalHuntTask[] = [];
+      const doneNormal: Array<{ wtId: string; task: WatchtowerNormalHuntTask }> = [];
       for (const [wtId, task] of normalEntries) {
         const rem = task.daysRemaining - 1;
-        if (rem <= 0) doneNormal.push(task);
+        if (rem <= 0) doneNormal.push({ wtId, task });
         else nextNormal[wtId] = { ...task, daysRemaining: rem };
       }
       set({ activeNormalHunt: nextNormal });
-      for (const done of doneNormal) {
-        const foodGain = done.tier === 1 ? 24 : done.tier === 2 ? 32 : 40;
-        const woodGain = done.tier >= 2 ? (done.tier === 2 ? 14 : 20) : 0;
-        const oreGain = done.tier === 3 ? 9 : 0;
+      for (const { wtId, task: done } of doneNormal) {
+        const curState = get();
+        let huntMult = 1;
+        for (const lay of Object.values(curState.regionLayouts ?? {})) {
+          const wt = lay.buildings.find((b) => b.id === wtId);
+          if (wt?.supervisorGeneralId) {
+            const supGen = curState.generals.find((g) => g.id === wt.supervisorGeneralId && !g.isDeceased);
+            if (supGen) {
+              huntMult = 1 + getSupervisorBuildingBuff('watchtower', supGen).watchtowerHuntYieldBonusPct / 100;
+            }
+            break;
+          }
+        }
+        const foodGain = Math.round((done.tier === 1 ? 24 : done.tier === 2 ? 32 : 40) * huntMult);
+        const woodGain = Math.round((done.tier >= 2 ? (done.tier === 2 ? 14 : 20) : 0) * huntMult);
+        const oreGain = Math.round((done.tier === 3 ? 9 : 0) * huntMult);
         set((s) => {
           const baseLayout = s.regionLayouts?.lam_son;
           const { foodCap, materialCap } = getBaseStorageCaps(baseLayout);

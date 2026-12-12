@@ -3,7 +3,7 @@ import { INITIAL_GENERALS } from '../../data/generalsData';
 import { notify } from '../dialogStore';
 import type { Resources, ScoutMission, PendingRefugeeWave } from '../../types';
 import { CAMP_CAPACITY_BY_LEVEL } from '../../types';
-import { getBarracksTrainingSpec, getBasePopulationCap } from '../../data/regionBuildings';
+import { getBarracksTrainingSpec, getBasePopulationCap, getSupervisorBuildingBuff } from '../../data/regionBuildings';
 import { findShortestScoutPath } from '../../utils/scoutPathfinding';
 import { getCalendarAbsDay } from '../../utils/timelineUtils';
 
@@ -264,7 +264,7 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
       return state;
     }
 
-    const barracksSpec = getBarracksTrainingSpec(state.regionLayouts?.[cityId]);
+    const barracksSpec = getBarracksTrainingSpec(state.regionLayouts?.[cityId], state.generals);
     if (traineesCount > barracksSpec.maxBatch) {
       notify.error(`Trại luyện binh hiện tại chỉ thao luyện tối đa ${barracksSpec.maxBatch} binh sĩ mỗi đợt!`);
       return state;
@@ -796,18 +796,29 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
       : CAMP_CAPACITY_BY_LEVEL[city.level || 1] || 500;
     const remainingCap = Math.max(0, baseCap - currentCityPop);
 
+    const activeGate = layout?.buildings.find(
+      (b) => b.type === 'gate' && b.status !== 'destroyed' && b.status !== 'building' && Boolean(b.supervisorGeneralId)
+    );
+    const gateGeneral = activeGate?.supervisorGeneralId
+      ? state.generals.find((g) => g.id === activeGate.supervisorGeneralId && !g.isDeceased) ?? null
+      : null;
+    const gateBuff = getSupervisorBuildingBuff('gate', gateGeneral);
+    const effectiveFoodCost = Math.max(1, Math.round(wave.foodCost * (1 - gateBuff.gateRefugeeFoodDiscountPct / 100)));
+
     if (policy === 'full') {
-      if (state.resources.food < wave.foodCost) {
-        return { success: false, message: `Kho lương không đủ cứu tế! Cần ${wave.foodCost} thạch lương (Kho có: ${Math.floor(state.resources.food)}).` };
+      if (state.resources.food < effectiveFoodCost) {
+        return { success: false, message: `Kho lương không đủ cứu tế! Cần ${effectiveFoodCost} thạch lương (Kho có: ${Math.floor(state.resources.food)}).` };
       }
       if (remainingCap < wave.totalCount) {
         return { success: false, message: `Doanh trại không đủ sức chứa! Cần ${wave.totalCount} chỗ (Trại còn trống: ${remainingCap}). Hãy nâng cấp căn cứ!` };
       }
+      const bonusIdle = Math.min(Math.max(0, remainingCap - wave.totalCount), gateBuff.gateBonusAbleBodied);
+      const totalIdleGain = wave.idleCount + bonusIdle;
 
       set(curr => ({
         resources: {
           ...curr.resources,
-          food: curr.resources.food - wave.foodCost,
+          food: curr.resources.food - effectiveFoodCost,
           gold: curr.resources.gold + (wave.goldContribution || 0),
         },
         cities: curr.cities.map(c => {
@@ -816,7 +827,7 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
             ...c,
             population: {
               ...c.population,
-              idleLaborers: c.population.idleLaborers + wave.idleCount,
+              idleLaborers: c.population.idleLaborers + totalIdleGain,
               unfitPopulation: c.population.unfitPopulation + wave.unfitCount,
             },
           };
@@ -826,12 +837,12 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
         isRefugeeModalOpen: curr.pendingRefugees.filter(w => w.id !== waveId).length > 0,
       }));
 
-      notify.success(`Đã mở cổng cưu mang toàn bộ đoàn ${wave.totalCount} lưu dân từ ${wave.originName} (+${wave.idleCount} tráng phu, +${wave.unfitCount} già yếu${wave.goldContribution ? `, +${wave.goldContribution} Vàng quyên góp` : ''})!`);
-      return { success: true, message: `Đã tiếp nhận ${wave.totalCount} người vào căn cứ.` };
+      notify.success(`Đã mở cổng cưu mang toàn bộ đoàn ${wave.totalCount + bonusIdle} lưu dân từ ${wave.originName} (+${totalIdleGain} tráng phu${bonusIdle > 0 ? ` gồm +${bonusIdle} từ tướng trấn cổng` : ''}, +${wave.unfitCount} già yếu${effectiveFoodCost < wave.foodCost ? `, giảm còn ${effectiveFoodCost} lương` : ''}${wave.goldContribution ? `, +${wave.goldContribution} Vàng quyên góp` : ''})!`);
+      return { success: true, message: `Đã tiếp nhận ${wave.totalCount + bonusIdle} người vào căn cứ.` };
     }
 
     if (policy === 'able_bodied_only') {
-      const halfFood = Math.max(1, Math.round(wave.foodCost * 0.5));
+      const halfFood = Math.max(1, Math.round(effectiveFoodCost * 0.5));
       if (state.resources.food < halfFood) {
         return { success: false, message: `Kho lương không đủ! Cần ${halfFood} thạch lương hỗ trợ lộ phí (Kho có: ${Math.floor(state.resources.food)}).` };
       }

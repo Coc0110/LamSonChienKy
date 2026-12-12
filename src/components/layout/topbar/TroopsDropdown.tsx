@@ -279,7 +279,13 @@ export const TroopsDropdown: React.FC = React.memo(() => {
                 type="button"
                 onClick={() => {
                   setActiveDropdown(null);
-                  openRefugeeModal();
+                  const layout = useGameStore.getState().getOrCreateRegionLayout('lam_son');
+                  if (layout.buildings.some(b => b.type === 'gate' && b.status !== 'destroyed')) {
+                    useUIStore.getState().setPendingSelectBuildingType('gate');
+                    useUIStore.getState().setActiveRegion3D({ cityId: 'lam_son', mode: 'base_build' });
+                  } else {
+                    openRefugeeModal();
+                  }
                 }}
                 className="mb-2 w-full rounded border border-[#8c2d19]/50 bg-[#8c2d19]/15 px-2.5 py-1.5 text-[11px] font-black text-[#8c2d19] hover:bg-[#8c2d19]/25 cursor-pointer flex items-center justify-between"
               >
