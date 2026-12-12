@@ -80,6 +80,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ activeTool, onChangeTool
   const undoSketchStroke = useGameStore(s => s.undoSketchStroke);
   const clearSketchStrokes = useGameStore(s => s.clearSketchStrokes);
   const spawnNewMingCampaign = useGameStore(s => s.spawnNewMingCampaign);
+  const closeWarRoomSession = useGameStore(s => s.closeWarRoomSession);
 
   const setWarRoomOpen = useUIStore(s => s.setWarRoomOpen);
   const setFlyToTarget = useUIStore(s => s.setFlyToTarget);
@@ -172,7 +173,10 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ activeTool, onChangeTool
           </button>
 
           <button
-            onClick={() => setWarRoomOpen(false)}
+            onClick={() => {
+              closeWarRoomSession();
+              setWarRoomOpen(false);
+            }}
             className="flex items-center gap-1.5 rounded-lg border border-[#7f1d1d] bg-[#8b1d1d] px-3.5 py-2 text-xs font-bold text-[#fcf4e4] shadow hover:bg-[#991b1b] cursor-pointer"
           >
             <LogOut size={14} />

@@ -27,6 +27,7 @@ export function createAmbushBattle(
   opts?: {
     mingFormationId?: string;
     mingSupplyCut?: boolean;
+    sourceCityId?: string;
     generals?: General[];
     eliteTroops?: number;
     totalBaseTroops?: number;
@@ -131,6 +132,7 @@ export function createAmbushBattle(
     elapsedSeconds: 0,
     mingFormationId: opts?.mingFormationId,
     mingSupplyCut: Boolean(opts?.mingSupplyCut),
+    sourceCityId: opts?.sourceCityId,
     combatModifiers,
   };
 }

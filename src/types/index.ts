@@ -155,6 +155,7 @@ export interface General {
   joinMonth: number;
   joinDay: number;
   deathYear?: number;
+  isDeceased?: boolean;
   unlocked: boolean;
   locationId: string;     // ID cứ điểm đang đóng quân
   stats: {

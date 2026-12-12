@@ -90,6 +90,7 @@ export interface PendingMingRaid {
   cityId: string;
   cityName: string;
   sourceName: string;
+  sourceCityId?: string;
   enemyTroops: number;
 }
 
@@ -258,10 +259,10 @@ export interface RegionSlice {
   resolveSiege3D: (finalState: SiegeBattleState) => void;
   closeSiege3D: (liveBattle?: SiegeBattleState) => void;
 
-  startAmbush3D: (formationId: string, districtName: string, mingTroops: number, mingFormationId?: string, mingSupplyCut?: boolean) => void;
+  startAmbush3D: (formationId: string, districtName: string, mingTroops: number, mingFormationId?: string, mingSupplyCut?: boolean, sourceCityId?: string) => void;
   resolveAmbush3D: (finalState: AmbushBattleState) => void;
 
-  startDefense3D: (cityId: string, mingAttackTroops: number) => void;
+  startDefense3D: (cityId: string, mingAttackTroops: number, sourceCityId?: string) => void;
   resolveDefense3D: (finalState: DefenseBattleState) => void;
 }
 
@@ -1045,7 +1046,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const layout = state.getOrCreateRegionLayout(targetCityId);
     const battle = createSiegeBattle(targetCityId, city.name, formation, layout, city.troops, {
       generals: state.generals,
-      eliteTroops: state.resources.eliteTroops ?? 0,
+      eliteTroops: formation.assignedGeneralIds.length > 0 ? (state.resources.eliteTroops ?? 0) : 0,
       totalBaseTroops: Math.max(1, state.resources.troops),
     });
     state.enterAutoPause();
@@ -1079,7 +1080,27 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const survivingTotal = rosterTotal(nextRoster);
     const casualties = Math.max(0, origTotal - survivingTotal);
 
+    const survivingMingSiege = finalState.units
+      .filter((u) => u.faction === 'ming' && u.hp > 0)
+      .reduce((sum, u) => sum + u.soldiers, 0);
+    const killRatio =
+      (finalState.initialEnemySoldiers ?? 0) > 0
+        ? Math.max(0, Math.min(1, 1 - survivingMingSiege / finalState.initialEnemySoldiers!))
+        : finalState.destructionPercent / 140;
+    const origTargetTroops = state.cities.find((c) => c.id === finalState.targetCityId)?.troops ?? 0;
+    const retreatedMingFromCapture =
+      capturedCity && (finalState.initialEnemySoldiers ?? 0) > 0
+        ? Math.max(0, Math.round(origTargetTroops * (1 - killRatio) * 0.5))
+        : 0;
+    const fallbackMingCityId =
+      retreatedMingFromCapture > 0
+        ? state.cities.find((c) => c.id !== finalState.targetCityId && c.faction === 'ming')?.id
+        : undefined;
+
     const nextCities = state.cities.map((c) => {
+      if (c.id === fallbackMingCityId && retreatedMingFromCapture > 0) {
+        return { ...c, troops: c.troops + retreatedMingFromCapture };
+      }
       if (c.id !== finalState.targetCityId) return c;
       if (capturedCity) {
         return {
@@ -1104,7 +1125,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       }
       return {
         ...c,
-        troops: Math.max(0, Math.round(c.troops * (1 - finalState.destructionPercent / 140))),
+        troops: Math.max(0, Math.round(c.troops * (1 - killRatio))),
       };
     });
 
@@ -1232,15 +1253,16 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     state.exitAutoPause();
   },
 
-  startAmbush3D: (formationId, districtName, mingTroops, mingFormationId, mingSupplyCut) => {
+  startAmbush3D: (formationId, districtName, mingTroops, mingFormationId, mingSupplyCut, sourceCityId) => {
     const state = get();
     const formation = state.formations.find((f) => f.id === formationId);
     if (!formation) return;
     const battle = createAmbushBattle(formation, districtName, mingTroops, {
       mingFormationId,
       mingSupplyCut,
+      sourceCityId,
       generals: state.generals,
-      eliteTroops: state.resources.eliteTroops ?? 0,
+      eliteTroops: formation.assignedGeneralIds.length > 0 ? (state.resources.eliteTroops ?? 0) : 0,
       totalBaseTroops: Math.max(1, state.resources.troops),
     });
     state.enterAutoPause();
@@ -1316,8 +1338,21 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         })
         .filter((f): f is NonNullable<typeof f> => f !== null);
 
+      const returnToCityId =
+        !finalState.mingFormationId && finalState.sourceCityId && remainingEnemy > 0
+          ? (s.cities.find((c) => c.id === finalState.sourceCityId && c.faction === 'ming')?.id ??
+            s.cities.find((c) => c.faction === 'ming')?.id)
+          : undefined;
+
       return {
         activeAmbushBattle: null,
+        ...(returnToCityId
+          ? {
+              cities: s.cities.map((c) =>
+                c.id === returnToCityId ? { ...c, troops: c.troops + remainingEnemy } : c
+              ),
+            }
+          : {}),
         resources: {
           ...s.resources,
           troops: Math.max(0, s.resources.troops - casualties),
@@ -1376,17 +1411,27 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       return;
     }
 
+    if (raid.sourceCityId) {
+      set((s) => ({
+        cities: s.cities.map((c) =>
+          c.id === raid.sourceCityId && c.faction === 'ming'
+            ? { ...c, troops: Math.max(0, c.troops - raid.enemyTroops) }
+            : c
+        ),
+      }));
+    }
+
     if (choice === 'ambush') {
       const formation =
         state.formations.find((f) => (f.faction ?? 'lam_son') === 'lam_son' && f.totalTroops > 0) ||
         state.formations.find((f) => (f.faction ?? 'lam_son') === 'lam_son');
       if (formation) {
-        state.startAmbush3D(formation.id, raid.sourceName, raid.enemyTroops);
+        state.startAmbush3D(formation.id, raid.sourceName, raid.enemyTroops, undefined, false, raid.sourceCityId);
         return;
       }
     }
 
-    state.startDefense3D(raid.cityId, raid.enemyTroops);
+    state.startDefense3D(raid.cityId, raid.enemyTroops, raid.sourceCityId);
   },
 
   retreatAmbushToDefense: (liveBattle) => {
@@ -1439,7 +1484,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
     if (baseCity) {
       notify.warning('Nghĩa quân rút về cố thủ trong căn cứ!');
-      state.startDefense3D(baseCity.id, Math.max(20, remainingEnemy));
+      state.startDefense3D(baseCity.id, Math.max(20, remainingEnemy), ambush.sourceCityId);
     } else {
       state.exitAutoPause();
     }
@@ -1715,7 +1760,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     };
   },
 
-  startDefense3D: (cityId, mingAttackTroops) => {
+  startDefense3D: (cityId, mingAttackTroops, sourceCityId) => {
     const state = get();
     const city = state.cities.find((c) => c.id === cityId);
     if (!city) return;
@@ -1725,8 +1770,10 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       (f) => defIds.includes(f.id) && (f.faction ?? 'lam_son') === 'lam_son' && f.totalTroops > 0
     );
     const battle = createDefenseBattle(city, layout, mingAttackTroops, defFormations, {
+      sourceCityId,
       generals: state.generals,
       eliteTroops: state.resources.eliteTroops ?? 0,
+      totalBaseTroops: Math.max(1, state.resources.troops),
     });
     state.enterAutoPause();
     set({ activeDefenseBattle: battle });
@@ -1735,6 +1782,16 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
   resolveDefense3D: (finalState) => {
     const state = get();
     const lamSonBases = state.cities.filter((c) => c.faction === 'lam_son');
+    const survivingMing = finalState.units
+      .filter((u) => u.faction === 'ming' && u.hp > 0)
+      .reduce((sum, u) => sum + u.soldiers, 0);
+    const returnMingCityId =
+      survivingMing > 0
+        ? (finalState.sourceCityId && state.cities.some((c) => c.id === finalState.sourceCityId && c.faction === 'ming')
+            ? finalState.sourceCityId
+            : state.cities.find((c) => c.faction === 'ming')?.id)
+        : undefined;
+
     const aliveLS = finalState.units
       .filter((u) => u.faction === 'lam_son' && u.hp > 0)
       .reduce((sum, u) => sum + u.soldiers, 0);
@@ -1752,8 +1809,11 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         : 0;
     const cityCasualties = Math.max(0, casualties - formationCasualtiesTotal);
 
-    const applyDefenseCasualties = (citiesList: typeof state.cities) =>
+    const applyDefenseCities = (citiesList: typeof state.cities) =>
       citiesList.map((c) => {
+        if (c.id === returnMingCityId && survivingMing > 0 && c.faction === 'ming') {
+          return { ...c, troops: c.troops + survivingMing };
+        }
         if (c.id !== finalState.cityId) return c;
         const nextTroops = Math.max(0, c.troops - cityCasualties);
         if (!c.population) return { ...c, troops: nextTroops };
@@ -1799,7 +1859,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         const failReason = `Căn cứ duy nhất ${finalState.cityName} đã bị đánh nát! Đại nghiệp Lam Sơn sụp đổ.`;
         set((s) => ({
           activeDefenseBattle: null,
-          cities: applyDefenseCasualties(s.cities),
+          cities: applyDefenseCities(s.cities),
           formations: applyFormationCasualties(s.formations),
           resources: {
             ...s.resources,
@@ -1816,7 +1876,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       // Căn cứ bị đánh nát -> bắt buộc di dời sang nơi khác
       set((s) => ({
         activeDefenseBattle: null,
-        cities: applyDefenseCasualties(s.cities),
+        cities: applyDefenseCities(s.cities),
         formations: applyFormationCasualties(s.formations),
         regionLayouts: {
           ...s.regionLayouts,
@@ -1838,7 +1898,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     sounds.playGong();
     set((s) => ({
       activeDefenseBattle: null,
-      cities: applyDefenseCasualties(s.cities),
+      cities: applyDefenseCities(s.cities),
       formations: applyFormationCasualties(s.formations),
       resources: {
         ...s.resources,

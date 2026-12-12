@@ -124,6 +124,10 @@ export function createSiegeBattle(
     hpMul: Number((genBonus.hpMul * eliteBonus.hpMul).toFixed(3)),
   };
 
+  const initialEnemySoldiers = units
+    .filter((u) => u.faction === 'ming')
+    .reduce((sum, u) => sum + u.soldiers, 0);
+
   return {
     id: `siege_${targetCityId}_${Date.now()}`,
     targetCityId,
@@ -139,6 +143,7 @@ export function createSiegeBattle(
     lootGold: 0,
     status: 'deploying',
     elapsedSeconds: 0,
+    initialEnemySoldiers,
     combatModifiers,
   };
 }

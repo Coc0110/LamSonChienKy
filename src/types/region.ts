@@ -96,6 +96,7 @@ export interface SiegeBattleState {
   lootGold: number;
   status: 'deploying' | 'fighting' | 'victory' | 'defeat';
   elapsedSeconds: number;
+  initialEnemySoldiers?: number;
   combatModifiers?: { atkMul: number; hpMul: number };
 }
 
@@ -113,6 +114,7 @@ export interface AmbushBattleState {
   elapsedSeconds: number;
   mingFormationId?: string;
   mingSupplyCut?: boolean;
+  sourceCityId?: string;
   combatModifiers?: { atkMul: number; hpMul: number };
 }
 
@@ -127,6 +129,7 @@ export interface DefenseBattleState {
   initialReserveSoldiers?: number;
   assignedFormationIds?: string[];
   initialFormationTroops?: Record<string, number>;
+  sourceCityId?: string;
   mainHallDestroyed: boolean;
   status: 'fighting' | 'victory' | 'defeat';
   elapsedSeconds: number;

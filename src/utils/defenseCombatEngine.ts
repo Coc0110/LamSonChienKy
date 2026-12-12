@@ -19,8 +19,10 @@ export function createDefenseBattle(
   mingAttackTroops: number,
   defenseFormations: TacticalFormation[] = [],
   combatOpts?: {
+    sourceCityId?: string;
     generals?: General[];
     eliteTroops?: number;
+    totalBaseTroops?: number;
   }
 ): DefenseBattleState {
   const clonedLayout: RegionLayout = {
@@ -156,7 +158,10 @@ export function createDefenseBattle(
   const totalPoolSum =
     combinedPool.swordsman + combinedPool.spearman + combinedPool.archer + combinedPool.cavalry + combinedPool.elephant;
   const genBonus = computeGeneralCombatBonus(generalIds, combatOpts?.generals);
-  const eliteBonus = computeEliteBonus(combatOpts?.eliteTroops ?? 0, Math.max(1, totalPoolSum));
+  const eliteBonus = computeEliteBonus(
+    combatOpts?.eliteTroops ?? 0,
+    Math.max(1, combatOpts?.totalBaseTroops ?? totalPoolSum)
+  );
   const atkMul = genBonus.atkMul * eliteBonus.atkMul;
   const hpMul = genBonus.hpMul * eliteBonus.hpMul;
 
@@ -208,6 +213,7 @@ export function createDefenseBattle(
     initialReserveSoldiers,
     assignedFormationIds,
     initialFormationTroops,
+    sourceCityId: combatOpts?.sourceCityId,
     mainHallDestroyed: false,
     status: 'fighting',
     elapsedSeconds: 0,

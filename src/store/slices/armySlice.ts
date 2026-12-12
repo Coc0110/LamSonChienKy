@@ -261,6 +261,23 @@ const resolveAmbushDistrictLabel = (x: number, y: number): string => {
   return hit ? `Đèo Rừng ${hit.name}` : 'Đèo Rừng Phục Kích';
 };
 
+const computeFormationFoodCap = (form: TacticalFormation): number =>
+  Math.max(0, (form.totalTroops || 0) * 10 + (form.roster?.supply_cart || 0) * FOOD_PER_SUPPLY_CART);
+
+const gridToRosterCounts = (grid: (TacticalPlacedUnit | null)[][]): ArmyRosterCounts => {
+  const r: ArmyRosterCounts = { ...EMPTY_ROSTER };
+  const seen = new Set<string>();
+  grid.forEach(rArr => {
+    rArr.forEach(u => {
+      if (u && !seen.has(u.parentUnitId) && u.type !== 'general') {
+        seen.add(u.parentUnitId);
+        r[u.type] = (r[u.type] || 0) + (u.multiplier || 1);
+      }
+    });
+  });
+  return r;
+};
+
 export const createInitialStarterFormation = (): TacticalFormation => {
   const g = createEmptyGrid(FORMATION_ROWS, FORMATION_COLS);
 
@@ -420,7 +437,7 @@ export const createInitialStarterFormation = (): TacticalFormation => {
     totalWeapons: 5,
     totalHorses: 0,
     totalElephants: 0,
-    totalFoodCarried: 200,
+    totalFoodCarried: 6 * 10 + (starterRoster.supply_cart || 0) * FOOD_PER_SUPPLY_CART,
     faction: 'lam_son',
     armyRole: 'main',
     roster: starterRoster,
@@ -1181,14 +1198,31 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
 
     const firstCell = cells[0];
     const actionMeta = MARCH_ENDPOINT_ACTIONS[endpointAction];
+    const atLamSonBase =
+      target.status === 'idle' ||
+      state.cities.some(c => c.faction === 'lam_son' && mapDistPct(c.x, c.y, firstCell.x, firstCell.y) <= 2.5);
+    const foodCap = computeFormationFoodCap(target);
+    const extraFoodLoaded =
+      atLamSonBase && (target.totalFoodCarried ?? 0) < foodCap
+        ? Math.min(Math.max(0, foodCap - (target.totalFoodCarried ?? 0)), Math.max(0, Math.floor(state.resources.food - 100)))
+        : 0;
 
     set(prev => ({
+      ...(extraFoodLoaded > 0
+        ? {
+            resources: {
+              ...prev.resources,
+              food: Math.max(0, prev.resources.food - extraFoodLoaded),
+            },
+          }
+        : {}),
       formations: prev.formations.map(f =>
         f.id === formationId
           ? {
               ...f,
               status: isEmergencyRetreat ? 'retreating' : 'marching',
               engagedTargetCityId: null,
+              totalFoodCarried: (f.totalFoodCarried ?? 0) + extraFoodLoaded,
               mapPosition: {
                 x: firstCell.x,
                 y: firstCell.y,
@@ -1365,9 +1399,88 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
     });
 
     if (rootUnits.length < 2) {
+      const baseR = ensureFormationRosterAndLayers(parent).roster ?? { ...EMPTY_ROSTER };
+      const totalR = rosterTotal(baseR);
+      if (totalR < 2) {
+        return {
+          success: false,
+          message: 'Đạo quân cần ít nhất 2 đơn vị lính để có thể tách đội nhỏ!',
+        };
+      }
+      const nextParentR: ArmyRosterCounts = { ...baseR };
+      const childR: ArmyRosterCounts = { ...EMPTY_ROSTER };
+      let leftToTake = Math.max(1, Math.min(totalR - 1, Math.round(totalR * detachmentRatio)));
+      const order: (keyof ArmyRosterCounts)[] = ['scout', 'cavalry', 'swordsman', 'spearman', 'archer', 'elephant', 'supply_cart'];
+      for (const k of order) {
+        if (leftToTake <= 0) break;
+        const take = Math.min(nextParentR[k], leftToTake);
+        if (take > 0) {
+          childR[k] = take;
+          nextParentR[k] -= take;
+          leftToTake -= take;
+        }
+      }
+      const childCount = rosterTotal(childR);
+      const parentCount = rosterTotal(nextParentR);
+      const childFood = Math.round((parent.totalFoodCarried ?? 0) * (childCount / Math.max(1, totalR)));
+      const parentFood = Math.max(0, (parent.totalFoodCarried ?? 0) - childFood);
+      const childNeeds = rosterWeaponNeeds(childR);
+      const parentNeeds = rosterWeaponNeeds(nextParentR);
+      const parentPos = getFormationMapPos(parent, state.cities);
+      const newFormationId = `formation_detach_${Date.now()}`;
+      const newFormationName = customName || `Đội Tiên Phong (${parent.name.slice(0, 12)})`;
+
+      const childFormation: TacticalFormation = {
+        id: newFormationId,
+        name: newFormationName,
+        cityId: parent.cityId,
+        faction: parent.faction ?? 'lam_son',
+        rows: FORMATION_ROWS,
+        cols: FORMATION_COLS,
+        grid: createEmptyGrid(FORMATION_ROWS, FORMATION_COLS),
+        assignedGeneralIds: [],
+        commanderGeneralId: null,
+        status: 'stationed',
+        mapPosition: { ...parentPos },
+        marchOrder: null,
+        engagedTargetCityId: null,
+        parentFormationId: parent.id,
+        createdAt: Date.now(),
+        roster: childR,
+        layers: buildLayersFromRoster(childR),
+        morale: parent.morale ?? 100,
+        totalTroops: childCount,
+        totalWeapons: childNeeds.totalSwords + childNeeds.totalSpears + childNeeds.totalBows,
+        totalHorses: childR.cavalry + childR.scout,
+        totalElephants: childR.elephant,
+        totalFoodCarried: childFood,
+      };
+
+      set(prev => ({
+        formations: [
+          ...prev.formations.map(f =>
+            f.id === formationId
+              ? {
+                  ...f,
+                  roster: nextParentR,
+                  layers: buildLayersFromRoster(nextParentR),
+                  totalTroops: parentCount,
+                  totalWeapons: parentNeeds.totalSwords + parentNeeds.totalSpears + parentNeeds.totalBows,
+                  totalHorses: nextParentR.cavalry + nextParentR.scout,
+                  totalElephants: nextParentR.elephant,
+                  totalFoodCarried: parentFood,
+                }
+              : f
+          ),
+          childFormation,
+        ],
+        activeFormationId: newFormationId,
+      }));
+
       return {
-        success: false,
-        message: 'Đạo quân cần ít nhất 2 đơn vị lính trên sa bàn để có thể tách đội nhỏ!',
+        success: true,
+        message: `⚡ Đã tách [${newFormationName}] (${childCount} binh) từ [${parent.name}]!`,
+        newFormationId,
       };
     }
 
@@ -1397,6 +1510,11 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
 
     const parentTotals = calculateFormationTotals(parentNewGrid);
     const childTotals = calculateFormationTotals(childNewGrid);
+    const parentRoster = gridToRosterCounts(parentNewGrid);
+    const childRoster = gridToRosterCounts(childNewGrid);
+    const sumTroops = Math.max(1, parentTotals.totalT + childTotals.totalT);
+    const childFood = Math.round((parent.totalFoodCarried ?? 0) * (childTotals.totalT / sumTroops));
+    const parentFood = Math.max(0, (parent.totalFoodCarried ?? 0) - childFood);
     const parentPos = getFormationMapPos(parent, state.cities);
 
     const newFormationId = `formation_detach_${Date.now()}`;
@@ -1406,6 +1524,7 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
       id: newFormationId,
       name: newFormationName,
       cityId: parent.cityId,
+      faction: parent.faction ?? 'lam_son',
       rows: FORMATION_ROWS,
       cols: FORMATION_COLS,
       grid: childNewGrid,
@@ -1417,11 +1536,14 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
       engagedTargetCityId: null,
       parentFormationId: parent.id,
       createdAt: Date.now(),
+      roster: childRoster,
+      layers: buildLayersFromRoster(childRoster),
+      morale: parent.morale ?? 100,
       totalTroops: childTotals.totalT,
       totalWeapons: childTotals.totalW,
       totalHorses: childTotals.totalH,
       totalElephants: childTotals.totalE,
-      totalFoodCarried: childTotals.totalF,
+      totalFoodCarried: childFood,
     };
 
     set(prev => ({
@@ -1431,11 +1553,13 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
             ? {
                 ...f,
                 grid: parentNewGrid,
+                roster: parentRoster,
+                layers: buildLayersFromRoster(parentRoster),
                 totalTroops: parentTotals.totalT,
                 totalWeapons: parentTotals.totalW,
                 totalHorses: parentTotals.totalH,
                 totalElephants: parentTotals.totalE,
-                totalFoodCarried: parentTotals.totalF,
+                totalFoodCarried: parentFood,
               }
             : f
         ),
@@ -1530,6 +1654,12 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
     }
 
     const mergedTotals = calculateFormationTotals(mergedGrid);
+    const parentSafeRoster = ensureFormationRosterAndLayers(parent).roster ?? { ...EMPTY_ROSTER };
+    const childSafeRoster = ensureFormationRosterAndLayers(child).roster ?? { ...EMPTY_ROSTER };
+    const mergedRoster = mergeTrainedRoster(parentSafeRoster, childSafeRoster, 1);
+    const mergedNeeds = rosterWeaponNeeds(mergedRoster);
+    const combinedFood = Math.max(0, Math.round((parent.totalFoodCarried ?? 0) + (child.totalFoodCarried ?? 0)));
+    const combinedTroops = Math.max(mergedTotals.totalT, rosterTotal(mergedRoster));
 
     set(prev => ({
       formations: prev.formations
@@ -1539,11 +1669,13 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
             ? {
                 ...f,
                 grid: mergedGrid,
-                totalTroops: mergedTotals.totalT,
-                totalWeapons: mergedTotals.totalW,
-                totalHorses: mergedTotals.totalH,
-                totalElephants: mergedTotals.totalE,
-                totalFoodCarried: mergedTotals.totalF,
+                roster: mergedRoster,
+                layers: buildLayersFromRoster(mergedRoster),
+                totalTroops: combinedTroops,
+                totalWeapons: mergedNeeds.totalSwords + mergedNeeds.totalSpears + mergedNeeds.totalBows,
+                totalHorses: mergedRoster.cavalry + mergedRoster.scout,
+                totalElephants: mergedRoster.elephant,
+                totalFoodCarried: combinedFood,
               }
             : f
         ),
@@ -1552,7 +1684,7 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
 
     return {
       success: true,
-      message: `🤝 [${child.name}] đã hội quân thành công vào [${parent.name}] (Tổng: ${mergedTotals.totalT} binh)!`,
+      message: `🤝 [${child.name}] đã hội quân thành công vào [${parent.name}] (Tổng: ${combinedTroops} binh)!`,
     };
   },
 
@@ -1596,13 +1728,30 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
     }];
     const totalDays = cells[cells.length - 1]?.cumulativeDays ?? 0.5;
     const totalFoodCost = Number(cells.reduce((s, c) => s + (c.foodCost || 0), 0).toFixed(2));
+    const atLamSonBase =
+      form.status === 'idle' ||
+      state.cities.some(c => c.faction === 'lam_son' && mapDistPct(c.x, c.y, startPos.x, startPos.y) <= 2.5);
+    const foodCap = computeFormationFoodCap(form);
+    const extraFoodLoaded =
+      atLamSonBase && (form.totalFoodCarried ?? 0) < foodCap
+        ? Math.min(Math.max(0, foodCap - (form.totalFoodCarried ?? 0)), Math.max(0, Math.floor(state.resources.food - 100)))
+        : 0;
 
     set(prev => ({
+      ...(extraFoodLoaded > 0
+        ? {
+            resources: {
+              ...prev.resources,
+              food: Math.max(0, prev.resources.food - extraFoodLoaded),
+            },
+          }
+        : {}),
       formations: prev.formations.map(f =>
         f.id === formationId
           ? {
               ...f,
               status: 'marching' as const,
+              totalFoodCarried: (f.totalFoodCarried ?? 0) + extraFoodLoaded,
               mapPosition: startPos,
               marchOrder: {
                 cells,
@@ -1805,7 +1954,8 @@ export const createArmySlice: StateCreator<GameStore, [], [], ArmySlice> = (set,
               : undefined;
             if (nearLamSonBase && !get().activeDefenseBattle) {
               const atkTroops = Math.max(40, form.totalTroops);
-              queueMicrotask(() => get().startDefense3D(nearLamSonBase.id, atkTroops));
+              const mingSrcId = form.supplySourceCityId ?? form.cityId;
+              queueMicrotask(() => get().startDefense3D(nearLamSonBase.id, atkTroops, mingSrcId));
               return { ...moved, status: 'idle' as const, totalTroops: 0, mapPosition: currentPos, marchOrder: null };
             }
             return { ...moved, status: 'stationed' as const, mapPosition: currentPos, marchOrder: null };

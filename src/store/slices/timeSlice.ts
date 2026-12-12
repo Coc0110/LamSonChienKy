@@ -1,7 +1,7 @@
 import { CAMP_CAPACITY_BY_LEVEL } from '../../types';
 import { getBasePopulationCap, getForgeSmithsNeeded } from '../../data/regionBuildings';
 import type { StateCreator } from 'zustand';
-import { START_DAY, START_MONTH, START_YEAR } from '../../data/mapData';
+import { INITIAL_CITIES, START_DAY, START_MONTH, START_YEAR } from '../../data/mapData';
 import type { MilitaryNotice, PendingRefugeeWave } from '../../types';
 import { notify } from '../dialogStore';
 import type { TimeSlice, GameStore } from './types';
@@ -155,13 +155,59 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
 
     const updatedStructures = state.structures;
 
-    // 3. Tính khẩu phần lương phân tầng thực tế theo từng nhóm nhân khẩu (chỉ tính phe Lam Sơn)
+    // 3. Tính khẩu phần lương phân tầng thực tế & tiêu hao lương dã ngoại (chỉ tính phe Lam Sơn)
     let fieldTroopsPop = 0;
-    state.formations.forEach(f => {
-      if (f.faction !== 'ming' && f.status !== 'marching' && f.status !== 'retreating') {
-        fieldTroopsPop += f.totalTroops || 0;
+    let formationsChanged = false;
+    const isAtLamSonBase = (f: (typeof state.formations)[number], citiesList: typeof updatedCities) =>
+      f.status === 'idle' ||
+      (f.mapPosition
+        ? citiesList.some(c => c.faction === 'lam_son' && mapDistPct(c.x, c.y, f.mapPosition!.x, f.mapPosition!.y) <= 2.0)
+        : true);
+
+    let updatedFormations = state.formations.map(f => {
+      if ((f.faction ?? 'lam_son') !== 'lam_son' || f.totalTroops <= 0) return f;
+      const atBase = isAtLamSonBase(f, updatedCities);
+      if (f.status === 'marching' || f.status === 'retreating') {
+        return f;
       }
+      if (atBase) {
+        fieldTroopsPop += f.totalTroops || 0;
+        return f;
+      }
+
+      // Đạo quân đóng trại ngoài dã ngoại ăn từ lương mang theo (hoặc tự kiếm ăn khi Tích Lương)
+      let nextCarried = Math.max(0, Number(((f.totalFoodCarried ?? 0) - f.totalTroops * 0.12 * subdayFraction).toFixed(2)));
+      if (f.status === 'foraging') {
+        const pos = getFormationMapPos(f, updatedCities);
+        const terrain = getGridTerrainAt(pos.x, pos.y);
+        if (terrain === 'forest' || terrain === 'plains') {
+          const gain = Math.min(40, Math.max(4, Math.round(f.totalTroops * 0.25)));
+          nextCarried = Number((nextCarried + gain).toFixed(2));
+        }
+      }
+      if (nextCarried !== (f.totalFoodCarried ?? 0)) {
+        formationsChanged = true;
+        return { ...f, totalFoodCarried: nextCarried };
+      }
+      return f;
     });
+
+    // Quân đồn trú thành Minh tự bổ sung định kỳ hàng tháng (nếu thành không bị bao vây)
+    if (newDay === 1) {
+      updatedCities = updatedCities.map(c => {
+        if (c.faction !== 'ming' || c.troops <= 0) return c;
+        const besieged = updatedFormations.some(f => f.engagedTargetCityId === c.id && f.totalTroops > 0);
+        if (besieged) return c;
+        const cap = INITIAL_CITIES.find(ic => ic.id === c.id)?.troops ?? 1500;
+        if (c.troops >= cap) return c;
+        const reinforce = Math.min(cap - c.troops, Math.max(15, Math.round((cap - c.troops) * 0.05)));
+        if (reinforce > 0) {
+          citiesChanged = true;
+          return { ...c, troops: c.troops + reinforce };
+        }
+        return c;
+      });
+    }
 
     let garrisonAndTraineesPop = 0;
     let heavyLaborPop = 0;
@@ -188,27 +234,7 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
       }
     });
 
-    // Tự túc lương thực cho đạo quân đang đóng trại kiếm ăn ngoài dã ngoại (foraging)
-    let formationsChanged = false;
     const triggerWarModeOnSuspicion = false;
-    const updatedFormations = state.formations.map(f => {
-      if (f.faction !== 'ming' && f.status === 'foraging' && f.totalTroops > 0) {
-        const pos = getFormationMapPos(f, updatedCities);
-        const terrain = getGridTerrainAt(pos.x, pos.y);
-        const nearBase = updatedCities.some(
-          c => c.faction === 'lam_son' && mapDistPct(pos.x, pos.y, c.x, c.y) <= 2.0
-        );
-        if ((terrain === 'forest' || terrain === 'plains') && !nearBase) {
-          const gain = Math.min(40, Math.max(4, Math.round(f.totalTroops * 0.25)));
-          formationsChanged = true;
-          return {
-            ...f,
-            totalFoodCarried: f.totalFoodCarried + gain,
-          };
-        }
-      }
-      return f;
-    });
 
     // 3. DÂN TỊ NẠN & HÀO KIỆT TÌM ĐẾN QUY PHỤ
     // Lưu dân tụ hội trước cổng Nam Lam Sơn vào ngày 10 và 24 hàng tháng (tạm ngưng khi sơ tán)
@@ -314,6 +340,21 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
         unfitPop * 0.018
     );
     let newFood = Math.max(0, Math.round(state.resources.food - foodConsumption));
+    // Tự động tiếp lương dự trữ cho các đạo quân đang đóng tại căn cứ (giữ tối thiểu 100 lương ở kho chính)
+    if (newFood > 100) {
+      updatedFormations = updatedFormations.map(f => {
+        if ((f.faction ?? 'lam_son') !== 'lam_son' || f.totalTroops <= 0) return f;
+        if (f.status === 'marching' || f.status === 'retreating') return f;
+        if (!isAtLamSonBase(f, updatedCities)) return f;
+        const cap = Math.max(0, f.totalTroops * 10 + (f.roster?.supply_cart || 0) * 150);
+        if ((f.totalFoodCarried ?? 0) >= cap) return f;
+        const take = Math.min(cap - (f.totalFoodCarried ?? 0), Math.max(0, newFood - 100));
+        if (take <= 0) return f;
+        newFood -= take;
+        formationsChanged = true;
+        return { ...f, totalFoodCarried: (f.totalFoodCarried ?? 0) + take };
+      });
+    }
     const newSwords = state.resources.swords;
     const newBows = state.resources.bows;
     const newSpears = state.resources.spears;
@@ -444,12 +485,20 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
       if (baseCity && sourceCity) {
         const enemyRaiders = Math.min(
           sourceCity.troops,
-          Math.max(80, Math.round(Math.max(70, totalCombatTroops) * 1.15))
+          Math.max(
+            80,
+            Math.round(
+              90 +
+                (state.campaignStats?.raidsRepelled ?? 0) * 35 +
+                Math.max(0, newYear - 1416) * 45
+            )
+          )
         );
         nextPendingMingRaid = {
           cityId: baseCity.id,
           cityName: baseCity.name,
           sourceName: sourceCity.name,
+          sourceCityId: sourceCity.id,
           enemyTroops: enemyRaiders,
         };
         newNotices.push({
@@ -466,12 +515,25 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
       notify.warning('CẢNH BÁO QUÂN CƠ: Mật thám Tây Đô phát giác khói lửa lò rèn Lam Sơn! Nghi ngờ dâng cao, hãy bấm vào chỉ số Nghi Ngờ để đút lót hoặc thu gọn rèn đúc!');
     }
 
-    // 5. Chiêu mộ hào kiệt theo dòng thời gian lịch sử sau khi đã Phất Cờ Khởi Nghĩa
+    // 5. Chiêu mộ hào kiệt & tưởng nhớ danh tướng hy sinh theo dòng lịch sử sau khi đã Phất Cờ Khởi Nghĩa
     const hasStartedUprising = Boolean(state.hasUprising || state.uprisingResult !== null);
     let generalsChanged = false;
     const newlyJoinedGenerals: string[] = [];
+    const fallenGeneralIds: string[] = [];
+    const fallenGeneralNames: string[] = [];
     const updatedGenerals = hasStartedUprising
       ? state.generals.map(g => {
+          if (g.isDeceased) return g;
+          if (
+            g.unlocked &&
+            g.deathYear &&
+            (newYear > g.deathYear || (newYear === g.deathYear && newMonth >= 5))
+          ) {
+            generalsChanged = true;
+            fallenGeneralIds.push(g.id);
+            fallenGeneralNames.push(`${g.name} (${g.title})`);
+            return { ...g, unlocked: false, isDeceased: true };
+          }
           if (g.unlocked) return g;
           const jYear = g.joinYear || 1416;
           const jMonth = g.joinMonth || 1;
@@ -487,6 +549,28 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
           return g;
         })
       : state.generals;
+    if (fallenGeneralIds.length > 0) {
+      const deadSet = new Set(fallenGeneralIds);
+      formationsChanged = true;
+      updatedFormations = updatedFormations.map(f => {
+        const nextAssigned = f.assignedGeneralIds.filter(id => !deadSet.has(id));
+        const nextCmd = f.commanderGeneralId && deadSet.has(f.commanderGeneralId)
+          ? (nextAssigned[0] || null)
+          : f.commanderGeneralId;
+        if (nextAssigned.length === f.assignedGeneralIds.length && nextCmd === f.commanderGeneralId) return f;
+        return { ...f, assignedGeneralIds: nextAssigned, commanderGeneralId: nextCmd };
+      });
+      notify.warning(`🕯️ Tướng lĩnh vị quốc vong thân (${newYear}): ${fallenGeneralNames.join(', ')}. Anh linh còn mãi cùng non sông!`);
+      newNotices.push({
+        id: `general_fallen_${Date.now()}`,
+        type: 'general',
+        title: 'Danh Tướng Vị Quốc Vong Thân',
+        dateStr: `Ngày ${newDay}/${newMonth}/${newYear}`,
+        description: `${fallenGeneralNames.join(', ')} đã oanh liệt hy sinh vì đại nghĩa Lam Sơn.`,
+        read: false,
+        timestamp: Date.now(),
+      });
+    }
     if (newlyJoinedGenerals.length > 0) {
       notify.success(`Danh tướng quy tụ Lam Sơn: ${newlyJoinedGenerals.join(', ')}!`);
       newNotices.push({
@@ -501,8 +585,6 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
     }
     const newNotice = state.recruitmentNotice;
     let shouldPause = false;
-    const bonusTroops = 0;
-    const bonusElephants = 0;
 
     // 6. Kiểm tra Thắng / Bại (Victory & Defeat Conditions)
     let nextGameStatus = state.gameStatus;
@@ -528,7 +610,13 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
         });
       }
     }
-    const nextResourcesTroops = Math.max(0, state.resources.troops + trainedTroopsAdded + bonusTroops - desertionLoss);
+    const reserveCombatTotal = updatedCities
+      .filter(c => c.faction === 'lam_son' && c.population)
+      .reduce((sum, c) => sum + (c.population!.combatTroops || 0) + (c.training?.swappedCount ?? 0), 0);
+    const fieldFormationTotal = updatedFormations
+      .filter(f => (f.faction ?? 'lam_son') === 'lam_son')
+      .reduce((sum, f) => sum + (f.totalTroops || 0), 0);
+    const nextResourcesTroops = Math.max(0, reserveCombatTotal + fieldFormationTotal);
     const nextEliteTroops = Math.min(nextResourcesTroops, state.resources.eliteTroops ?? 0);
 
     if (nextPendingMingRaid) shouldPause = true;
@@ -578,11 +666,28 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
         morale: newMorale,
         troops: nextResourcesTroops,
         eliteTroops: nextEliteTroops,
-        elephants: state.resources.elephants + bonusElephants,
+        elephants: state.resources.elephants,
       },
       cities: citiesChanged ? updatedCities : state.cities,
       structures: state.structures,
       formations: formationsChanged ? updatedFormations : state.formations,
+      ...(fallenGeneralIds.length > 0
+        ? {
+            regionLayouts: Object.fromEntries(
+              Object.entries(state.regionLayouts).map(([cid, lay]) => [
+                cid,
+                {
+                  ...lay,
+                  buildings: lay.buildings.map(b =>
+                    b.supervisorGeneralId && fallenGeneralIds.includes(b.supervisorGeneralId)
+                      ? { ...b, supervisorGeneralId: null }
+                      : b
+                  ),
+                },
+              ])
+            ),
+          }
+        : {}),
       generals: generalsChanged ? updatedGenerals : state.generals,
       pendingRefugees: nextPendingRefugees,
       recruitmentNotice: newNotice,
@@ -846,13 +951,21 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
             return c;
           });
 
+      const reconciledCanhTroops =
+        updatedCities
+          .filter(c => c.faction === 'lam_son' && c.population)
+          .reduce((sum, c) => sum + (c.population!.combatTroops || 0) + (c.training?.swappedCount ?? 0), 0) +
+        state.formations
+          .filter(f => (f.faction ?? 'lam_son') === 'lam_son')
+          .reduce((sum, f) => sum + (f.totalTroops || 0), 0);
+
       set({
         canhHour: nextCanh,
         ...(trainedTroopsAdded > 0
           ? {
               resources: {
                 ...state.resources,
-                troops: state.resources.troops + trainedTroopsAdded,
+                troops: Math.max(0, reconciledCanhTroops),
               },
             }
           : {}),

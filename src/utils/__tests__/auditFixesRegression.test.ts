@@ -9,6 +9,7 @@ import { stepInkStreams } from '../inkFlowEngine';
 import { getUnitCounterMultiplier, scaleSquadAtk } from '../combatModifiers';
 import { spawnMingFieldFormation } from '../mingMapAI';
 import { createSiegeBattle } from '../siegeCombatEngine';
+import { EMPTY_ROSTER, buildLayersFromRoster } from '../armyCompositionUtils';
 import type { InkStream } from '../../types/inkWar';
 import type { TacticalFormation } from '../../types/armyFormation';
 
@@ -321,4 +322,200 @@ function makeInkStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(liberatedTayDo.faction === 'lam_son' && liberatedTayDo.troops === 0 && Boolean(liberatedTayDo.population), 'Captured city must convert cleanly without phantom garrison');
 }
 
-console.log('PASS: auditFixesRegression tests (all 7 suites passed)');
+// 8. Opus second-pass logic audit regressions (food carry/resupply, split/merge, Ming reinforce, raids/siege ratios, War Room & deathYear)
+{
+  // 8a. Base auto-resupply & away-from-base field ration deduction
+  useGameStore.getState().resetGame();
+  const f0 = useGameStore.getState().formations[0];
+  useGameStore.setState({
+    isPaused: false,
+    resources: { ...useGameStore.getState().resources, food: 5000 },
+    formations: [{ ...f0, totalFoodCarried: 20 }],
+  });
+  useGameStore.getState().tick();
+  const afterBaseResupply = useGameStore.getState();
+  assert(afterBaseResupply.formations[0].totalFoodCarried >= 210, `Base idle formation should auto-resupply up to cap (>=210), got ${afterBaseResupply.formations[0].totalFoodCarried}`);
+  assert(afterBaseResupply.resources.food >= 100, 'Base auto-resupply must keep at least 100 food in base granary');
+
+  const awayBase: TacticalFormation = {
+    ...afterBaseResupply.formations[0],
+    id: 'away_camp_form',
+    status: 'stationed',
+    mapPosition: { x: 80, y: 80, col: 0, row: 0 },
+    totalTroops: 100,
+    totalFoodCarried: 50,
+  };
+  useGameStore.setState({ formations: [awayBase] });
+  useGameStore.getState().tick();
+  const afterAway = useGameStore.getState().formations.find(f => f.id === 'away_camp_form')!;
+  assert(afterAway.totalFoodCarried === 38, `Away-from-base camped unit (100 troops) must consume 12 carried food/day (50 -> 38), got ${afterAway.totalFoodCarried}`);
+
+  // 8b. Split/merge totalFoodCarried preservation & roster-only split
+  useGameStore.getState().resetGame();
+  const roster100 = { ...EMPTY_ROSTER, swordsman: 100 };
+  const rosterForm: TacticalFormation = {
+    ...useGameStore.getState().formations[0],
+    id: 'roster_split_test',
+    grid: [],
+    roster: roster100,
+    layers: buildLayersFromRoster(roster100),
+    totalTroops: 100,
+    totalWeapons: 100,
+    totalFoodCarried: 400,
+    assignedGeneralIds: [],
+    commanderGeneralId: null,
+  };
+  useGameStore.setState({ formations: [rosterForm] });
+  const splitRes = useGameStore.getState().splitFormationDetachment('roster_split_test', 0.4);
+  assert(splitRes.success, `Roster-only split must succeed: ${splitRes.message}`);
+  const afterSplitForms = useGameStore.getState().formations;
+  const parentSplit = afterSplitForms.find(f => f.id === 'roster_split_test')!;
+  const childSplit = afterSplitForms.find(f => f.parentFormationId === 'roster_split_test')!;
+  assert(parentSplit.totalTroops === 60 && parentSplit.totalFoodCarried === 240, `Parent after 40% split should be 60 troops / 240 food, got ${parentSplit.totalTroops}/${parentSplit.totalFoodCarried}`);
+  assert(childSplit.totalTroops === 40 && childSplit.totalFoodCarried === 160, `Child after 40% split should be 40 troops / 160 food, got ${childSplit.totalTroops}/${childSplit.totalFoodCarried}`);
+  const mergeRes = useGameStore.getState().mergeFormationIntoParent(childSplit.id);
+  assert(mergeRes.success, `Merge detachment back must succeed: ${mergeRes.message}`);
+  const mergedParent = useGameStore.getState().formations.find(f => f.id === 'roster_split_test')!;
+  assert(mergedParent.totalTroops === 100 && mergedParent.totalFoodCarried === 400, `Merged parent should restore 100 troops / 400 food, got ${mergedParent.totalTroops}/${mergedParent.totalFoodCarried}`);
+
+  // 8c. Monthly Ming fort reinforcement (newDay === 1)
+  useGameStore.getState().resetGame();
+  const mingDamaged = useGameStore.getState().cities.find(c => c.faction === 'ming')!;
+  useGameStore.setState({
+    day: 31,
+    month: 1,
+    year: 1418,
+    isPaused: false,
+    formations: [],
+    cities: useGameStore.getState().cities.map(c => c.id === mingDamaged.id ? { ...c, troops: 100 } : c),
+  });
+  useGameStore.getState().tick();
+  const afterMonthCity = useGameStore.getState().cities.find(c => c.id === mingDamaged.id)!;
+  assert(useGameStore.getState().day === 1, 'Tick from Jan 31 should advance to day 1');
+  assert(afterMonthCity.troops > 100, `Unbesieged damaged Ming fort should reinforce on day 1 (>100), got ${afterMonthCity.troops}`);
+
+  // 8d. pendingMingRaid deducts sourceCityId troops & resolveDefense3D returns survivors
+  useGameStore.getState().resetGame();
+  const srcMing = useGameStore.getState().cities.find(c => c.faction === 'ming' && c.troops >= 200)!;
+  const srcBefore = srcMing.troops;
+  useGameStore.setState({
+    pendingMingRaid: {
+      cityId: 'lam_son',
+      cityName: 'Lam Sơn',
+      sourceName: srcMing.name,
+      sourceCityId: srcMing.id,
+      enemyTroops: 150,
+    },
+  });
+  useGameStore.getState().chooseMingRaidResponse('defense');
+  const afterDispatch = useGameStore.getState();
+  const srcAfterDispatch = afterDispatch.cities.find(c => c.id === srcMing.id)!.troops;
+  assert(srcAfterDispatch === srcBefore - 150, `Ming source city must lose dispatched raid troops (${srcBefore - 150}), got ${srcAfterDispatch}`);
+  const defBattle = afterDispatch.activeDefenseBattle!;
+  assert(defBattle.sourceCityId === srcMing.id, 'Defense battle must record raid sourceCityId');
+  const expectedSurviving = defBattle.units
+    .filter(u => u.faction === 'ming' && u.hp > 0)
+    .reduce((sum, u) => sum + u.soldiers, 0);
+  useGameStore.getState().resolveDefense3D({ ...defBattle, status: 'defeat' });
+  const srcAfterResolve = useGameStore.getState().cities.find(c => c.id === srcMing.id)!.troops;
+  assert(srcAfterResolve === srcAfterDispatch + expectedSurviving, `Surviving Ming raiders (${expectedSurviving}) must return to source city`);
+
+  // 8e. Siege non-capture killRatio casualties
+  useGameStore.getState().resetGame();
+  const siegeForm = useGameStore.getState().formations[0];
+  const targetSiegeCity = useGameStore.getState().cities.find(c => c.faction === 'ming')!;
+  useGameStore.setState({
+    cities: useGameStore.getState().cities.map(c => c.id === targetSiegeCity.id ? { ...c, troops: 1000 } : c),
+  });
+  const siegeState = createSiegeBattle(
+    targetSiegeCity.id,
+    targetSiegeCity.name,
+    siegeForm,
+    useGameStore.getState().getOrCreateRegionLayout(targetSiegeCity.id),
+    1000
+  );
+  assert((siegeState.initialEnemySoldiers ?? 0) > 0, 'SiegeBattleState must populate initialEnemySoldiers');
+  let killToggle = false;
+  const patchedSiegeUnits = siegeState.units.map(u => {
+    if (u.faction !== 'ming') return u;
+    killToggle = !killToggle;
+    return killToggle ? { ...u, hp: 0 } : u;
+  });
+  const survivingSiegeMing = patchedSiegeUnits.filter(u => u.faction === 'ming' && u.hp > 0).reduce((s, u) => s + u.soldiers, 0);
+  const expectedKillRatio = 1 - survivingSiegeMing / siegeState.initialEnemySoldiers!;
+  useGameStore.getState().resolveSiege3D({
+    ...siegeState,
+    units: patchedSiegeUnits,
+    status: 'defeat',
+    mainHallDestroyed: false,
+    destructionPercent: 10,
+  });
+  const afterSiegeCityTroops = useGameStore.getState().cities.find(c => c.id === targetSiegeCity.id)!.troops;
+  const expectedSiegeRemaining = Math.max(0, 1000 - Math.round(1000 * expectedKillRatio));
+  assert(
+    afterSiegeCityTroops === expectedSiegeRemaining && afterSiegeCityTroops < 800 && afterSiegeCityTroops > 200,
+    `Non-captured siege must apply killRatio losses (~${expectedSiegeRemaining}), got ${afterSiegeCityTroops}`
+  );
+
+  // 8f. War Room reserve casualties & closeWarRoomSession Ming refund
+  useGameStore.getState().resetGame();
+  useGameStore.setState({ formations: [] });
+  useGameStore.getState().initWarRoomSession();
+  const wrInit = useGameStore.getState();
+  const reserveStream = wrInit.inkStreams.find(s => s.faction === 'lam_son' && s.formationId === '__base_reserve_lam_son');
+  assert(Boolean(reserveStream), 'War Room reserve stream must link to __base_reserve_lam_son');
+  const activeCamp = wrInit.mingCampaigns[0];
+  assert(Boolean(activeCamp), 'War Room must initialize a Ming campaign when Ming cities have troops');
+  const combatBeforeWr = wrInit.cities.find(c => c.id === 'lam_son')!.population!.combatTroops;
+  useGameStore.setState({
+    inkStreams: wrInit.inkStreams.map(s =>
+      s.id === reserveStream!.id ? { ...s, troops: Math.max(0, s.troops - 10) } : s
+    ),
+  });
+  useGameStore.getState().stepInkWar(0.01);
+  const afterWrStep = useGameStore.getState();
+  const combatAfterWr = afterWrStep.cities.find(c => c.id === 'lam_son')!.population!.combatTroops;
+  assert(combatBeforeWr - combatAfterWr >= 9, `War Room reserve loss must deduct combatTroops (${combatBeforeWr} -> ${combatAfterWr})`);
+  const mingBeforeClose = afterWrStep.cities.find(c => c.id === activeCamp.sourceCityId)!.troops;
+  useGameStore.getState().closeWarRoomSession();
+  const afterWrClose = useGameStore.getState();
+  const mingAfterClose = afterWrClose.cities.find(c => c.id === activeCamp.sourceCityId)!.troops;
+  assert(mingAfterClose > mingBeforeClose, `closeWarRoomSession must refund Ming campaign troops (${mingBeforeClose} -> ${mingAfterClose})`);
+  assert(afterWrClose.inkStreams.length === 0 && afterWrClose.mingCampaigns.length === 0 && afterWrClose.warRoomRealtime === false, 'closeWarRoomSession must clear streams/campaigns and disable realtime');
+
+  // 8g. Post-uprising deathYear retirement & resources.troops reconciliation
+  useGameStore.getState().resetGame();
+  const lsLayout = useGameStore.getState().getOrCreateRegionLayout('lam_son');
+  const firstActiveBld = lsLayout.buildings.find(b => b.status === 'active')!;
+  useGameStore.setState({
+    hasUprising: true,
+    day: 30,
+    month: 4,
+    year: 1419,
+    isPaused: false,
+    formations: [{ ...useGameStore.getState().formations[0], assignedGeneralIds: ['le_lai'], commanderGeneralId: 'le_lai' }],
+    regionLayouts: {
+      ...useGameStore.getState().regionLayouts,
+      lam_son: {
+        ...lsLayout,
+        buildings: lsLayout.buildings.map(b => b.id === firstActiveBld.id ? { ...b, supervisorGeneralId: 'le_lai' } : b),
+      },
+    },
+  });
+  useGameStore.getState().tick();
+  const afterMay1419 = useGameStore.getState();
+  const leLaiAfter = afterMay1419.generals.find(g => g.id === 'le_lai')!;
+  assert(leLaiAfter.isDeceased === true, 'Lê Lai must be marked isDeceased on May 1419 after uprising');
+  assert(!afterMay1419.formations[0].assignedGeneralIds.includes('le_lai'), 'Deceased general must be unassigned from formations');
+  assert(!afterMay1419.regionLayouts.lam_son.buildings.some(b => b.supervisorGeneralId === 'le_lai'), 'Deceased general must be unassigned from building supervisors');
+  const expectedReconciled =
+    afterMay1419.cities
+      .filter(c => c.faction === 'lam_son' && c.population)
+      .reduce((s, c) => s + (c.population!.combatTroops || 0) + (c.training?.swappedCount ?? 0), 0) +
+    afterMay1419.formations
+      .filter(f => (f.faction ?? 'lam_son') === 'lam_son')
+      .reduce((s, f) => s + (f.totalTroops || 0), 0);
+  assert(afterMay1419.resources.troops === expectedReconciled, `resources.troops (${afterMay1419.resources.troops}) must reconcile to ${expectedReconciled}`);
+}
+
+console.log('PASS: auditFixesRegression tests (all 8 suites passed)');

@@ -14,7 +14,8 @@ import type { DistrictInfo } from '../../types/map';
 import districtData from '../../data/districtPolygons.json';
 import { getGridTerrainAt } from '../../data/terrainGrid';
 import { getFormationMapPos } from '../../utils/marchPathUtils';
-import { EMPTY_ROSTER, buildLayersFromRoster, takeFromTrainedRoster, rosterTotal } from '../../utils/armyCompositionUtils';
+import { EMPTY_ROSTER, buildLayersFromRoster, deductFromTrainedRoster, getCityTrainedRoster, takeFromTrainedRoster, rosterTotal } from '../../utils/armyCompositionUtils';
+import { getCalendarAbsDay } from '../../utils/timelineUtils';
 import {
   advanceMingCampaign,
   decodeClueToFragment,
@@ -33,8 +34,33 @@ function formatDateLabel(day: number, month: number, year: number): string {
   return `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
 }
 
-function getTotalDays(day: number, month: number, year: number): number {
-  return (year - 1418) * 365 + (month - 1) * 30 + day;
+function refundActiveMingCampaigns(
+  cities: GameStore['cities'],
+  mingCampaigns: MingCampaignPlan[],
+  inkStreams: InkStream[]
+): GameStore['cities'] {
+  const refundedByCity = new Map<string, number>();
+  for (const camp of mingCampaigns) {
+    if (!camp.active) continue;
+    for (const s of inkStreams) {
+      if (
+        s.faction === 'ming' &&
+        s.role === 'combat' &&
+        s.troops > 0 &&
+        (s.id === camp.mainStreamId ||
+          s.id === camp.branchStreamId ||
+          s.parentStreamId === camp.mainStreamId ||
+          s.parentStreamId === camp.branchStreamId)
+      ) {
+        refundedByCity.set(camp.sourceCityId, (refundedByCity.get(camp.sourceCityId) ?? 0) + Math.round(s.troops));
+      }
+    }
+  }
+  if (refundedByCity.size === 0) return cities;
+  return cities.map(c => {
+    const ref = refundedByCity.get(c.id) ?? 0;
+    return ref > 0 && c.faction === 'ming' ? { ...c, troops: c.troops + ref } : c;
+  });
 }
 
 function getHighestWatchtowerLevel(state: GameStore): number {
@@ -65,6 +91,7 @@ export interface InkWarSlice {
   inkCampaignSeed: number;
 
   initWarRoomSession: () => void;
+  closeWarRoomSession: () => void;
   setWarRoomRealtime: (active: boolean) => void;
   toggleWarRoomRealtime: () => void;
   selectInkStream: (id: string | null) => void;
@@ -153,6 +180,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
         }
       } else {
         const realPool = Math.max(0, lamSonBase.population?.combatTroops ?? lamSonBase.troops ?? 0);
+        const reserveKey = `__base_reserve_${lamSonBase.id}`;
         if (realPool > 0) {
           const mainTroops = Math.round(realPool * 0.65);
           const scoutTroops = Math.max(0, realPool - mainTroops);
@@ -173,6 +201,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
             ambushCharge: 0,
             isSupplyCut: false,
             isTrapped: false,
+            formationId: reserveKey,
           });
           if (scoutTroops > 0) {
             nextStreams.push({
@@ -192,6 +221,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
               ambushCharge: 0,
               isSupplyCut: false,
               isTrapped: false,
+              formationId: reserveKey,
             });
           }
         }
@@ -211,7 +241,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     if (!hasActiveMing && state.cities.some(c => c.faction === 'ming' && c.troops > 0)) {
       nextSeed += 37;
       const dateLabel = formatDateLabel(state.day, state.month, state.year);
-      const totalDays = getTotalDays(state.day, state.month, state.year);
+      const totalDays = getCalendarAbsDay(state.year, state.month, state.day);
       const { plan, streams: mingStreams, initialClue } = generateDynamicMingCampaign(
         state.cities,
         totalDays,
@@ -438,30 +468,21 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
 
   clearSketchStrokes: () => set({ sketchStrokes: [] }),
 
+  closeWarRoomSession: () => {
+    const state = get();
+    const restoredCities = refundActiveMingCampaigns(state.cities, state.mingCampaigns, state.inkStreams);
+    set({
+      ...(restoredCities !== state.cities ? { cities: restoredCities } : {}),
+      inkStreams: [],
+      mingCampaigns: [],
+      warRoomRealtime: false,
+    });
+  },
+
   spawnNewMingCampaign: () => {
     const state = get();
     // Hoàn trả binh lực Minh đang còn ngoài đồng về thành xuất phát trước khi phát động chiến dịch mới
-    const refundedByCity = new Map<string, number>();
-    for (const camp of state.mingCampaigns) {
-      if (!camp.active) continue;
-      for (const s of state.inkStreams) {
-        if (
-          s.faction === 'ming' &&
-          s.role === 'combat' &&
-          s.troops > 0 &&
-          (s.id === camp.mainStreamId ||
-            s.id === camp.branchStreamId ||
-            s.parentStreamId === camp.mainStreamId ||
-            s.parentStreamId === camp.branchStreamId)
-        ) {
-          refundedByCity.set(camp.sourceCityId, (refundedByCity.get(camp.sourceCityId) ?? 0) + Math.round(s.troops));
-        }
-      }
-    }
-    const restoredCities = state.cities.map(c => {
-      const ref = refundedByCity.get(c.id) ?? 0;
-      return ref > 0 && c.faction === 'ming' ? { ...c, troops: c.troops + ref } : c;
-    });
+    const restoredCities = refundActiveMingCampaigns(state.cities, state.mingCampaigns, state.inkStreams);
     if (!restoredCities.some(c => c.faction === 'ming' && c.troops > 0)) {
       notify.info('Toàn bộ đồn thành quân Minh đã trống, không thể phát động thêm chiến dịch.');
       return;
@@ -469,7 +490,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
 
     const nextSeed = state.inkCampaignSeed + 97;
     const dateLabel = formatDateLabel(state.day, state.month, state.year);
-    const totalDays = getTotalDays(state.day, state.month, state.year);
+    const totalDays = getCalendarAbsDay(state.year, state.month, state.day);
     const { plan, streams: mingStreams, initialClue } = generateDynamicMingCampaign(
       restoredCities,
       totalDays,
@@ -507,7 +528,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     const state = get();
     if (state.inkStreams.length === 0 && state.mingCampaigns.length === 0) return;
 
-    const totalDays = getTotalDays(state.day, state.month, state.year);
+    const totalDays = getCalendarAbsDay(state.year, state.month, state.day);
     const dateLabel = formatDateLabel(state.day, state.month, state.year);
     let workingStreams = state.inkStreams;
     const nextCampaigns: MingCampaignPlan[] = [];
@@ -611,6 +632,8 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
 
     let nextFormations = state.formations;
     let formationsChanged = false;
+    let nextCities = state.cities;
+    let citiesChanged = false;
     let inkWarCasualties = 0;
     if (initialLinkedFormIds.size > 0) {
       nextFormations = state.formations.map(f => {
@@ -643,6 +666,37 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
             : {}),
         };
       });
+
+      // Đồng bộ hao hụt quân dự bị căn cứ khi xuất hiện ở Sa Bàn Bút Mặc
+      for (const formId of initialLinkedFormIds) {
+        if (!formId.startsWith('__base_reserve_')) continue;
+        const cityId = formId.slice('__base_reserve_'.length);
+        const agg = aggregated.get(formId);
+        const remainingReserve = agg ? Math.round(agg.troops) : 0;
+        nextCities = nextCities.map(c => {
+          if (c.id !== cityId) return c;
+          const prevCombat = Math.max(0, c.population?.combatTroops ?? c.troops ?? 0);
+          if (remainingReserve >= prevCombat) return c;
+          const deltaLoss = prevCombat - remainingReserve;
+          citiesChanged = true;
+          inkWarCasualties += deltaLoss;
+          const nextTroops = Math.max(0, c.troops - deltaLoss);
+          if (!c.population) {
+            return { ...c, troops: nextTroops };
+          }
+          const nextCombat = Math.max(0, c.population.combatTroops - deltaLoss);
+          const updatedTrained = deductFromTrainedRoster(getCityTrainedRoster(c.population), deltaLoss);
+          return {
+            ...c,
+            troops: nextTroops,
+            population: {
+              ...c.population,
+              combatTroops: nextCombat,
+              trainedRoster: updatedTrained,
+            },
+          };
+        });
+      }
     }
 
     set({
@@ -650,6 +704,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       mingCampaigns: nextCampaigns,
       intelClues: newClues.length > 0 ? [...newClues, ...state.intelClues] : state.intelClues,
       inkPassiveClueTimer: nextTimer,
+      ...(citiesChanged ? { cities: nextCities } : {}),
       ...(formationsChanged ? { formations: nextFormations } : {}),
       ...(inkWarCasualties > 0
         ? {
