@@ -40,6 +40,7 @@ export const Region3DOverlay: React.FC = () => {
   const craftWeaponAtForge3D = useGameStore((s) => s.craftWeaponAtForge3D);
   const cancelForgeOrder3D = useGameStore((s) => s.cancelForgeOrder3D);
   const toggleFarm3DActive = useGameStore((s) => s.toggleFarm3DActive);
+  const setFarmTargetWorkers = useGameStore((s) => s.setFarmTargetWorkers);
   const pendingRefugees = useGameStore((s) => s.pendingRefugees);
   const openRefugeeModal = useGameStore((s) => s.openRefugeeModal);
   const acceptRefugeeWave = useGameStore((s) => s.acceptRefugeeWave);
@@ -407,8 +408,8 @@ export const Region3DOverlay: React.FC = () => {
           const res = triggerPreUprisingVictory();
           if (!res.success) notify.warning(res.message);
         }}
-        onCraftForgeWeapon={(forgeId, weaponType) => {
-          const res = craftWeaponAtForge3D(activeRegion3D.cityId, forgeId, weaponType);
+        onCraftForgeWeapon={(forgeId, weaponType, quantity) => {
+          const res = craftWeaponAtForge3D(activeRegion3D.cityId, forgeId, weaponType, quantity);
           if (res.success) notify.success(res.message);
           else notify.warning(res.message);
         }}
@@ -421,6 +422,9 @@ export const Region3DOverlay: React.FC = () => {
           const res = toggleFarm3DActive(activeRegion3D.cityId, farmId);
           if (res.success) notify.info(res.message);
           else notify.warning(res.message);
+        }}
+        onSetFarmTargetWorkers={(farmId, targetWorkers) => {
+          setFarmTargetWorkers(activeRegion3D.cityId, farmId, targetWorkers);
         }}
         pendingRefugeesCount={activePendingWaves.length}
         populationSummary={populationSummary}

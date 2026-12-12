@@ -28,6 +28,7 @@ import { BronzePlaqueCard } from '../generals/BronzePlaqueCard';
 import { GeneralCardTile } from '../generals/GeneralCardTile';
 import { GeneralCardPickerModal } from '../generals/GeneralCardPickerModal';
 import { BuildingDetailFrame, type BuildingPrimaryActionSpec } from './BuildingDetailFrame';
+import { LevelCappedQuantitySlider } from './LevelCappedQuantitySlider';
 import type { BaseBuilding, BaseBuildingType, RegionLayout } from '../../types/region';
 import type {
   BaseAutomationConfig,
@@ -99,9 +100,14 @@ interface RegionBuildHUDProps {
   onStartRareHunt: (watchtowerId: string, leaderGeneralId: string) => void;
   onBuyDistrictGood: (good: 'wood' | 'ironOre' | 'food', amount: number) => void;
   onRaiseUprisingFlag: () => void;
-  onCraftForgeWeapon: (forgeId: string, weaponType: 'sword' | 'bow' | 'spear') => void;
+  onCraftForgeWeapon: (
+    forgeId: string,
+    weaponType: 'sword' | 'bow' | 'spear' | 'armor',
+    quantity?: number
+  ) => void;
   onCancelForgeOrder: (forgeId: string) => void;
   onToggleFarmActive: (farmId: string) => void;
+  onSetFarmTargetWorkers: (farmId: string, targetWorkers: number) => void;
   pendingRefugeesCount: number;
   populationSummary: {
     current: number;
@@ -249,6 +255,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   onCraftForgeWeapon,
   onCancelForgeOrder,
   onToggleFarmActive,
+  onSetFarmTargetWorkers,
   pendingRefugeesCount,
   populationSummary,
   onOpenRefugeeModal,
@@ -276,7 +283,19 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   const [watchtowerTab, setWatchtowerTab] = useState<'scout' | 'hunt'>('scout');
   const [selectedScoutTargetId, setSelectedScoutTargetId] = useState<string>('');
   const [selectedHuntTier, setSelectedHuntTier] = useState<1 | 2 | 3>(1);
-  const [selectedForgeWeapon, setSelectedForgeWeapon] = useState<'sword' | 'bow' | 'spear'>('sword');
+  const [selectedForgeWeapon, setSelectedForgeWeapon] = useState<'sword' | 'bow' | 'spear' | 'armor'>('sword');
+  const [forgeQuantities, setForgeQuantities] = useState<Record<'sword' | 'bow' | 'spear' | 'armor', number | null>>({
+    sword: null,
+    bow: null,
+    spear: null,
+    armor: null,
+  });
+  const [barracksBranchQty, setBarracksBranchQty] = useState<Record<'swordsman' | 'spearman' | 'archer', number | null>>({
+    swordsman: null,
+    spearman: null,
+    archer: null,
+  });
+  const [elitePromoteQty, setElitePromoteQty] = useState<number>(5);
   const [rareLeaderId, setRareLeaderId] = useState<string>('');
   const [districtBuyGood, setDistrictBuyGood] = useState<'wood' | 'ironOre' | 'food'>('wood');
   const [districtBuyAmount, setDistrictBuyAmount] = useState<number>(30);
@@ -1145,73 +1164,100 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
               } else if (selectedBuilding.type === 'barracks') {
                 const barBuff = getSupervisorBuildingBuff('barracks', supervisor);
                 const goldEach = Math.max(8, 15 - barBuff.barracksEliteGoldDiscount);
+                const barLevelCaps = [60, 80, 100, 140].map((cap, idx) => ({
+                  level: idx + 1,
+                  cap: cap + barracksBonusBatch,
+                }));
+                const eliteLevelCaps = [
+                  { level: 3, cap: 15 },
+                  { level: 4, cap: 30 },
+                ];
+                const eliteMaxNow = lv >= 4 ? 30 : lv >= 3 ? 15 : 0;
+                const clampedElite = Math.max(1, Math.min(Math.max(1, eliteMaxNow), elitePromoteQty));
+                const branchRows: Array<{
+                  key: 'swordsman' | 'spearman' | 'archer';
+                  icon: string;
+                  label: string;
+                  avail: number;
+                }> = [
+                  { key: 'swordsman', icon: '⚔️', label: 'Đao Khiên Binh', avail: resourcesSummary.swords },
+                  { key: 'spearman', icon: '🔱', label: 'Trường Giáo Binh', avail: resourcesSummary.spears },
+                  { key: 'archer', icon: '🏹', label: 'Cung Nỏ Thủ', avail: resourcesSummary.bows },
+                ];
                 primaryAction = {
-                  label: 'Bắt Đầu Luyện Binh',
+                  label: `Bắt Đầu Luyện Binh (Tối đa ${barracksMaxBatch} quân/đợt)`,
                   tone: 'crimson',
                   onClick: () => onOpenBuildingAction('training'),
                 };
                 bodyContent = (
                   <div className="space-y-2">
-                    <div className="rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/85 p-3 space-y-2">
-                      <div className="flex items-center justify-between text-xs font-black text-[#261304]">
-                        <span>Biên Chế Hiện Có Trong Căn Cứ</span>
-                        <span className="text-[#8c2d19]">
-                          Hạn mức: {barracksMaxBatch} quân/đợt
-                          {barracksBonusBatch > 0 ? ` (+${barracksBonusBatch} từ Võ nghệ)` : ''}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2.5 text-center">
-                        <div className="rounded-lg border border-[#8c6b44]/25 bg-black/[0.04] p-2">
-                          <div className="text-[11px] font-bold text-[#5c3e23]">Binh Sĩ</div>
-                          <div className="text-base font-black text-[#261304]">
-                            {regularTroopsCount.toLocaleString()}
+                    {branchRows.map((row) => {
+                      const val = barracksBranchQty[row.key] ?? barracksMaxBatch;
+                      return (
+                        <div
+                          key={row.key}
+                          className="rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/85 px-3 py-2 space-y-1"
+                        >
+                          <div className="flex items-center justify-between text-xs font-black text-[#261304]">
+                            <span>
+                              {row.icon} {row.label}
+                            </span>
+                            <span className="text-[11px] font-bold text-[#5c3e23]">
+                              Kho khí giới: <strong className="text-[#8c2d19]">{Math.floor(row.avail)}</strong> · Binh sĩ: <strong>{regularTroopsCount}</strong>
+                            </span>
                           </div>
+                          <LevelCappedQuantitySlider
+                            value={val}
+                            min={1}
+                            currentLevel={lv}
+                            levelCaps={barLevelCaps}
+                            unitLabel="quân"
+                            onChange={(nextVal) =>
+                              setBarracksBranchQty((prev) => ({ ...prev, [row.key]: nextVal }))
+                            }
+                          />
                         </div>
-                        <div className="rounded-lg border border-amber-700/30 bg-amber-700/10 p-2">
-                          <div className="text-[11px] font-bold text-[#6e380e]">Tinh Nhuệ</div>
-                          <div className="text-base font-black text-[#8c2d19]">
-                            {eliteTroopsCount.toLocaleString()}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
+                      );
+                    })}
 
-                    <div className="rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/85 p-3 text-xs">
-                      <div className="font-black text-[#4a260a] mb-1.5">
-                        Tinh Tuyển Quân Tinh Nhuệ ({goldEach}V + 1 khí giới / binh)
+                    <div className="rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/85 px-3 py-2 space-y-1 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black text-[#4a260a]">
+                          🛡️ Tinh Tuyển Quân Tinh Nhuệ (Hiện có: {eliteTroopsCount})
+                        </span>
+                        <button
+                          type="button"
+                          disabled={lv < 3 || regularTroopsCount < clampedElite}
+                          onClick={() => onPromoteElite(clampedElite)}
+                          className="shrink-0 rounded-lg bg-[#8c2d19] px-2.5 py-1 text-[11px] font-black text-[#fff3db] hover:bg-[#6e1e0d] disabled:opacity-40 cursor-pointer"
+                        >
+                          {lv < 3
+                            ? 'Mở Lv.3'
+                            : `Tinh tuyển +${clampedElite} (${clampedElite * goldEach}V)`}
+                        </button>
                       </div>
-                      {lv >= 3 ? (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={regularTroopsCount < 5}
-                            onClick={() => onPromoteElite(5)}
-                            className="flex-1 rounded-lg bg-amber-800 px-2.5 py-2 text-[11px] font-bold text-amber-50 hover:bg-amber-900 disabled:opacity-40 cursor-pointer"
-                          >
-                            Tinh tuyển +5 ({5 * goldEach}V · 5 khí giới)
-                          </button>
-                          <button
-                            type="button"
-                            disabled={regularTroopsCount < 10}
-                            onClick={() => onPromoteElite(10)}
-                            className="flex-1 rounded-lg bg-[#8c2d19] px-2.5 py-2 text-[11px] font-bold text-[#fff3db] hover:bg-[#6e1e0d] disabled:opacity-40 cursor-pointer"
-                          >
-                            +10 Tinh Nhuệ ({10 * goldEach}V · 10 khí giới)
-                          </button>
-                        </div>
-                      ) : (
-                        <p className="text-[11px] text-[#6e4927]">
-                          Nâng Trại Luyện Binh lên Cấp 3 để mở khóa tinh tuyển quân Tinh Nhuệ.
-                        </p>
-                      )}
+                      <LevelCappedQuantitySlider
+                        value={lv >= 3 ? clampedElite : 0}
+                        min={lv >= 3 ? 1 : 0}
+                        currentLevel={lv}
+                        levelCaps={eliteLevelCaps}
+                        disabled={lv < 3}
+                        lockedReason={lv < 3 ? 'Nâng Trại Luyện Binh lên Cấp 3 để mở khóa Tinh Nhuệ' : undefined}
+                        unitLabel="Tinh Nhuệ"
+                        onChange={(nextVal) => setElitePromoteQty(Math.max(1, nextVal))}
+                      />
                     </div>
                   </div>
                 );
               } else if (selectedBuilding.type === 'forge') {
                 const forgeSpec = getForgeOrderSpec(lv, supervisor);
                 const activeOrder = selectedBuilding.activeForgeOrder;
+                const forgeLevelCaps = [1, 2, 3, 4].map((l) => ({
+                  level: l,
+                  cap: getForgeOrderSpec(l, supervisor).batch,
+                }));
                 const weaponOptions: Array<{
-                  type: 'sword' | 'bow' | 'spear';
+                  type: 'sword' | 'bow' | 'spear' | 'armor';
                   icon: string;
                   label: string;
                   minLv: number;
@@ -1219,10 +1265,18 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                   { type: 'sword', icon: '⚔️', label: 'Kiếm', minLv: 1 },
                   { type: 'bow', icon: '🏹', label: 'Cung', minLv: 2 },
                   { type: 'spear', icon: '🔱', label: 'Giáo', minLv: 2 },
+                  { type: 'armor', icon: '🛡️', label: 'Giáp Trụ', minLv: 1 },
                 ];
                 const chosenSpec =
                   weaponOptions.find((w) => w.type === selectedForgeWeapon) ?? weaponOptions[0];
                 const weaponLocked = lv < chosenSpec.minLv;
+                const selectedQty = Math.max(
+                  1,
+                  Math.min(forgeSpec.batch, forgeQuantities[chosenSpec.type] ?? forgeSpec.batch)
+                );
+                const ratio = selectedQty / Math.max(1, forgeSpec.batch);
+                const scaledOre = Math.max(1, Math.round(forgeSpec.oreCost * ratio));
+                const scaledGold = Math.max(1, Math.round(forgeSpec.goldCost * ratio));
 
                 primaryAction = activeOrder
                   ? {
@@ -1233,10 +1287,11 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                   : {
                       label: weaponLocked
                         ? `Cần Lò Rèn Cấp ${chosenSpec.minLv} để đúc ${chosenSpec.label}`
-                        : `Bắt Đầu Đúc +${forgeSpec.batch} ${chosenSpec.label} (${forgeSpec.totalDays} ngày)`,
+                        : `Bắt Đầu Đúc +${selectedQty} ${chosenSpec.label} (${scaledOre} Quặng · ${scaledGold}V · ${forgeSpec.totalDays}N)`,
                       disabled: weaponLocked,
                       tone: 'amber',
-                      onClick: () => onCraftForgeWeapon(selectedBuilding.id, chosenSpec.type),
+                      onClick: () =>
+                        onCraftForgeWeapon(selectedBuilding.id, chosenSpec.type, selectedQty),
                     };
 
                 bodyContent = activeOrder ? (
@@ -1248,6 +1303,8 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                           ? 'Kiếm'
                           : activeOrder.weaponType === 'bow'
                           ? 'Cung'
+                          : activeOrder.weaponType === 'armor'
+                          ? 'Giáp Trụ'
                           : 'Giáo'}
                       </div>
                       <div className="text-xs font-semibold text-[#5c3e23]">
@@ -1275,80 +1332,115 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    <div className="rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/85 p-3 space-y-2">
-                      <div className="text-xs font-black text-[#4a260a]">Chọn loại binh khí rèn đúc</div>
-                      <div className="grid grid-cols-3 gap-2">
-                        {weaponOptions.map((opt) => {
-                          const isSelected = selectedForgeWeapon === opt.type;
-                          const locked = lv < opt.minLv;
-                          return (
-                            <button
-                              key={opt.type}
-                              type="button"
-                              onClick={() => setSelectedForgeWeapon(opt.type)}
-                              className={`rounded-lg border p-2 text-center transition cursor-pointer ${
-                                isSelected
-                                  ? 'border-[#8c2d19] bg-[#f4e4bc] ring-1 ring-[#8c2d19]/40 shadow-sm'
-                                  : 'border-[#8c6b44]/30 bg-white/45 hover:bg-[#f4e4bc]/70'
-                              } ${locked ? 'opacity-65' : ''}`}
-                            >
-                              <div className="text-xl leading-none">{opt.icon}</div>
-                              <div className="mt-1 text-xs font-black text-[#261304]">
-                                {opt.label}
-                              </div>
-                              <div className="text-[10px] font-bold text-[#6e4927]">
-                                {locked ? `Mở Lv.${opt.minLv}` : `+${forgeSpec.batch} cái`}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/85 p-3 text-xs grid grid-cols-3 gap-2 text-center">
-                      <div className="rounded-lg bg-black/[0.04] p-2">
-                        <div className="text-[10px] text-[#6e4927]">Thợ rèn</div>
-                        <div className="font-black text-[#261304]">{forgeSpec.smithsNeeded} người</div>
-                      </div>
-                      <div className="rounded-lg bg-black/[0.04] p-2">
-                        <div className="text-[10px] text-[#6e4927]">Nguyên liệu</div>
-                        <div className="font-black text-[#8c2d19]">
-                          {forgeSpec.oreCost} Quặng · {forgeSpec.goldCost}V
+                  <div className="space-y-1.5">
+                    {weaponOptions.map((opt) => {
+                      const isSelected = selectedForgeWeapon === opt.type;
+                      const locked = lv < opt.minLv;
+                      const qty = Math.max(
+                        1,
+                        Math.min(forgeSpec.batch, forgeQuantities[opt.type] ?? forgeSpec.batch)
+                      );
+                      const optRatio = qty / Math.max(1, forgeSpec.batch);
+                      const optOre = Math.max(1, Math.round(forgeSpec.oreCost * optRatio));
+                      const optGold = Math.max(1, Math.round(forgeSpec.goldCost * optRatio));
+                      const optSmiths = Math.max(
+                        1,
+                        Math.min(forgeSpec.smithsNeeded, Math.ceil(forgeSpec.smithsNeeded * optRatio))
+                      );
+                      return (
+                        <div
+                          key={opt.type}
+                          onClick={() => setSelectedForgeWeapon(opt.type)}
+                          className={`rounded-xl border px-3 py-2 transition cursor-pointer ${
+                            isSelected
+                              ? 'border-[#8c2d19] bg-[#f4e4bc]/95 ring-1 ring-[#8c2d19]/40 shadow-xs'
+                              : 'border-[#8c6b44]/35 bg-[#f7eed8]/85 hover:bg-[#f4e4bc]/65'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-black text-[#261304] flex items-center gap-1.5">
+                              <span>{opt.icon}</span>
+                              <span>{opt.label}</span>
+                              {locked && (
+                                <span className="rounded bg-stone-500/20 px-1.5 py-0.5 text-[9px] font-bold text-[#6e4927]">
+                                  Mở Lv.{opt.minLv}
+                                </span>
+                              )}
+                            </span>
+                            <span className="text-[11px] font-bold text-[#5c3e23]">
+                              {locked
+                                ? 'Chưa mở khóa'
+                                : `${optOre} Quặng · ${optGold}V · ${optSmiths} thợ · ${forgeSpec.totalDays}N`}
+                            </span>
+                          </div>
+                          <LevelCappedQuantitySlider
+                            value={locked ? 0 : qty}
+                            min={locked ? 0 : 1}
+                            currentLevel={lv}
+                            levelCaps={forgeLevelCaps}
+                            disabled={locked}
+                            lockedReason={locked ? `Nâng Lò Rèn lên Cấp ${opt.minLv} để đúc ${opt.label}` : undefined}
+                            unitLabel="cái"
+                            onChange={(nextVal) => {
+                              setSelectedForgeWeapon(opt.type);
+                              setForgeQuantities((prev) => ({
+                                ...prev,
+                                [opt.type]: Math.max(1, nextVal),
+                              }));
+                            }}
+                          />
                         </div>
-                      </div>
-                      <div className="rounded-lg bg-black/[0.04] p-2">
-                        <div className="text-[10px] text-[#6e4927]">Thời gian</div>
-                        <div className="font-black text-emerald-900">{forgeSpec.totalDays} ngày</div>
-                      </div>
-                    </div>
+                      );
+                    })}
                   </div>
                 );
               } else if (selectedBuilding.type === 'farm') {
                 const maxWorkers = getFarmMaxWorkers(lv);
                 const assignedWorkers = selectedBuilding.assignedWorkers ?? 0;
+                const targetWorkers = Math.min(
+                  maxWorkers,
+                  selectedBuilding.farmTargetWorkers ?? maxWorkers
+                );
+                const farmLevelCaps = [15, 25, 35, 50].map((cap, idx) => ({
+                  level: idx + 1,
+                  cap,
+                }));
                 const progressDays = selectedBuilding.farmProgressDays ?? 0;
                 const farmBuff = getSupervisorBuildingBuff('farm', supervisor);
                 const pct = Math.min(100, Math.round((progressDays / 150) * 100));
                 const isPausedFarm = Boolean(selectedBuilding.farmPaused);
 
                 primaryAction = {
-                  label: isPausedFarm ? 'Bắt Đầu / Tiếp Tục Canh Tác' : 'Dừng Canh Tác',
+                  label: isPausedFarm ? 'Bắt Đầu Canh Tác' : 'Dừng Canh Tác',
                   tone: isPausedFarm ? 'emerald' : 'amber',
                   onClick: () => onToggleFarmActive(selectedBuilding.id),
                 };
 
                 bodyContent = (
                   <div className="space-y-2">
-                    <div className="rounded-xl border border-emerald-700/35 bg-[#f7eed8]/85 p-3 text-xs space-y-1.5">
+                    <div className="rounded-xl border border-emerald-700/35 bg-[#f7eed8]/85 p-3 text-xs space-y-1">
                       <div className="font-black text-emerald-950 flex items-center justify-between">
                         <span className="flex items-center gap-1.5">
                           <Wheat className="h-3.5 w-3.5 text-emerald-800" />
                           Nông đinh canh tác
                         </span>
                         <span className="text-[#8c2d19]">
-                          {assignedWorkers} / {maxWorkers} người
+                          Hiện làm: {assignedWorkers} · Giới hạn chọn: {targetWorkers}/{maxWorkers} người
                         </span>
                       </div>
+                      <LevelCappedQuantitySlider
+                        value={targetWorkers}
+                        min={0}
+                        currentLevel={lv}
+                        levelCaps={farmLevelCaps}
+                        unitLabel="nông đinh"
+                        onChange={(nextVal) =>
+                          onSetFarmTargetWorkers(selectedBuilding.id, nextVal)
+                        }
+                      />
+                    </div>
+
+                    <div className="rounded-xl border border-emerald-700/35 bg-[#f7eed8]/85 p-3 text-xs space-y-1">
                       <div className="text-[11px] font-semibold text-[#5c3e23]">
                         Đại vụ thu hoạch: <strong>15/5 (Vụ Chiêm)</strong> &amp; <strong>15/10 (Vụ Mùa)</strong>
                         {farmBuff.farmYieldBonusPct > 0
@@ -2004,35 +2096,49 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                     </div>
 
                     <div className="rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/85 p-2.5 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[#4a260a] flex items-center gap-1">
-                          <Coins className="h-3.5 w-3.5" />
-                          {activeCard.name} · Số lượng:
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleChangeAmt(clampedAmt - activeCard.step)}
-                            className="rounded border border-[#8c6b44]/40 px-2 py-0.5 font-black cursor-pointer"
-                          >
-                            -
-                          </button>
-                          <input
-                            type="number"
-                            min={1}
-                            max={maxAmt}
-                            value={clampedAmt}
-                            onChange={(e) => handleChangeAmt(Number(e.target.value))}
-                            className="w-16 rounded border border-[#8c6b44]/40 bg-white/80 py-0.5 text-center font-bold"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleChangeAmt(clampedAmt + activeCard.step)}
-                            className="rounded border border-[#8c6b44]/40 px-2 py-0.5 font-black cursor-pointer"
-                          >
-                            +
-                          </button>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#4a260a] flex items-center gap-1">
+                            <Coins className="h-3.5 w-3.5" />
+                            {activeCard.name} · Số lượng:
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleChangeAmt(clampedAmt - activeCard.step)}
+                              className="rounded border border-[#8c6b44]/40 px-2 py-0.5 font-black cursor-pointer"
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              min={1}
+                              max={maxAmt}
+                              value={clampedAmt}
+                              onChange={(e) => handleChangeAmt(Number(e.target.value))}
+                              className="w-16 rounded border border-[#8c6b44]/40 bg-white/80 py-0.5 text-center font-bold"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleChangeAmt(clampedAmt + activeCard.step)}
+                              className="rounded border border-[#8c6b44]/40 px-2 py-0.5 font-black cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
+                        {maxAmt > 1 && (
+                          <LevelCappedQuantitySlider
+                            value={clampedAmt}
+                            min={1}
+                            currentLevel={3}
+                            levelCaps={[1, 2, 3].map((l) => ({
+                              level: l,
+                              cap: Math.max(1, Math.round((maxAmt * l) / 3)),
+                            }))}
+                            onChange={(nextVal) => handleChangeAmt(nextVal)}
+                          />
+                        )}
                       </div>
                       {isTrade ? (
                         <div className="flex items-center justify-between text-[11px]">

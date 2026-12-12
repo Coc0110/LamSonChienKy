@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { ArrowUp, Move, RefreshCw, UserMinus, Wrench } from 'lucide-react';
 import type { General } from '../../types';
 import type { BaseBuilding } from '../../types/region';
@@ -56,11 +56,6 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
   const upgradeCost = getUpgradeCost(building.type, building.level);
   const supportsSupervisor = !isScout && buildingSupportsSupervisor(building.type);
   const buff = supportsSupervisor ? getSupervisorBuildingBuff(building.type, supervisor) : null;
-
-  const [previewLevel, setPreviewLevel] = useState<number | null>(null);
-  const shownLevel = previewLevel ?? lv;
-  const dotPercent =
-    maxLv <= 1 ? 50 : Math.min(100, Math.max(0, ((lv - 1) / (maxLv - 1)) * 100));
 
   const primaryToneClass =
     primaryAction?.tone === 'emerald'
@@ -199,68 +194,7 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
 
         {/* Cột phải */}
         <div className="flex flex-col justify-between gap-2 min-h-0">
-          {/* Hàng 1: Thanh thang cấp (Cấp 1 -> Cấp N) với vạch chia & chấm vị trí hiện tại */}
-          <div className="rounded-xl border border-[#8c6b44]/45 bg-[#f7eed8]/85 px-3.5 py-2 shrink-0">
-            <div className="flex items-center justify-between text-[11px] font-bold text-[#4a260a] mb-1.5">
-              <span>
-                Cấp hiện tại: <strong className="text-[#8c2d19]">Cấp {lv}/{maxLv}</strong>
-              </span>
-              <span className="text-[#5c3e23] truncate ml-2">
-                {previewLevel ? `Xem Cấp ${previewLevel}: ` : ''}
-                <strong>{spec.effectLabel(shownLevel)}</strong>
-              </span>
-            </div>
-            <div className="relative pt-1 pb-4 px-3">
-              <div className="relative h-2 w-full rounded-full bg-[#d8c39b] border border-[#8c6b44]/50">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#8c5828] to-[#8c2d19] transition-all"
-                  style={{ width: `${dotPercent}%` }}
-                />
-                {/* Chấm đen tròn thể hiện cấp hiện tại trên thanh */}
-                <div
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-[#261304] border-2 border-[#fff3db] shadow transition-all pointer-events-none z-10"
-                  style={{ left: `${dotPercent}%` }}
-                />
-              </div>
-              {/* Các vạch chia mốc cấp */}
-              <div className="relative mt-1 h-4">
-                {Array.from({ length: maxLv }, (_, idx) => {
-                  const tickLv = idx + 1;
-                  const pct = maxLv <= 1 ? 50 : (idx / (maxLv - 1)) * 100;
-                  const reached = tickLv <= lv;
-                  const isPreviewed = previewLevel === tickLv;
-                  return (
-                    <button
-                      key={tickLv}
-                      type="button"
-                      onClick={() => setPreviewLevel((p) => (p === tickLv ? null : tickLv))}
-                      style={{ left: `${pct}%` }}
-                      className={`absolute -translate-x-1/2 -top-3.5 flex flex-col items-center cursor-pointer group`}
-                    >
-                      <span
-                        className={`block w-0.5 h-3 ${
-                          reached ? 'bg-[#4a260a]' : 'bg-[#8c6b44]/60'
-                        }`}
-                      />
-                      <span
-                        className={`mt-0.5 text-[10px] whitespace-nowrap font-black transition-colors ${
-                          isPreviewed
-                            ? 'text-[#8c2d19] underline'
-                            : reached
-                            ? 'text-[#261304]'
-                            : 'text-[#6e4927]/80 group-hover:text-[#261304]'
-                        }`}
-                      >
-                        Cấp {tickLv}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Hàng 2–4: Nội dung riêng từng công trình */}
+          {/* Hàng 1–4: Nội dung riêng từng công trình (4 khung vật phẩm + thanh số lượng theo cấp) */}
           <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-2 pr-0.5">
             {children}
           </div>

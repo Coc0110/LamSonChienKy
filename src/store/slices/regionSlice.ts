@@ -205,10 +205,12 @@ export interface RegionSlice {
   craftWeaponAtForge3D: (
     cityId: string,
     forgeId: string,
-    weaponType: 'sword' | 'bow' | 'spear'
+    weaponType: 'sword' | 'bow' | 'spear' | 'armor',
+    quantity?: number
   ) => { success: boolean; message: string };
   cancelForgeOrder3D: (cityId: string, forgeId: string) => { success: boolean; message: string };
   toggleFarm3DActive: (cityId: string, farmId: string) => { success: boolean; message: string };
+  setFarmTargetWorkers: (cityId: string, farmId: string, targetWorkers: number) => void;
   startWatchtowerNormalHunt: (
     cityId: string,
     watchtowerId: string,
@@ -809,6 +811,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     let deltaSwords = 0;
     let deltaBows = 0;
     let deltaSpears = 0;
+    let deltaClothes = 0;
     let deltaFood = 0;
     const returnedSmithsByCity: Record<string, number> = {};
     const completionMessages: Array<{ kind: 'success' | 'warning'; text: string }> = [];
@@ -866,9 +869,17 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
           if (nextDays <= 0) {
             if (order.weaponType === 'sword') deltaSwords += order.quantity;
             else if (order.weaponType === 'bow') deltaBows += order.quantity;
+            else if (order.weaponType === 'armor') deltaClothes += order.quantity;
             else deltaSpears += order.quantity;
             returnedSmithsByCity[cityId] = (returnedSmithsByCity[cityId] ?? 0) + (order.assignedSmiths ?? 0);
-            const label = order.weaponType === 'sword' ? 'Kiếm' : order.weaponType === 'bow' ? 'Cung' : 'Giáo';
+            const label =
+              order.weaponType === 'sword'
+                ? 'Kiếm'
+                : order.weaponType === 'bow'
+                ? 'Cung'
+                : order.weaponType === 'armor'
+                ? 'Giáp Trụ'
+                : 'Giáo';
             completionMessages.push({
               kind: 'success',
               text: `Lò Rèn Lv.${b.level} đã đúc xong +${order.quantity} ${label}!`,
@@ -910,7 +921,8 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         updatedBuildings = updatedBuildings.map((b) => {
           if (b.type !== 'farm') return b;
           const activeFarm = b.status === 'active' && !b.farmPaused;
-          const cap = activeFarm ? getFarmMaxWorkers(b.level) : 0;
+          const levelMax = getFarmMaxWorkers(b.level);
+          const cap = activeFarm ? Math.min(levelMax, Math.max(0, b.farmTargetWorkers ?? levelMax)) : 0;
           const takeIdle = Math.min(cap, availablePool);
           availablePool -= takeIdle;
           totalAssignedFarms += takeIdle;
@@ -992,11 +1004,12 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const activeLayout = baseCity ? nextLayouts[baseCity.id] ?? state.regionLayouts[baseCity.id] : undefined;
     const { foodCap } = getBaseStorageCaps(activeLayout);
 
-    if (changed || citiesChanged || deltaSwords > 0 || deltaBows > 0 || deltaSpears > 0 || deltaFood > 0) {
+    if (changed || citiesChanged || deltaSwords > 0 || deltaBows > 0 || deltaSpears > 0 || deltaClothes > 0 || deltaFood > 0) {
       set((s) => {
         const nextSwords = s.resources.swords + deltaSwords;
         const nextBows = s.resources.bows + deltaBows;
         const nextSpears = s.resources.spears + deltaSpears;
+        const nextClothes = s.resources.clothes + deltaClothes;
         const rawFood = s.resources.food + deltaFood;
         const nextFood = deltaFood > 0 ? Math.min(Math.max(s.resources.food, foodCap), rawFood) : s.resources.food;
         return {
@@ -1008,12 +1021,13 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
             bows: nextBows,
             spears: nextSpears,
             weapons: nextSwords + nextBows + nextSpears,
+            clothes: nextClothes,
             food: nextFood,
           },
         };
       });
 
-      if (deltaSwords > 0 || deltaBows > 0 || deltaSpears > 0) sounds.playClick();
+      if (deltaSwords > 0 || deltaBows > 0 || deltaSpears > 0 || deltaClothes > 0) sounds.playClick();
       for (const msg of completionMessages) {
         if (msg.kind === 'warning') notify.warning(msg.text);
         else notify.success(msg.text);
@@ -1620,7 +1634,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     return { success: true, message: `Phất cờ khởi nghĩa thành công (${rank})!` };
   },
 
-  craftWeaponAtForge3D: (cityId, forgeId, weaponType) => {
+  craftWeaponAtForge3D: (cityId, forgeId, weaponType, quantity) => {
     const state = get();
     if (state.evacuationDaysRemaining > 0) {
       return {
@@ -1644,31 +1658,46 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
       ? state.generals.find((g) => g.id === forge.supervisorGeneralId && !g.isDeceased) ?? null
       : null;
     const spec = getForgeOrderSpec(forge.level, supGen);
+    const qty = quantity !== undefined
+      ? Math.max(1, Math.min(spec.batch, Math.round(quantity)))
+      : spec.batch;
+    const ratio = qty / Math.max(1, spec.batch);
+    const oreCost = Math.max(1, Math.round(spec.oreCost * ratio));
+    const goldCost = Math.max(1, Math.round(spec.goldCost * ratio));
+    const smithsNeeded = Math.max(1, Math.min(spec.smithsNeeded, Math.ceil(spec.smithsNeeded * ratio)));
+
     const city = state.cities.find((c) => c.id === cityId);
     const idleAvail = city?.population?.idleLaborers ?? 0;
-    if (city?.population && idleAvail < spec.smithsNeeded) {
+    if (city?.population && idleAvail < smithsNeeded) {
       return {
         success: false,
-        message: `Cần ${spec.smithsNeeded} tráng phu rảnh rỗi làm thợ rèn (hiện còn ${idleAvail})!`,
+        message: `Cần ${smithsNeeded} tráng phu rảnh rỗi làm thợ rèn (hiện còn ${idleAvail})!`,
       };
     }
 
-    if ((state.resources.ironOre ?? 0) < spec.oreCost || state.resources.gold < spec.goldCost) {
+    if ((state.resources.ironOre ?? 0) < oreCost || state.resources.gold < goldCost) {
       return {
         success: false,
-        message: `Không đủ nguyên liệu! Cần ${spec.oreCost} Quặng thô và ${spec.goldCost} Vàng.`,
+        message: `Không đủ nguyên liệu! Cần ${oreCost} Quặng thô và ${goldCost} Vàng.`,
       };
     }
 
-    const label = weaponType === 'sword' ? 'Kiếm' : weaponType === 'bow' ? 'Cung' : 'Giáo';
+    const label =
+      weaponType === 'sword'
+        ? 'Kiếm'
+        : weaponType === 'bow'
+        ? 'Cung'
+        : weaponType === 'armor'
+        ? 'Giáp Trụ'
+        : 'Giáo';
     const order = {
       weaponType,
-      quantity: spec.batch,
+      quantity: qty,
       totalDays: spec.totalDays,
       daysRemaining: spec.totalDays,
-      oreCost: spec.oreCost,
-      goldCost: spec.goldCost,
-      assignedSmiths: spec.smithsNeeded,
+      oreCost,
+      goldCost,
+      assignedSmiths: smithsNeeded,
     };
 
     set((s) => ({
@@ -1678,16 +1707,16 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
               ...c,
               population: {
                 ...c.population,
-                idleLaborers: Math.max(0, c.population.idleLaborers - spec.smithsNeeded),
-                forgeLaborers: c.population.forgeLaborers + spec.smithsNeeded,
+                idleLaborers: Math.max(0, c.population.idleLaborers - smithsNeeded),
+                forgeLaborers: c.population.forgeLaborers + smithsNeeded,
               },
             }
           : c
       ),
       resources: {
         ...s.resources,
-        ironOre: Math.max(0, (s.resources.ironOre ?? 0) - spec.oreCost),
-        gold: s.resources.gold - spec.goldCost,
+        ironOre: Math.max(0, (s.resources.ironOre ?? 0) - oreCost),
+        gold: s.resources.gold - goldCost,
       },
       regionLayouts: {
         ...s.regionLayouts,
@@ -1703,7 +1732,7 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
     return {
       success: true,
-      message: `Lò Rèn Lv.${forge.level} điều ${spec.smithsNeeded} thợ đúc +${spec.batch} ${label} (-${spec.oreCost} Quặng, -${spec.goldCost}V · ${spec.totalDays} ngày).`,
+      message: `Lò Rèn Lv.${forge.level} điều ${smithsNeeded} thợ đúc +${qty} ${label} (-${oreCost} Quặng, -${goldCost}V · ${spec.totalDays} ngày).`,
     };
   },
 
@@ -1772,6 +1801,25 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
         ? 'Đã tạm dừng canh tác Đồn Điền này.'
         : 'Đồn Điền đã tiếp tục canh tác!',
     };
+  },
+
+  setFarmTargetWorkers: (cityId, farmId, targetWorkers) => {
+    const state = get();
+    const layout = state.getOrCreateRegionLayout(cityId);
+    const farm = layout.buildings.find((b) => b.id === farmId && b.type === 'farm');
+    if (!farm) return;
+    const clamped = Math.max(0, Math.min(getFarmMaxWorkers(farm.level), Math.round(targetWorkers)));
+    set((s) => ({
+      regionLayouts: {
+        ...s.regionLayouts,
+        [cityId]: {
+          ...layout,
+          buildings: layout.buildings.map((b) =>
+            b.id === farmId ? { ...b, farmTargetWorkers: clamped } : b
+          ),
+        },
+      },
+    }));
   },
 
   startDefense3D: (cityId, mingAttackTroops, sourceCityId) => {

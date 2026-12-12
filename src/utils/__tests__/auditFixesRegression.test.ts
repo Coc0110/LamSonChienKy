@@ -610,6 +610,62 @@ function makeInkStream(overrides: Partial<InkStream> = {}): InkStream {
     barSpec.bonusBatch === 9 && barSpec.maxBatch === 69,
     `Lê Lai supervising Lv.1 barracks must give bonusBatch=9 & maxBatch=69, got ${barSpec.bonusBatch}/${barSpec.maxBatch}`
   );
+
+  // Forge armor custom quantity (6) & Farm target worker limit (8)
+  useGameStore.getState().resetGame();
+  const baseLamSon = useGameStore.getState().regionLayouts.lam_son;
+  const testForgeId = 'test_forge_armor';
+  const testFarmId = 'test_farm_target';
+  useGameStore.setState((s) => ({
+    resources: { ...s.resources, ironOre: 100, gold: 200 },
+    regionLayouts: {
+      ...s.regionLayouts,
+      lam_son: {
+        ...baseLamSon,
+        buildings: [
+          ...baseLamSon.buildings,
+          {
+            id: testForgeId,
+            type: 'forge' as const,
+            level: 1,
+            col: 5,
+            row: 5,
+            spanCols: 3,
+            spanRows: 3,
+            hp: 540,
+            maxHp: 540,
+            status: 'active' as const,
+          },
+          {
+            id: testFarmId,
+            type: 'farm' as const,
+            level: 1,
+            col: 5,
+            row: 10,
+            spanCols: 5,
+            spanRows: 5,
+            hp: 480,
+            maxHp: 480,
+            status: 'active' as const,
+          },
+        ],
+      },
+    },
+  }));
+  const clothesBeforeForge = useGameStore.getState().resources.clothes;
+  const armorStart = useGameStore.getState().craftWeaponAtForge3D('lam_son', testForgeId, 'armor', 6);
+  assert(armorStart.success, `Custom quantity armor craft must succeed: ${armorStart.message}`);
+  const activeArmorOrder = useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.id === testForgeId)!.activeForgeOrder!;
+  assert(activeArmorOrder.quantity === 6 && activeArmorOrder.weaponType === 'armor', 'Forge must record custom quantity 6 armor order');
+
+  useGameStore.getState().setFarmTargetWorkers('lam_son', testFarmId, 8);
+  for (let d = 0; d < 4; d++) {
+    useGameStore.getState().tickRegionConstruction();
+  }
+  const clothesAfterForge = useGameStore.getState().resources.clothes;
+  assert(clothesAfterForge === clothesBeforeForge + 6, `Completed armor order must deliver +6 clothes, got ${clothesAfterForge - clothesBeforeForge}`);
+  const testFarmAfter = useGameStore.getState().regionLayouts.lam_son.buildings.find((b) => b.id === testFarmId)!;
+  assert((testFarmAfter.assignedWorkers ?? 0) <= 8 && (testFarmAfter.assignedWorkers ?? 0) > 0, `Farm worker assignment must respect cap 8, got ${testFarmAfter.assignedWorkers}`);
 }
 
 console.log('PASS: auditFixesRegression tests (all 9 suites passed)');
