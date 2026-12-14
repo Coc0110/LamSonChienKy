@@ -408,8 +408,11 @@ const IntroCinematicContent: React.FC = () => {
     const matchingSpan = spans.find((sp) => sp.globalIdx === currentIdxAtStart);
     minStanzaCharRef.current = matchingSpan ? matchingSpan.startChar : 0;
 
-    const startTime = Date.now();
-    const charsPerSec = voiceEnabled ? 14.2 : 16.5;
+    let hasBoundary = false;
+    let boundaryChar = minStanzaCharRef.current;
+    let lastBoundaryAt = Date.now();
+    let effectiveStartTime = Date.now() + (voiceEnabled ? 350 : 0);
+    const charsPerSec = voiceEnabled ? 9.5 : 12.5;
 
     const applyProgress = (charPos: number) => {
       const clamped = Math.max(minStanzaCharRef.current, Math.min(fullText.length, charPos));
@@ -435,8 +438,18 @@ const IntroCinematicContent: React.FC = () => {
     };
 
     const clockId = window.setInterval(() => {
-      const elapsedSec = (Date.now() - startTime) / 1000;
-      const simulated = (matchingSpan ? matchingSpan.startChar : 0) + Math.floor(elapsedSec * charsPerSec);
+      if (hasBoundary) {
+        const elapsedSinceBoundary = Math.max(0, (Date.now() - lastBoundaryAt) / 1000);
+        const softAdvance =
+          boundaryChar + Math.min(4, 2 + Math.floor(elapsedSinceBoundary * charsPerSec));
+        applyProgress(softAdvance);
+        return;
+      }
+      const now = Date.now();
+      if (now < effectiveStartTime) return;
+      const elapsedSec = (now - effectiveStartTime) / 1000;
+      const simulated =
+        (matchingSpan ? matchingSpan.startChar : 0) + Math.floor(elapsedSec * charsPerSec);
       applyProgress(simulated);
     }, 36);
 
@@ -464,7 +477,15 @@ const IntroCinematicContent: React.FC = () => {
       rate: 0.9,
       pitch: 0.9,
       pauseAfterMs: 850,
-      onBoundary: (charIdx) => applyProgress(charIdx + 2),
+      onStart: () => {
+        effectiveStartTime = Date.now();
+      },
+      onBoundary: (charIdx) => {
+        hasBoundary = true;
+        boundaryChar = Math.max(boundaryChar, charIdx);
+        lastBoundaryAt = Date.now();
+        applyProgress(charIdx + 2);
+      },
       onPauseStart: () => {
         setIsInterStanzaDip(true);
         setImagePair((prev) =>

@@ -38,6 +38,7 @@ export function speakIntroStanza(
     pitch?: number;
     pauseAfterMs?: number;
     fallbackDurationMs?: number;
+    onStart?: () => void;
     onBoundary?: (charIndex: number) => void;
     onPauseStart?: () => void;
     onEnd?: () => void;
@@ -56,7 +57,7 @@ export function speakIntroStanza(
   const cleanText = text.replace(/\n/g, ' ').trim();
   const mutedReadingMs =
     options?.fallbackDurationMs ??
-    Math.max(1800, Math.min(34000, cleanText.length * 58 + 800));
+    Math.max(2200, Math.min(40000, cleanText.length * 82 + 900));
   const speechWatchdogMs =
     options?.fallbackDurationMs ??
     Math.max(3800, Math.min(48000, cleanText.length * 95 + 2600));
@@ -111,6 +112,12 @@ export function speakIntroStanza(
 
     const speakStartedAt = Date.now();
     const minRealisticSpeechMs = Math.max(900, Math.min(10000, cleanText.length * 24));
+
+    if (options?.onStart) {
+      utterance.onstart = () => {
+        if (!cancelled) options.onStart?.();
+      };
+    }
 
     if (options?.onBoundary) {
       utterance.onboundary = (event) => {
