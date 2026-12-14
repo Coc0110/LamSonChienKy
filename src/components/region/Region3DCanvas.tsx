@@ -1452,6 +1452,16 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
             cell.row < b.row + b.spanRows
         ) || null;
 
+      // Khi đang khóa hướng dẫn vào một công trình cụ thể, chặn bấm nhầm sang công trình khác / cây / bụi / đất
+      const tutFocus = useUIStore.getState().tutorialCameraFocus;
+      if (tutFocus?.lockCamera && tutFocus.buildingType) {
+        if (!hitBuilding || hitBuilding.type !== tutFocus.buildingType) {
+          return;
+        }
+        onClickCellRef.current?.(cell.col, cell.row, hitBuilding, null);
+        return;
+      }
+
       const hitUnit =
         unitsRef.current.find(
           (u) =>

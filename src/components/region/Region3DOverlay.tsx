@@ -22,6 +22,7 @@ export const Region3DOverlay: React.FC = () => {
   const pendingSelectBuildingType = useUIStore((s) => s.pendingSelectBuildingType);
   const setPendingSelectBuildingType = useUIStore((s) => s.setPendingSelectBuildingType);
   const setRegion3DReady = useUIStore((s) => s.setRegion3DReady);
+  const tutorialCameraFocus = useUIStore((s) => s.tutorialCameraFocus);
 
   const cities = useGameStore((s) => s.cities);
   const resources = useGameStore((s) => s.resources);
@@ -90,14 +91,22 @@ export const Region3DOverlay: React.FC = () => {
 
   const selectedBuilding = useMemo(() => {
     if (!layout) return null;
+    let found: BaseBuilding | null = null;
     if (selectedBuildingId) {
-      return layout.buildings.find((b) => b.id === selectedBuildingId && b.status !== 'destroyed') || null;
+      found = layout.buildings.find((b) => b.id === selectedBuildingId && b.status !== 'destroyed') || null;
+    } else if (pendingSelectBuildingType) {
+      found = layout.buildings.find((b) => b.type === pendingSelectBuildingType && b.status !== 'destroyed') || null;
     }
-    if (pendingSelectBuildingType) {
-      return layout.buildings.find((b) => b.type === pendingSelectBuildingType && b.status !== 'destroyed') || null;
+    if (
+      found &&
+      tutorialCameraFocus?.lockCamera &&
+      tutorialCameraFocus.buildingType &&
+      found.type !== tutorialCameraFocus.buildingType
+    ) {
+      return null;
     }
-    return null;
-  }, [layout, selectedBuildingId, pendingSelectBuildingType]);
+    return found;
+  }, [layout, selectedBuildingId, pendingSelectBuildingType, tutorialCameraFocus]);
 
   const scoutableDistricts = useMemo(() => {
     if (!activeRegion3D) return [];

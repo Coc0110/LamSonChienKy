@@ -12,6 +12,7 @@ interface TutorialStepSpec {
   hint: string;
   cameraFocus: TutorialCameraFocus | null;
   domTargets: string[];
+  lockOutsideClicks: boolean;
   actionLabel?: string;
   onAction?: () => void;
 }
@@ -115,6 +116,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         hint: 'Giữ vững kho lương giúp nghĩa quân không bị thiếu thốn khi dựng căn cứ.',
         cameraFocus: { buildingType: 'food_storage', lockCamera: true },
         domTargets: ['repair-building-btn'],
+        lockOutsideClicks: true,
         actionLabel: !activeRegion3D ? 'Mở Bản Doanh 3D' : undefined,
         onAction: !activeRegion3D ? enterBaseIfNeeded : undefined,
       };
@@ -131,6 +133,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         hint: 'Cần sửa đủ cả hai kho trước khi lập Đại Bản Doanh.',
         cameraFocus: { buildingType: 'armory', lockCamera: true },
         domTargets: ['repair-building-btn'],
+        lockOutsideClicks: true,
         actionLabel: !activeRegion3D ? 'Mở Bản Doanh 3D' : undefined,
         onAction: !activeRegion3D ? enterBaseIfNeeded : undefined,
       };
@@ -159,6 +162,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
             ? ['topbar-time-control']
             : []
           : ['upgrade-main-hall-btn'],
+        lockOutsideClicks: !isUpgrading || isPaused,
         actionLabel: !activeRegion3D ? 'Mở Bản Doanh 3D' : undefined,
         onAction: !activeRegion3D ? enterBaseIfNeeded : undefined,
       };
@@ -176,6 +180,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         hint: 'Nhấn phím R (hoặc Q/E) để xoay hướng công trình trước khi đặt.',
         cameraFocus: { buildingType: null, lockCamera: false },
         domTargets: is3DBuildPaletteOpen ? ['palette-farm-btn'] : ['dock-build-btn'],
+        lockOutsideClicks: !is3DBuildPaletteOpen,
         actionLabel: !is3DBuildPaletteOpen ? 'Mở Bảng Xây Dựng' : undefined,
         onAction: !is3DBuildPaletteOpen
           ? () => {
@@ -198,6 +203,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         hint: 'Hoàn tất bước này để kết thúc hướng dẫn và mở bảng Quân Vụ.',
         cameraFocus: { buildingType: null, lockCamera: false },
         domTargets: hasPendingRefugees ? ['topbar-troops-btn', 'dock-training-btn'] : ['dock-training-btn'],
+        lockOutsideClicks: true,
         actionLabel: 'Mở Thao Luyện',
         onAction: () => setActiveModal('training'),
       };
@@ -213,6 +219,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
       hint: 'Bảng Quân Vụ sẽ xuất hiện ngay góc phải sau khi đóng chỉ dẫn này.',
       cameraFocus: { buildingType: null, lockCamera: false },
       domTargets: [],
+      lockOutsideClicks: false,
       actionLabel: 'Hoàn Tất & Mở Quân Vụ',
       onAction: () => setTutorialDismissed(true),
     };
@@ -389,8 +396,85 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
       })()
     : null;
 
+  const spotlightHole =
+    stepSpec.lockOutsideClicks && activeAnchor
+      ? (() => {
+          const pad = 6;
+          const holeLeft = Math.max(0, Math.round(activeAnchor.left - pad));
+          const holeTop = Math.max(0, Math.round(activeAnchor.top - pad));
+          const holeRight = Math.min(viewport.w, Math.round(activeAnchor.left + activeAnchor.width + pad));
+          const holeBottom = Math.min(viewport.h, Math.round(activeAnchor.top + activeAnchor.height + pad));
+          return {
+            holeLeft,
+            holeTop,
+            holeRight,
+            holeBottom,
+            holeHeight: Math.max(0, holeBottom - holeTop),
+          };
+        })()
+      : null;
+
+  const swallowOutsideInteraction = (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   return (
     <>
+      {/* Lớp Spotlight 4 mảnh: khóa toàn bộ thao tác ngoài ô/vòng mục tiêu khi đang hướng dẫn */}
+      {spotlightHole && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[2640]">
+          {spotlightHole.holeTop > 0 && (
+            <div
+              onPointerDown={swallowOutsideInteraction}
+              onMouseDown={swallowOutsideInteraction}
+              onClick={swallowOutsideInteraction}
+              onContextMenu={swallowOutsideInteraction}
+              className="pointer-events-auto fixed left-0 top-0 w-full bg-black/30"
+              style={{ height: `${spotlightHole.holeTop}px` }}
+            />
+          )}
+          {spotlightHole.holeBottom < viewport.h && (
+            <div
+              onPointerDown={swallowOutsideInteraction}
+              onMouseDown={swallowOutsideInteraction}
+              onClick={swallowOutsideInteraction}
+              onContextMenu={swallowOutsideInteraction}
+              className="pointer-events-auto fixed left-0 bottom-0 w-full bg-black/30"
+              style={{ top: `${spotlightHole.holeBottom}px` }}
+            />
+          )}
+          {spotlightHole.holeLeft > 0 && spotlightHole.holeHeight > 0 && (
+            <div
+              onPointerDown={swallowOutsideInteraction}
+              onMouseDown={swallowOutsideInteraction}
+              onClick={swallowOutsideInteraction}
+              onContextMenu={swallowOutsideInteraction}
+              className="pointer-events-auto fixed left-0 bg-black/30"
+              style={{
+                top: `${spotlightHole.holeTop}px`,
+                width: `${spotlightHole.holeLeft}px`,
+                height: `${spotlightHole.holeHeight}px`,
+              }}
+            />
+          )}
+          {spotlightHole.holeRight < viewport.w && spotlightHole.holeHeight > 0 && (
+            <div
+              onPointerDown={swallowOutsideInteraction}
+              onMouseDown={swallowOutsideInteraction}
+              onClick={swallowOutsideInteraction}
+              onContextMenu={swallowOutsideInteraction}
+              className="pointer-events-auto fixed right-0 bg-black/30"
+              style={{
+                left: `${spotlightHole.holeRight}px`,
+                top: `${spotlightHole.holeTop}px`,
+                height: `${spotlightHole.holeHeight}px`,
+              }}
+            />
+          )}
+        </div>
+      )}
+
       {/* Vòng sáng chỉ trực tiếp vào đối tượng / nút cần thao tác */}
       {activeAnchor && (
         <div
