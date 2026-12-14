@@ -347,3 +347,47 @@ button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], 
 button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], [class*=" border"]):not([data-textured-btn]):not([data-plain-btn]):not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="border-dashed"]):not([class*="bg-transparent"]):not(:has(> img.absolute)):not(:has(img[src*="ink_stroke"])):not(:has(img[src*="ink_blot"])):not(:has(img[src*="parchment"])):not(:has(img[src*="bronze_board"])):not(:has(img[src*="generals/"])) :is([class*="text-[#2"], [class*="text-[#3"], [class*="text-[#4"], [class*="text-[#5"], [class*="text-[#6"], [class*="text-stone-7"], [class*="text-stone-8"], [class*="text-stone-9"], [class*="text-amber-8"], [class*="text-amber-9"]) {
   color: #f2e9d8 !important;
 }
+
+/* ============================================================================
+   NGỮ CẢNH GIẤY DÓ RÁCH: TỰ ĐỘNG DÙNG TEXTURE MỰC TÀU / MỘC BẢN TRÊN GIẤY DÓ
+   (Thay thế viền đồng kim loại khi nút nằm bên trong bảng giấy dó)
+   ============================================================================ */
+:has(> img[src*="parchment"]) button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], [class*=" border"]):not([data-textured-btn]):not([data-plain-btn]):not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="border-dashed"]):not([class*="bg-transparent"]):not(:has(> img.absolute)):not(:has(img[src*="ink_stroke"])):not(:has(img[src*="ink_blot"])):not(:has(img[src*="parchment"])):not(:has(img[src*="bronze_board"])):not(:has(img[src*="generals/"])) {
+  border-image-source: url('/ui/btn_parchment_secondary.png') !important;
+  border-image-slice: 34 44 fill !important;
+  border-image-width: 8px 12px !important;
+  color: #2a1708 !important;
+  text-shadow: none !important;
+}
+
+:has(> img[src*="parchment"]) button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], [class*=" border"]):not([data-textured-btn]):not([data-plain-btn]):not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="border-dashed"]):not([class*="bg-transparent"]):not(:has(> img.absolute)):not(:has(img[src*="ink_stroke"])):not(:has(img[src*="ink_blot"])):not(:has(img[src*="parchment"])):not(:has(img[src*="bronze_board"])):not(:has(img[src*="generals/"])):is([class*="w-7"], [class*="w-8"], [class*="w-9"], [class*="w-10"], [class*="w-11"], [class*="w-12"], [class*="w-14"]):is([class*="h-7"], [class*="h-8"], [class*="h-9"], [class*="h-10"], [class*="h-11"], [class*="h-12"], [class*="h-14"]) {
+  border-image-source: url('/ui/btn_parchment_square.png') !important;
+  border-image-slice: 36 fill !important;
+  border-image-width: 8px !important;
+  color: #2a1708 !important;
+  text-shadow: none !important;
+}
+
+:has(> img[src*="parchment"]) button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], [class*=" border"]):not([data-textured-btn]):not([data-plain-btn]):not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="border-dashed"]):not([class*="bg-transparent"]):not(:has(> img.absolute)):not(:has(img[src*="ink_stroke"])):not(:has(img[src*="ink_blot"])):not(:has(img[src*="parchment"])):not(:has(img[src*="bronze_board"])):not(:has(img[src*="generals/"])) :is([class*="text-[#2"], [class*="text-[#3"], [class*="text-[#4"], [class*="text-[#5"], [class*="text-[#6"], [class*="text-stone-7"], [class*="text-stone-8"], [class*="text-stone-9"], [class*="text-amber-8"], [class*="text-amber-9"]) {
+  color: #2a1708 !important;
+}
+
+:has(> img[src*="parchment"]) button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], [class*=" border"]):not([data-textured-btn]):not([data-plain-btn]):not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="border-dashed"]):not([class*="bg-transparent"]):not(:has(> img.absolute)):not(:has(img[src*="ink_stroke"])):not(:has(img[src*="ink_blot"])):not(:has(img[src*="parchment"])):not(:has(img[src*="bronze_board"])):not(:has(img[src*="generals/"])):not(:disabled):hover {
+  color: #8c2d19 !important;
+}
+
+:has(> img[src*="parchment"]) button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], [class*=" border"]):not([data-textured-btn]):not([data-plain-btn]):not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="border-dashed"]):not([class*="bg-transparent"]):not(:has(> img.absolute)):not(:has(img[src*="ink_stroke"])):not(:has(img[src*="ink_blot"])):not(:has(img[src*="parchment"])):not(:has(img[src*="bronze_board"])):not(:has(img[src*="generals/"])):is([class^="bg-[#8c2d19"], [class*=" bg-[#8c2d19"], [class^="bg-[#a8261b"], [class*=" bg-[#a8261b"], [class^="bg-[#A8261B"], [class*=" bg-[#A8261B"], [class^="bg-[#8c5828"], [class*=" bg-[#8c5828"], [class^="bg-red-6"], [class*=" bg-red-6"], [class^="bg-red-7"], [class*=" bg-red-7"], [class^="bg-red-8"], [class*=" bg-red-8"], [class^="bg-red-9"], [class*=" bg-red-9"], [class^="bg-rose-6"], [class*=" bg-rose-6"], [class^="bg-rose-7"], [class*=" bg-rose-7"], [class^="bg-amber-6"], [class*=" bg-amber-6"], [class^="bg-amber-7"], [class*=" bg-amber-7"], [class^="bg-emerald-6"], [class*=" bg-emerald-6"], [class^="bg-emerald-7"], [class*=" bg-emerald-7"]) {
+  border-image-source: url('/ui/btn_parchment_primary.png') !important;
+  border-image-slice: 34 44 fill !important;
+  border-image-width: 8px 12px !important;
+  color: #fcf4e4 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7) !important;
+}
+
+:has(> img[src*="parchment"]) button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], [class*=" border"]):not([data-textured-btn]):not([data-plain-btn]):not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="border-dashed"]):not([class*="bg-transparent"]):not(:has(> img.absolute)):not(:has(img[src*="ink_stroke"])):not(:has(img[src*="ink_blot"])):not(:has(img[src*="parchment"])):not(:has(img[src*="bronze_board"])):not(:has(img[src*="generals/"])):is([class^="bg-[#8c2d19"], [class*=" bg-[#8c2d19"], [class^="bg-[#a8261b"], [class*=" bg-[#a8261b"], [class^="bg-[#A8261B"], [class*=" bg-[#A8261B"], [class^="bg-[#8c5828"], [class*=" bg-[#8c5828"], [class^="bg-red-6"], [class*=" bg-red-6"], [class^="bg-red-7"], [class*=" bg-red-7"], [class^="bg-red-8"], [class*=" bg-red-8"], [class^="bg-red-9"], [class*=" bg-red-9"], [class^="bg-rose-6"], [class*=" bg-rose-6"], [class^="bg-rose-7"], [class*=" bg-rose-7"], [class^="bg-amber-6"], [class*=" bg-amber-6"], [class^="bg-amber-7"], [class*=" bg-amber-7"], [class^="bg-emerald-6"], [class*=" bg-emerald-6"], [class^="bg-emerald-7"], [class*=" bg-emerald-7"]) :is([class*="text-[#2"], [class*="text-[#3"], [class*="text-[#4"], [class*="text-[#5"], [class*="text-[#6"], [class*="text-stone-7"], [class*="text-stone-8"], [class*="text-stone-9"], [class*="text-amber-8"], [class*="text-amber-9"]) {
+  color: #fcf4e4 !important;
+}
+
+:has(> img[src*="parchment"]) button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], [class*=" border"]):not([data-textured-btn]):not([data-plain-btn]):not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="border-dashed"]):not([class*="bg-transparent"]):not(:has(> img.absolute)):not(:has(img[src*="ink_stroke"])):not(:has(img[src*="ink_blot"])):not(:has(img[src*="parchment"])):not(:has(img[src*="bronze_board"])):not(:has(img[src*="generals/"])):is([class^="bg-[#8c2d19"], [class*=" bg-[#8c2d19"], [class^="bg-[#a8261b"], [class*=" bg-[#a8261b"], [class^="bg-[#A8261B"], [class*=" bg-[#A8261B"], [class^="bg-[#8c5828"], [class*=" bg-[#8c5828"], [class^="bg-red-6"], [class*=" bg-red-6"], [class^="bg-red-7"], [class*=" bg-red-7"], [class^="bg-red-8"], [class*=" bg-red-8"], [class^="bg-red-9"], [class*=" bg-red-9"], [class^="bg-rose-6"], [class*=" bg-rose-6"], [class^="bg-rose-7"], [class*=" bg-rose-7"], [class^="bg-amber-6"], [class*=" bg-amber-6"], [class^="bg-amber-7"], [class*=" bg-amber-7"], [class^="bg-emerald-6"], [class*=" bg-emerald-6"], [class^="bg-emerald-7"], [class*=" bg-emerald-7"]):not(:disabled):hover {
+  color: #fef08a !important;
+}
