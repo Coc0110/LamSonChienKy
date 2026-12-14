@@ -727,7 +727,6 @@ const IntroCinematicContent: React.FC = () => {
     setTargetPos((p) => Math.round(p + (delta > 0 ? 1 : -1)));
   };
 
-  const accumulatedSteps = POEM_STEPS.slice(0, (isPoemFinished ? POEM_STEPS.length - 1 : lineIndex) + 1);
   const activeCenterIndex = ((Math.round(visualPos) % 18) + 18) % 18;
   const highlightedGeneralIdx = slammedCount > 0 ? slammedCount - 1 : -1;
 
@@ -844,35 +843,59 @@ const IntroCinematicContent: React.FC = () => {
           </div>
 
           <div className="relative z-20 flex h-full w-full flex-col items-start justify-center pl-8 md:pl-14 pr-6 py-8">
-            <div className="max-w-2xl text-left space-y-0.5">
-              {accumulatedSteps.map((step, idx) => {
+            <div className="w-full max-w-none text-left space-y-0.5">
+              {POEM_STEPS.map((step, idx) => {
+                const isFuture = idx > lineIndex && !isPoemFinished;
                 const isCurrent = idx === lineIndex && !isPoemFinished;
-                const displayLine = isCurrent
-                  ? step.text.slice(0, revealedChars)
-                  : step.text;
-                const doneLine = !isCurrent || isCurrentLineRevealed;
+                const isLineDone = idx < lineIndex || isPoemFinished || (isCurrent && isCurrentLineRevealed);
+                const progress = step.text.length > 0 ? Math.min(1, Math.max(0, revealedChars / step.text.length)) : 1;
+                const fadeEnd = progress * 120;
+                const solidEnd = fadeEnd - 20;
+                const maskGradient =
+                  !isFuture && isCurrent && !isLineDone
+                    ? `linear-gradient(90deg, rgba(0,0,0,1) ${solidEnd}%, rgba(0,0,0,0) ${fadeEnd}%)`
+                    : undefined;
+                const showLead = idx <= lineIndex || isPoemFinished;
 
                 return (
                   <div key={idx} className="space-y-0.5">
                     {step.lead && (
-                      <div className="pt-1 text-base md:text-lg font-black text-amber-300 tracking-wide drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                      <div
+                        aria-hidden={!showLead}
+                        className={`pt-1 whitespace-nowrap text-base md:text-lg font-black text-amber-300 tracking-wide drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] transition-opacity duration-700 ${
+                          showLead ? 'opacity-100' : 'opacity-0'
+                        }`}
+                      >
                         {step.lead}
                       </div>
                     )}
                     <p
-                      className={`leading-[1.38] tracking-wide drop-shadow-[0_2px_10px_rgba(0,0,0,0.98)] transition-colors duration-300 ${
-                        isCurrent
-                          ? 'text-[15px] md:text-[18px] font-black text-amber-50'
-                          : 'text-[14px] md:text-[16px] font-semibold text-amber-100/85'
+                      aria-hidden={isFuture}
+                      style={
+                        maskGradient
+                          ? {
+                              maskImage: maskGradient,
+                              WebkitMaskImage: maskGradient,
+                            }
+                          : undefined
+                      }
+                      className={`whitespace-nowrap origin-left text-[clamp(11px,1.25vw,16px)] font-bold leading-[1.45] tracking-wide drop-shadow-[0_2px_10px_rgba(0,0,0,0.98)] transition-[transform,color,opacity] duration-500 ease-out ${
+                        isFuture
+                          ? 'opacity-0 scale-100 text-amber-100/80'
+                          : isCurrent
+                            ? 'opacity-100 scale-[1.12] text-amber-50'
+                            : 'opacity-100 scale-100 text-amber-100/80'
                       }`}
                     >
-                      {displayLine}
-                      {isCurrent && !doneLine && (
-                        <span className="inline-block w-0.5 h-4 ml-1 bg-amber-300 align-middle animate-pulse" />
-                      )}
+                      {step.text}
                     </p>
                     {step.stanzaBreakAfter && (
-                      <div className="pb-1 text-sm md:text-base font-black tracking-[0.35em] text-amber-300/85 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+                      <div
+                        aria-hidden={!isLineDone}
+                        className={`pb-1 whitespace-nowrap text-sm md:text-base font-black tracking-[0.35em] text-amber-300/85 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] transition-opacity duration-700 ${
+                          isLineDone ? 'opacity-100' : 'opacity-0'
+                        }`}
+                      >
                         ...
                       </div>
                     )}
