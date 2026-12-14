@@ -327,14 +327,14 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
           }
         : null;
 
-  // Tính vị trí thẻ chỉ dẫn không bao giờ đè lên nút mục tiêu, TopBar, LeftCommandDock hay Build Palette
+  // Tính vị trí thẻ chỉ dẫn không bao giờ đè lên nút mục tiêu, TopBar, thanh tài nguyên 3D, LeftCommandDock hay Build Palette
   let cardLeft = Math.max(16, Math.round((viewport.w - CALLOUT_WIDTH) / 2));
-  let cardTop = 94;
+  let cardTop = activeRegion3D ? 136 : 94;
 
   if (activeAnchor) {
     const minX = activeRegion3D ? 104 : 16;
     const maxX = Math.max(minX, viewport.w - CALLOUT_WIDTH - 16);
-    const minY = 88;
+    const minY = activeRegion3D ? 136 : 88;
     const maxY = Math.max(minY, viewport.h - CALLOUT_EST_HEIGHT - (is3DBuildPaletteOpen ? 204 : 16));
 
     const cx = activeAnchor.left + activeAnchor.width / 2;

@@ -1,11 +1,13 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
+import { useUIStore } from '../../store/uiStore';
 import { CAMP_CAPACITY_BY_LEVEL } from '../../types';
 import { getBasePopulationCap } from '../../data/regionBuildings';
 import { UI_TEXT } from '../../data/uiText';
 
 export const RefugeeIntakeModal: React.FC = () => {
+  const activeRegion3D = useUIStore((state) => state.activeRegion3D);
   const isRefugeeModalOpen = useGameStore((state) => state.isRefugeeModalOpen);
   const closeRefugeeModal = useGameStore((state) => state.closeRefugeeModal);
   const pendingRefugees = useGameStore((state) => state.pendingRefugees || []);
@@ -54,7 +56,11 @@ export const RefugeeIntakeModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-x-3 bottom-3 md:inset-auto md:absolute md:top-[82px] md:left-[98px] z-[2700] md:w-[460px] max-h-[82vh] flex flex-col pointer-events-auto transition-all duration-300 select-none filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+      className={`fixed inset-x-3 bottom-3 md:inset-auto md:absolute z-[2700] md:w-[460px] flex flex-col pointer-events-auto transition-all duration-300 select-none filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)] ${
+        activeRegion3D
+          ? 'md:top-[136px] md:left-[104px] max-h-[calc(100vh-152px)]'
+          : 'md:top-[82px] md:left-[98px] max-h-[82vh]'
+      }`}
     >
       {/* Nền giấy Dó sứt mẻ */}
       <img

@@ -168,14 +168,20 @@ export const useUIStore = create<UIState>((set) => ({
   setFlyToTarget: (target) => set({ flyToTarget: target }),
   setActiveRegion3D: (region) => set({
     activeRegion3D: region,
-    ...(!region
+    ...(region
       ? {
+          selectedCityId: null,
+          activeDropdown: null,
+          isMilitaryBookOpen: false,
+          isTimelineWheelOpen: false,
+          isRegion3DReady: false,
+        }
+      : {
           is3DBuildPaletteOpen: false,
           pendingSelectBuildingType: null,
           isRegion3DReady: false,
           tutorialTargetAnchor: null,
-        }
-      : { isRegion3DReady: false }),
+        }),
   }),
   setPendingSelectBuildingType: (type) => set({ pendingSelectBuildingType: type }),
   setRegion3DReady: (ready) => set({ isRegion3DReady: ready }),

@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { X } from 'lucide-react';
 import { useGameStore } from '../../../store/gameStore';
+import { useUIStore } from '../../../store/uiStore';
 import type { CityNode, General } from '../../../types';
 import type { ArmyRosterCounts } from '../../../types/armyFormation';
 import { TrainingSlider } from './TrainingSlider';
@@ -32,6 +33,7 @@ export const CityPopulationModal: React.FC<CityPopulationModalProps> = ({
   onCancelTraining,
   onClose,
 }) => {
+  const activeRegion3D = useUIStore((state) => state.activeRegion3D);
   const [isSliderOpen, setIsSliderOpen] = useState(false);
   const structures = useGameStore(state => state.structures);
   const formations = useGameStore(state => state.formations);
@@ -90,7 +92,13 @@ export const CityPopulationModal: React.FC<CityPopulationModalProps> = ({
     formationTroops;
 
   return (
-    <div className="fixed inset-x-3 bottom-3 md:inset-auto md:absolute md:top-[82px] md:left-[98px] z-[2400] md:w-[480px] max-h-[85vh] flex flex-col pointer-events-auto transition-all duration-300 select-none filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]">
+    <div
+      className={`fixed inset-x-3 bottom-3 md:inset-auto md:absolute z-[2400] md:w-[480px] flex flex-col pointer-events-auto transition-all duration-300 select-none filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)] ${
+        activeRegion3D
+          ? 'md:top-[136px] md:left-[104px] max-h-[calc(100vh-152px)]'
+          : 'md:top-[82px] md:left-[98px] max-h-[85vh]'
+      }`}
+    >
       <img
         src="/parchment_torn_panel.png"
         alt="Sớ Thao Luyện"

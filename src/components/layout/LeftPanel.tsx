@@ -11,6 +11,7 @@ export const LeftPanel: React.FC = React.memo(() => {
   const marchDrawMode = useUIStore(state => state.marchDrawMode);
   const activeModal = useUIStore(state => state.activeModal);
   const setActiveModal = useUIStore(state => state.setActiveModal);
+  const activeRegion3D = useUIStore(state => state.activeRegion3D);
 
   const cities = useGameStore(state => state.cities);
   const generals = useGameStore(state => state.generals);
@@ -44,8 +45,8 @@ export const LeftPanel: React.FC = React.memo(() => {
 
   return (
     <>
-      {/* THÔNG TIN CHI TIẾT ĐỊA HẠT ĐANG CHỌN (Không hiển thị bảng thông tin căn cứ bên ngoài) */}
-      {selectedCityId && selectionType === 'district' && !activeModal && (
+      {/* THÔNG TIN CHI TIẾT ĐỊA HẠT ĐANG CHỌN (Không hiển thị bảng thông tin căn cứ bên ngoài hay trong 3D) */}
+      {!activeRegion3D && selectedCityId && selectionType === 'district' && !activeModal && (
         <div 
           className="fixed inset-x-3 bottom-3 md:inset-auto md:absolute md:top-[82px] md:left-4 z-[2400] md:w-[410px] max-h-[82vh] flex flex-col pointer-events-auto transition-all duration-300 select-none filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
         >

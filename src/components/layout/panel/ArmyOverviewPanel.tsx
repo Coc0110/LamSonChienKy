@@ -12,6 +12,7 @@ export const ArmyOverviewPanel: React.FC = React.memo(() => {
   const setActiveModal = useUIStore(state => state.setActiveModal);
   const setFlyToTarget = useUIStore(state => state.setFlyToTarget);
   const setMarchDrawMode = useUIStore(state => state.setMarchDrawMode);
+  const activeRegion3D = useUIStore(state => state.activeRegion3D);
 
   const formations = useGameStore(state => state.formations);
   const cities = useGameStore(state => state.cities);
@@ -31,7 +32,11 @@ export const ArmyOverviewPanel: React.FC = React.memo(() => {
 
   return (
     <div 
-      className="fixed inset-x-3 bottom-3 md:inset-auto md:absolute md:top-[82px] md:left-[98px] z-[2400] md:w-[470px] max-h-[82vh] flex flex-col pointer-events-auto transition-all duration-300 select-none filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+      className={`fixed inset-x-3 bottom-3 md:inset-auto md:absolute z-[2400] md:w-[470px] flex flex-col pointer-events-auto transition-all duration-300 select-none filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.7)] drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)] ${
+        activeRegion3D
+          ? 'md:top-[136px] md:left-[104px] max-h-[calc(100vh-152px)]'
+          : 'md:top-[82px] md:left-[98px] max-h-[82vh]'
+      }`}
     >
       {/* Nền Giấy Dó cổ sứt mẻ tự nhiên */}
       <img
