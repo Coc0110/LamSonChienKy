@@ -19,15 +19,15 @@ export interface GeneralCardTileProps {
 }
 
 const TILE_WIDTH_CLASSES: Record<'xs' | 'sm' | 'md', string> = {
-  xs: 'w-[86px]',
-  sm: 'w-32',
+  xs: 'w-[92px]',
+  sm: 'w-44',
   md: 'w-44',
 };
 
 const EMPTY_SLOT_SIZE_CLASSES: Record<'xs' | 'sm' | 'md', string> = {
-  xs: 'w-[86px] h-[162px]',
-  sm: 'w-32 h-[228px]',
-  md: 'w-44 h-[300px]',
+  xs: 'w-[92px] h-[168px]',
+  sm: 'w-44 h-[310px]',
+  md: 'w-44 h-[310px]',
 };
 
 const BADGE_TONES: Record<'red' | 'emerald' | 'amber' | 'neutral', string> = {
@@ -39,12 +39,12 @@ const BADGE_TONES: Record<'red' | 'emerald' | 'amber' | 'neutral', string> = {
 
 export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
   general,
-  size = 'sm',
+  size = 'md',
   selected = false,
   flippable = false,
   badgeText,
   badgeTone = 'neutral',
-  subLabel,
+  subLabel: _subLabel,
   onClick,
   onRemove,
   removeTitle = 'Gỡ bỏ',
@@ -59,8 +59,6 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
     }
     onClick?.();
   };
-
-  const plaqueSize = size === 'md' ? 'md' : 'sm';
 
   return (
     <div
@@ -91,11 +89,11 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
       )}
 
       {size === 'xs' ? (
-        <div className="relative w-[86px] h-[162px] flex justify-center overflow-visible">
-          <div className="shrink-0 origin-top scale-[0.67]">
+        <div className="relative w-[92px] h-[168px] flex justify-center overflow-visible">
+          <div className="shrink-0 origin-top scale-[0.52]">
             <BronzePlaqueCard
               general={general}
-              size="sm"
+              size="md"
               selected={selected || (flippable && isFlipped)}
               flipped={flippable && isFlipped}
               onClick={flippable || onClick ? handleCardClick : undefined}
@@ -105,17 +103,11 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
       ) : (
         <BronzePlaqueCard
           general={general}
-          size={plaqueSize}
+          size="md"
           selected={selected || (flippable && isFlipped)}
           flipped={flippable && isFlipped}
           onClick={flippable || onClick ? handleCardClick : undefined}
         />
-      )}
-
-      {subLabel && (
-        <div className="mt-1 w-full truncate text-center text-[10px] font-bold text-[#4a260a]">
-          {subLabel}
-        </div>
       )}
     </div>
   );
@@ -129,7 +121,7 @@ export interface EmptyGeneralCardSlotProps {
 }
 
 export const EmptyGeneralCardSlot: React.FC<EmptyGeneralCardSlotProps> = ({
-  size = 'sm',
+  size = 'md',
   label = 'Chọn Thẻ Tướng',
   onClick,
   className = '',

@@ -144,8 +144,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     if (!container || !colorMapReady) return;
 
     let cancelled = false;
-    let initRaf1 = 0;
-    let initRaf2 = 0;
+    let initTimer: number | undefined;
     let cleanupScene: (() => void) | null = null;
 
     const initScene = () => {
@@ -2155,16 +2154,16 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     };
     };
 
-    // Nhường 2 frame đầu để màn hình chờ thủy mặc kịp hiển thị mượt trước khi dựng lưới địa hình 3D
-    initRaf1 = requestAnimationFrame(() => {
-      if (cancelled) return;
-      initRaf2 = requestAnimationFrame(initScene);
-    });
+    // Chờ đúng 280ms để 2 đám mây 2 bên kịp khép kín mượt ở 60 FPS trước khi dựng địa hình 3D
+    initTimer = window.setTimeout(() => {
+      if (!cancelled) initScene();
+    }, 280);
 
     return () => {
       cancelled = true;
-      cancelAnimationFrame(initRaf1);
-      cancelAnimationFrame(initRaf2);
+      if (initTimer !== undefined) {
+        window.clearTimeout(initTimer);
+      }
       cleanupScene?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -192,7 +192,7 @@ export const ArmyRosterModal: React.FC = React.memo(() => {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-[296px_1fr_270px] gap-4 min-h-0 overflow-y-auto no-scrollbar">
+          <div className="grid grid-cols-1 md:grid-cols-[310px_1fr_260px] gap-4 min-h-0 overflow-y-auto no-scrollbar">
             {/* Cột trái: đạo quân & ban chỉ huy */}
             <div className="space-y-3 text-xs">
               <select
@@ -221,7 +221,6 @@ export const ArmyRosterModal: React.FC = React.memo(() => {
                         selected={isCommander}
                         badgeText={isCommander ? '★ Chủ tướng' : 'Phó tướng'}
                         badgeTone={isCommander ? 'red' : 'neutral'}
-                        subLabel={`TL:${g.stats.command}`}
                         onClick={() => setFormationCommander(formation.id, g.id)}
                         onRemove={() => removeGeneralFromFormation(formation.id, g.id)}
                         removeTitle="Miễn nhiệm"

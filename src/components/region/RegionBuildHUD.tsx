@@ -176,7 +176,7 @@ const BUILDING_ICON: Partial<Record<BaseBuildingType, string>> = {
   spike_trap: '/icons/spike.png',
 };
 
-const BUILDING_MODAL_FRAME_CLASS = 'w-[min(94vw,980px)] h-[min(86vh,680px)]';
+const BUILDING_MODAL_FRAME_CLASS = 'w-[min(95vw,1080px)] h-[min(88vh,740px)]';
 
 function getBuildingIconPath(type: BaseBuildingType): string {
   switch (type) {
@@ -676,12 +676,12 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                       const leLoi = generals.find((g) => g.id === 'le_loi') || generals[0];
                       return (
                       <div className="space-y-3">
-                        <div className="grid grid-cols-1 md:grid-cols-[190px_1fr] gap-4 items-center">
+                        <div className="grid grid-cols-1 md:grid-cols-[210px_1fr] gap-4 items-center">
                           <div className="rounded-xl border-2 border-[#8c6b44]/50 bg-[#f7eed8]/90 p-3 flex flex-col items-center text-center shadow-inner">
                             {leLoi ? (
                               <BronzePlaqueCard
                                 general={leLoi}
-                                size="sm"
+                                size="md"
                                 selected={leLoiFlipped}
                                 flipped={leLoiFlipped}
                                 onClick={() => setLeLoiFlipped((v) => !v)}
@@ -974,18 +974,17 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                               />
                             </div>
                           </div>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-5 flex-1 min-h-0 overflow-y-auto px-1 py-2 justify-items-center content-start">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-4 gap-y-5 flex-1 min-h-0 overflow-y-auto px-1 py-2 justify-items-center content-start">
                             {filteredGens.map((g) => {
                               const supervised = layout.buildings.find((b) => b.supervisorGeneralId === g.id);
                               return (
                                 <GeneralCardTile
                                   key={g.id}
                                   general={g}
-                                  size="sm"
+                                  size="md"
                                   flippable
                                   badgeText={supervised ? BASE_BUILDING_CATALOG[supervised.type].shortName : 'Rảnh'}
                                   badgeTone={supervised ? 'emerald' : 'neutral'}
-                                  subLabel={`TL:${g.stats.command} · VN:${g.stats.martial}`}
                                 />
                               );
                             })}

@@ -296,38 +296,106 @@ export const Region3DOverlay: React.FC = () => {
         onZoomOutThreshold={handleZoomOut}
         onSceneReady={() => setReadyRegionKey(regionKey)}
       />
-      {/* Màn hình chờ Thủy Mặc mượt mà trong lúc dựng địa hình 3D */}
+      {/* Hiệu ứng rèm 2 đám mây 2 bên khép vào và mở ra khi vào Bản Đồ 3D */}
       <div
         role="status"
         aria-live="polite"
         aria-busy={!is3DReady}
-        className={`fixed inset-0 z-[2400] flex flex-col items-center justify-center bg-[#0B0A08] text-[#F2E9D8] transition-opacity duration-500 motion-reduce:transition-none select-none ${
-          is3DReady ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
+        className={`fixed inset-0 z-[2400] overflow-hidden select-none ${
+          is3DReady ? 'pointer-events-none' : 'pointer-events-auto'
         }`}
       >
-        <div className="relative flex flex-col items-center px-6 text-center">
-          <div className="relative mb-5 flex h-20 w-20 items-center justify-center">
-            <span className="absolute inset-0 rounded-full border border-[#c9a463]/35 animate-ping motion-reduce:animate-none" />
-            <span className="absolute inset-2 rounded-full border border-[#c9a463]/60" />
-            <img
-              src="/red_seal_stamp.png"
-              alt=""
-              aria-hidden="true"
-              className="h-12 w-12 object-contain opacity-95 animate-pulse motion-reduce:animate-none"
-              draggable={false}
-            />
-          </div>
-          <div className="font-desc text-[11px] font-semibold uppercase tracking-[0.24em] text-[#c9a463]">
-            Khởi Tạo Sa Bàn 3D
-          </div>
-          <h2 className="mt-1.5 font-serif text-2xl sm:text-3xl font-black tracking-wide text-[#F2E9D8]">
+        {/* Đám mây bên trái */}
+        <div
+          className={`absolute inset-y-0 left-0 w-[68vw] transition-all duration-700 ease-out will-change-transform motion-reduce:animate-none motion-reduce:transition-none ${
+            !is3DReady
+              ? 'animate-cloud-close-left translate-x-0 opacity-100'
+              : '-translate-x-[110%] opacity-0'
+          }`}
+        >
+          <div
+            className="absolute inset-0 bg-cover bg-center opacity-95"
+            style={{
+              backgroundImage: "url('/cloud_fog_texture.png')",
+              maskImage: 'linear-gradient(to right, black 58%, rgba(0,0,0,0.85) 80%, transparent 100%)',
+              WebkitMaskImage:
+                'linear-gradient(to right, black 58%, rgba(0,0,0,0.85) 80%, transparent 100%)',
+            }}
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(to right, rgba(236, 232, 220, 0.96) 56%, rgba(226, 222, 208, 0.86) 80%, transparent 100%)',
+            }}
+          />
+          <div
+            className="absolute -right-[10%] top-[8%] h-[42%] w-[48%] rounded-full opacity-90"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(242, 238, 226, 0.95) 0%, rgba(232, 228, 214, 0.55) 55%, transparent 78%)',
+            }}
+          />
+          <div
+            className="absolute -right-[6%] bottom-[6%] h-[46%] w-[52%] rounded-full opacity-90"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(240, 236, 224, 0.95) 0%, rgba(228, 224, 210, 0.55) 55%, transparent 78%)',
+            }}
+          />
+        </div>
+
+        {/* Đám mây bên phải */}
+        <div
+          className={`absolute inset-y-0 right-0 w-[68vw] transition-all duration-700 ease-out will-change-transform motion-reduce:animate-none motion-reduce:transition-none ${
+            !is3DReady
+              ? 'animate-cloud-close-right translate-x-0 opacity-100'
+              : 'translate-x-[110%] opacity-0'
+          }`}
+        >
+          <div
+            className="absolute inset-0 bg-cover bg-center opacity-95"
+            style={{
+              backgroundImage: "url('/cloud_fog_texture.png')",
+              maskImage: 'linear-gradient(to left, black 58%, rgba(0,0,0,0.85) 80%, transparent 100%)',
+              WebkitMaskImage:
+                'linear-gradient(to left, black 58%, rgba(0,0,0,0.85) 80%, transparent 100%)',
+            }}
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(to left, rgba(236, 232, 220, 0.96) 56%, rgba(226, 222, 208, 0.86) 80%, transparent 100%)',
+            }}
+          />
+          <div
+            className="absolute -left-[10%] top-[14%] h-[44%] w-[50%] rounded-full opacity-90"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(242, 238, 226, 0.95) 0%, rgba(232, 228, 214, 0.55) 55%, transparent 78%)',
+            }}
+          />
+          <div
+            className="absolute -left-[8%] bottom-[10%] h-[42%] w-[46%] rounded-full opacity-90"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(240, 236, 224, 0.95) 0%, rgba(228, 224, 210, 0.55) 55%, transparent 78%)',
+            }}
+          />
+        </div>
+
+        {/* Tên địa danh mảnh bằng nét mực giữa tầng mây */}
+        <div
+          className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center transition-opacity duration-300 motion-reduce:transition-none ${
+            is3DReady ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          <div className="font-serif text-2xl sm:text-3xl font-black tracking-[0.14em] text-[#3a220f] drop-shadow-[0_1px_2px_rgba(255,255,255,0.8)]">
             {city?.name || activeRegion3D.cityId}
-          </h2>
-          <p className="mt-2 font-desc text-xs text-[#B8AC96]">
-            Đang vẽ sơn hà &amp; Bản Doanh 3D...
-          </p>
-          <div className="mt-5 h-1 w-56 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full w-2/3 animate-pulse bg-gradient-to-r from-[#A8261B] via-[#c9a463] to-[#FDE68A] motion-reduce:animate-none" />
+          </div>
+          <div className="mt-1.5 font-desc text-xs font-medium tracking-[0.2em] uppercase text-[#6e4927]">
+            Đang mở sơn hà 3D...
           </div>
         </div>
       </div>

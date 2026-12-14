@@ -244,7 +244,6 @@ export const TrainingSlider: React.FC<TrainingSliderProps> = ({
                     selected={g.id === effectiveGeneralId}
                     badgeText={trainable.length > 0 ? `TL:${g.stats.command}` : 'Không'}
                     badgeTone={g.id === effectiveGeneralId ? 'red' : trainable.length > 0 ? 'emerald' : 'neutral'}
-                    subLabel={formatGeneralTroopLabels(g)}
                     onClick={() => handleSelectGeneral(g.id)}
                   />
                 );

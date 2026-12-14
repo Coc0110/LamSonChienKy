@@ -158,7 +158,7 @@ export const GeneralsModal: React.FC = React.memo(() => {
     >
       <div
         onClick={e => e.stopPropagation()}
-        className="relative w-[min(95vw,1120px)] h-[min(88vh,740px)] flex flex-col min-h-0 px-8 py-6 text-[#261304] filter drop-shadow-[0_22px_50px_rgba(0,0,0,0.85)]"
+        className="relative w-[min(96vw,1220px)] h-[min(90vh,780px)] flex flex-col min-h-0 px-8 py-6 text-[#261304] filter drop-shadow-[0_22px_50px_rgba(0,0,0,0.85)]"
       >
         <img
           src="/parchment_torn_horizontal.png"
@@ -221,7 +221,7 @@ export const GeneralsModal: React.FC = React.memo(() => {
                 <BronzePlaqueCard
                   key={gen.id}
                   general={gen}
-                  size="sm"
+                  size="md"
                   selected={selectedGeneralId === gen.id}
                   flipped={flippedGeneralId === gen.id}
                   cities={lamSonCities}

@@ -387,3 +387,34 @@ button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], 
 :has(> img[src*="parchment"]) button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], [class*=" border"]):not([data-textured-btn]):not([data-plain-btn]):not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="border-dashed"]):not([class*="bg-transparent"]):not(:has(> img.absolute)):not(:has(img[src*="ink_stroke"])):not(:has(img[src*="ink_blot"])):not(:has(img[src*="parchment"])):not(:has(img[src*="bronze_board"])):not(:has(img[src*="generals/"])):not(:disabled):hover {
   color: #fef08a !important;
 }
+
+/* Rèm 2 đám mây 2 bên khép vào khi chuyển vào bản đồ 3D */
+@keyframes cloudCurtainCloseLeft {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes cloudCurtainCloseRight {
+  0% {
+    transform: translateX(100%);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-cloud-close-left {
+  animation: cloudCurtainCloseLeft 280ms ease-out forwards;
+}
+
+.animate-cloud-close-right {
+  animation: cloudCurtainCloseRight 280ms ease-out forwards;
+}

@@ -119,22 +119,22 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
       {/* Thân chia 2 cột đúng mẫu: Trái (Thẻ Tướng + Buff + Đổi) | Phải (Thang cấp + 3 hàng + Nâng cấp & Bắt đầu/Dừng) */}
       <div
         className={`flex-1 min-h-0 grid gap-3 ${
-          supportsSupervisor ? 'grid-cols-1 md:grid-cols-[235px_1fr]' : 'grid-cols-1'
+          supportsSupervisor ? 'grid-cols-1 md:grid-cols-[248px_1fr]' : 'grid-cols-1'
         }`}
       >
         {supportsSupervisor && buff && (
-          <div className="rounded-xl border-2 border-[#7c5c36]/55 bg-[#f7eed8]/85 p-2.5 flex flex-col justify-between gap-2 min-h-0">
+          <div className="rounded-xl border-2 border-[#7c5c36]/55 bg-[#f7eed8]/85 p-2.5 flex flex-col justify-between gap-2 min-h-0 overflow-y-auto no-scrollbar">
             {/* Khung 1: Thẻ tướng */}
             <div className="rounded-lg border border-[#8c6b44]/35 bg-[#efe0bf]/60 py-2 px-2 flex flex-col items-center justify-center shrink-0">
               {supervisor ? (
                 <GeneralCardTile
                   general={supervisor}
-                  size="sm"
-                  onClick={onPickSupervisor}
+                  size="md"
+                  flippable
                 />
               ) : (
                 <EmptyGeneralCardSlot
-                  size="sm"
+                  size="md"
                   label="Cắt cử Tướng"
                   onClick={onPickSupervisor}
                 />
