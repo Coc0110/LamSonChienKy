@@ -374,14 +374,29 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
     cardTop = chosen.top;
   }
 
+  const handGuide = activeAnchor
+    ? (() => {
+        const rawLeft = activeAnchor.left + activeAnchor.width - 10;
+        const rawTop = activeAnchor.top + activeAnchor.height - 10;
+        const flipX = rawLeft > viewport.w - 48;
+        const flipY = rawTop > viewport.h - 48;
+        return {
+          left: Math.max(8, Math.min(viewport.w - 44, flipX ? activeAnchor.left - 26 : rawLeft)),
+          top: Math.max(8, Math.min(viewport.h - 44, flipY ? activeAnchor.top - 26 : rawTop)),
+          flipX,
+          flipY,
+        };
+      })()
+    : null;
+
   return (
     <>
       {/* Vòng sáng chỉ trực tiếp vào đối tượng / nút cần thao tác */}
       {activeAnchor && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none fixed z-[2645] border-2 border-[#facc15] ring-2 ring-[#8c2d19]/85 transition-all duration-150 motion-reduce:transition-none ${
-            activeAnchor.isDom ? 'rounded-sm' : 'rounded-full animate-pulse motion-reduce:animate-none'
+          className={`pointer-events-none fixed z-[2645] border-2 border-[#facc15] ring-2 ring-[#8c2d19]/85 animate-tutorial-pulse transition-all duration-150 motion-reduce:transition-none motion-reduce:animate-none ${
+            activeAnchor.isDom ? 'rounded-sm' : 'rounded-full'
           }`}
           style={{
             left: `${activeAnchor.left - 5}px`,
@@ -390,6 +405,46 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
             height: `${activeAnchor.height + 10}px`,
           }}
         />
+      )}
+
+      {/* Bàn tay chỉ dẫn nhấp nhô hướng thẳng vào mục tiêu */}
+      {handGuide && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-[2646]"
+          style={{
+            left: `${handGuide.left}px`,
+            top: `${handGuide.top}px`,
+            transform: `scale(${handGuide.flipX ? -1 : 1}, ${handGuide.flipY ? -1 : 1})`,
+          }}
+        >
+          <div className="animate-tutorial-hand motion-reduce:animate-none">
+            <svg
+              width="36"
+              height="36"
+              viewBox="0 0 36 36"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <g transform="rotate(-35 18 18)">
+                <path
+                  d="M12 18V6.5C12 5.1 13.1 4 14.5 4C15.9 4 17 5.1 17 6.5V13.5C17 12.1 18.1 11.2 19.4 11.2C20.7 11.2 21.8 12.1 21.8 13.5V14.2C21.8 12.9 22.9 12 24.1 12C25.4 12 26.4 12.9 26.4 14.2V16C26.4 14.9 27.3 14 28.4 14C29.5 14 30.4 14.9 30.4 16.2V22.5C30.4 26.2 27.6 29.2 24 29.2H16.2C14.1 29.2 12.1 28.1 10.9 26.4L7.2 21.1C6.4 19.9 6.8 18.2 8 17.5C9.1 16.9 10.5 17.3 11.2 18.3L12 19.4V18Z"
+                  fill="#fff7e6"
+                  stroke="#7c2d12"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M15.5 29.2H24.5"
+                  stroke="#b45309"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                />
+              </g>
+            </svg>
+          </div>
+        </div>
       )}
 
       {/* Thẻ chỉ dẫn đặt ngay cạnh đối tượng (không đè các thẻ khác) */}
