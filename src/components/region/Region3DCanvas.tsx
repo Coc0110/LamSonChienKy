@@ -2205,7 +2205,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       if (tutBuilding && tutFocus?.buildingType) {
         const wx = tutBuilding.col + tutBuilding.spanCols / 2 - half;
         const wz = tutBuilding.row + tutBuilding.spanRows / 2 - half;
-        tutTargetPos.set(wx, 2.0, wz);
+        tutTargetPos.set(wx, 0.25, wz);
         tutAnchorVec.copy(tutTargetPos).project(camera);
         if (tutAnchorVec.z < 1) {
           const rect = cachedRect ?? domEl.getBoundingClientRect();

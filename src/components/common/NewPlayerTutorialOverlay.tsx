@@ -112,7 +112,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         advisorName: 'Quân Sư Nguyễn Trãi',
         instruction:
           'Kho Lương bị dột nát hư hại. Hãy bấm thẳng vào Kho Lương đang phát sáng rồi chọn nút "Sửa chữa công trình".',
-        hint: 'Camera đang khóa vào Kho Lương để bạn thao tác nhanh.',
+        hint: 'Giữ vững kho lương giúp nghĩa quân không bị thiếu thốn khi dựng căn cứ.',
         cameraFocus: { buildingType: 'food_storage', lockCamera: true },
         domTargets: ['repair-building-btn'],
         actionLabel: !activeRegion3D ? 'Mở Bản Doanh 3D' : undefined,
@@ -127,7 +127,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         title: 'Sửa Chữa Kho Bạc & Quân Nhu',
         advisorName: 'Quân Sư Nguyễn Trãi',
         instruction:
-          'Tốt lắm! Tiếp theo hãy bấm thẳng vào Kho Bạc & Quân Nhu vừa di chuyển tới rồi nhấn nút "Sửa chữa công trình".',
+          'Tốt lắm! Tiếp theo hãy bấm vào Kho Bạc & Quân Nhu bị hư hại rồi chọn nút "Sửa chữa công trình".',
         hint: 'Cần sửa đủ cả hai kho trước khi lập Đại Bản Doanh.',
         cameraFocus: { buildingType: 'armory', lockCamera: true },
         domTargets: ['repair-building-btn'],
@@ -147,7 +147,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         advisorName: 'Bình Định Vương Lê Lợi',
         instruction: isUpgrading
           ? `Thợ xây đang dựng Đại Bản Doanh (còn ${mainHall.buildDaysRemaining ?? 1} ngày). Hãy bấm nút "Ngưng" trên thanh thời gian để thời gian chạy!`
-          : 'Hai kho đã vững! Hãy bấm chọn Nhà Sàn Chúa Công ở giữa màn hình rồi nhấn "Lập Đại Bản Doanh".',
+          : 'Hai kho đã vững! Hãy bấm chọn Nhà Sàn Chúa Công tại trung tâm bản doanh rồi nhấn "Lập Đại Bản Doanh".',
         hint: isUpgrading
           ? 'Bạn cũng có thể nhấn phím Space để chạy thời gian.'
           : 'Lên Cấp 1 sẽ mở khóa Đồn Điền, Lò Rèn, Trại Lính và tường rào.',
