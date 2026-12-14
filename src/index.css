@@ -412,9 +412,9 @@ button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], 
 }
 
 .animate-cloud-close-left {
-  animation: cloudCurtainCloseLeft 280ms ease-out forwards;
+  animation: cloudCurtainCloseLeft 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-cloud-close-right {
-  animation: cloudCurtainCloseRight 280ms ease-out forwards;
+  animation: cloudCurtainCloseRight 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

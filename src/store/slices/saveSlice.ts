@@ -90,6 +90,24 @@ const loadStoredCheckpoints = (): StoredCheckpoint[] => {
   }
 };
 
+// Tự động bỏ qua hướng dẫn tân thủ khi tải bản lưu đã sửa kho & nâng cấp Nhà Chính
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const syncTutorialDismissedOnRestore = (saveData: any) => {
+  const buildings = saveData?.regionLayouts?.lam_son?.buildings;
+  if (!Array.isArray(buildings)) return;
+  type SavedB = { type?: string; status?: string; hp?: number; maxHp?: number; level?: number };
+  const active = (buildings as SavedB[]).filter((b) => b && b.status !== 'destroyed');
+  const foodStorage = active.find((b) => b.type === 'food_storage');
+  const armory = active.find((b) => b.type === 'armory');
+  const mainHall = active.find((b) => b.type === 'main_hall');
+  const repairedFood = !foodStorage || (foodStorage.hp ?? 0) >= (foodStorage.maxHp ?? 1);
+  const repairedArmory = !armory || (armory.hp ?? 0) >= (armory.maxHp ?? 1);
+  const upgradedHall = Boolean(mainHall && (mainHall.level ?? 0) >= 1);
+  if (repairedFood && repairedArmory && upgradedHall) {
+    useUIStore.getState().setTutorialDismissed(true);
+  }
+};
+
 const buildSavePayload = (state: GameStore) => ({
   version: 2,
   savedAt: new Date().toLocaleString('vi-VN'),
@@ -315,6 +333,7 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
         ...buildRestoredState(saveData, get()),
         gameStatus: saveData.gameStatus || 'playing',
       });
+      syncTutorialDismissedOnRestore(saveData);
 
       notify.success(`Đã phục hồi quân cơ ngày ${saveData.day}/${saveData.month}/${saveData.year}!`);
       return { success: true, message: 'Phục hồi quân cơ thành công' };
@@ -365,6 +384,7 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       }
       resetArmyModuleState();
       set(buildRestoredState(target.payload, get()));
+      syncTutorialDismissedOnRestore(target.payload);
       notify.success(`Đã quay lại mốc ${target.label}!`);
       return { success: true, message: `Quay lại mốc ${target.label}` };
     } catch {

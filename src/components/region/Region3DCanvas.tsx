@@ -1533,6 +1533,17 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     let rafId = 0;
     let lastTime = performance.now();
     let sceneReadyNotified = false;
+
+    type TutPhase = 'idle' | 'zoom_out' | 'pan_zoom_in' | 'locked' | 'release_zoom_out';
+    let prevTutBuildingType: BaseBuilding['type'] | null = null;
+    let tutPhase: TutPhase = 'idle';
+    let tutPhaseTimer = 0;
+    const tutTargetPos = new THREE.Vector3();
+    const tutGoalTarget = new THREE.Vector3();
+    const tutGoalCamPos = new THREE.Vector3();
+    const tutZoomOutCamPos = new THREE.Vector3();
+    const tutAnchorVec = new THREE.Vector3();
+
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
       if (pendingPointer) {
@@ -1542,6 +1553,74 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       }
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
+
+      // Hiệu ứng camera hướng dẫn tân thủ: zoom in, khóa xoay/kéo, zoom out chuyển công trình
+      const tutFocus = useUIStore.getState().tutorialCameraFocus;
+      const nextTutType = tutFocus?.buildingType ?? null;
+      const tutBuilding = nextTutType
+        ? layoutRef.current.buildings.find((bb) => bb.type === nextTutType && bb.status !== 'destroyed') ?? null
+        : null;
+
+      if (nextTutType !== prevTutBuildingType) {
+        if (nextTutType && tutBuilding) {
+          const wx = tutBuilding.col + tutBuilding.spanCols / 2 - half;
+          const wz = tutBuilding.row + tutBuilding.spanRows / 2 - half;
+          tutGoalTarget.set(wx, 0, wz);
+          tutGoalCamPos.set(wx + 9.5, 11.5, wz + 11.5);
+          if (prevTutBuildingType !== null) {
+            tutZoomOutCamPos.set(controls.target.x + 16, 18, controls.target.z + 20);
+            tutPhase = 'zoom_out';
+            tutPhaseTimer = 0.42;
+          } else {
+            tutPhase = 'pan_zoom_in';
+            tutPhaseTimer = 0.65;
+          }
+        } else if (prevTutBuildingType !== null) {
+          tutZoomOutCamPos.set(controls.target.x + 16, 18, controls.target.z + 20);
+          tutPhase = 'release_zoom_out';
+          tutPhaseTimer = 0.45;
+        }
+        prevTutBuildingType = nextTutType;
+      } else if (nextTutType && tutBuilding) {
+        const wx = tutBuilding.col + tutBuilding.spanCols / 2 - half;
+        const wz = tutBuilding.row + tutBuilding.spanRows / 2 - half;
+        tutGoalTarget.set(wx, 0, wz);
+        tutGoalCamPos.set(wx + 9.5, 11.5, wz + 11.5);
+      }
+
+      const isAnimatingTutCam =
+        tutPhase === 'zoom_out' || tutPhase === 'pan_zoom_in' || tutPhase === 'release_zoom_out';
+      controls.enabled = !(tutFocus?.lockCamera && nextTutType !== null) && !isAnimatingTutCam;
+
+      if (tutPhase === 'zoom_out') {
+        tutPhaseTimer -= dt;
+        camera.position.lerp(tutZoomOutCamPos, Math.min(1, dt * 7.5));
+        if (tutPhaseTimer <= 0) {
+          tutPhase = 'pan_zoom_in';
+          tutPhaseTimer = 0.65;
+        }
+      } else if (tutPhase === 'pan_zoom_in') {
+        tutPhaseTimer -= dt;
+        const alpha = Math.min(1, dt * 6.5);
+        controls.target.lerp(tutGoalTarget, alpha);
+        camera.position.lerp(tutGoalCamPos, alpha);
+        if (tutPhaseTimer <= 0) {
+          controls.target.copy(tutGoalTarget);
+          camera.position.copy(tutGoalCamPos);
+          tutPhase = 'locked';
+        }
+      } else if (tutPhase === 'locked' && tutFocus?.lockCamera && nextTutType) {
+        const alpha = Math.min(1, dt * 8);
+        controls.target.lerp(tutGoalTarget, alpha);
+        camera.position.lerp(tutGoalCamPos, alpha);
+      } else if (tutPhase === 'release_zoom_out') {
+        tutPhaseTimer -= dt;
+        camera.position.lerp(tutZoomOutCamPos, Math.min(1, dt * 6.5));
+        if (tutPhaseTimer <= 0) {
+          tutPhase = 'idle';
+        }
+      }
+
       controls.update();
 
       // Giới hạn camera chỉ di chuyển trong phạm vi khu vực Thanh Hóa
@@ -2121,6 +2200,23 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       }
 
       renderer.render(scene, camera);
+
+      // Chiếu tọa độ 3D công trình đang hướng dẫn ra vị trí pixel trên màn hình
+      if (tutBuilding && tutFocus?.buildingType) {
+        const wx = tutBuilding.col + tutBuilding.spanCols / 2 - half;
+        const wz = tutBuilding.row + tutBuilding.spanRows / 2 - half;
+        tutTargetPos.set(wx, 2.0, wz);
+        tutAnchorVec.copy(tutTargetPos).project(camera);
+        if (tutAnchorVec.z < 1) {
+          const rect = cachedRect ?? domEl.getBoundingClientRect();
+          const px = Math.round(rect.left + ((tutAnchorVec.x + 1) * 0.5) * rect.width);
+          const py = Math.round(rect.top + ((-tutAnchorVec.y + 1) * 0.5) * rect.height);
+          useUIStore.getState().setTutorialTargetAnchor({ x: px, y: py });
+        }
+      } else if (useUIStore.getState().tutorialTargetAnchor !== null) {
+        useUIStore.getState().setTutorialTargetAnchor(null);
+      }
+
       if (!sceneReadyNotified) {
         sceneReadyNotified = true;
         onSceneReadyRef.current?.();
@@ -2129,6 +2225,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     rafId = requestAnimationFrame(animate);
 
     cleanupScene = () => {
+      useUIStore.getState().setTutorialTargetAnchor(null);
       thanhHoaWorld.dispose();
       pathsGeo.dispose();
       pathsMat.dispose();
@@ -2154,10 +2251,10 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     };
     };
 
-    // Chờ đúng 280ms để 2 đám mây 2 bên kịp khép kín mượt ở 60 FPS trước khi dựng địa hình 3D
+    // Chờ đúng 700ms để 2 đám mây 2 bên kịp khép kín mượt ở 60 FPS trước khi dựng địa hình 3D
     initTimer = window.setTimeout(() => {
       if (!cancelled) initScene();
-    }, 280);
+    }, 700);
 
     return () => {
       cancelled = true;

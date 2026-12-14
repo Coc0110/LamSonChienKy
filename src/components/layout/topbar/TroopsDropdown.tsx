@@ -173,6 +173,7 @@ export const TroopsDropdown: React.FC = React.memo(() => {
       <button
         ref={buttonRef}
         type="button"
+        data-tutorial-target="topbar-troops-btn"
         onClick={(e) => {
           e.stopPropagation();
           toggleDropdown('troops');

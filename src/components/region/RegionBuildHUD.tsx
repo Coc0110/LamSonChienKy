@@ -999,6 +999,8 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                     {!isScout ? (
                       <div className="flex gap-2.5">
                         <button
+                          type="button"
+                          data-tutorial-target="upgrade-main-hall-btn"
                           disabled={isMax || isBusy || !allReqsMet}
                           onClick={() => onUpgradeBuilding(selectedBuilding.id)}
                           className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#8c2d19] px-4 py-2 text-xs font-bold text-[#fff3db] hover:bg-[#6e1e0d] disabled:opacity-45 cursor-pointer shadow"
@@ -2326,6 +2328,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
               return (
                 <div
                   key={type}
+                  data-tutorial-target={type === 'farm' ? 'palette-farm-btn' : undefined}
                   onClick={() => {
                     if (!disabled) onSelectBuildType(isSelected ? null : type);
                   }}

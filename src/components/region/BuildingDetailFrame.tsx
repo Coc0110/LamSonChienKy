@@ -205,6 +205,7 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
             return (
               <button
                 type="button"
+                data-tutorial-target="repair-building-btn"
                 onClick={() => onRepairBuilding(building.id)}
                 className="shrink-0 flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-800 cursor-pointer shadow"
               >

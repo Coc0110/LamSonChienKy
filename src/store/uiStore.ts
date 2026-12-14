@@ -26,6 +26,11 @@ export interface MarchDrawMode {
   isEmergencyRetreat?: boolean; // Đang giao chiến bấm Trá Bại Rút Lui để vẽ đường tháo chạy ngay
 }
 
+export interface TutorialCameraFocus {
+  buildingType: BaseBuildingType | null;
+  lockCamera: boolean;
+}
+
 interface UIState {
   activeModal: ModalType;
   isEditMode: boolean;
@@ -60,10 +65,16 @@ interface UIState {
   flyToTarget: { x: number; y: number } | null;
   activeRegion3D: Region3DViewState | null;
   pendingSelectBuildingType: BaseBuildingType | null;
+  isRegion3DReady: boolean;
+  tutorialCameraFocus: TutorialCameraFocus | null;
+  tutorialTargetAnchor: { x: number; y: number } | null;
 
   setActiveModal: (modal: ModalType) => void;
   setActiveRegion3D: (region: Region3DViewState | null) => void;
   setPendingSelectBuildingType: (type: BaseBuildingType | null) => void;
+  setRegion3DReady: (ready: boolean) => void;
+  setTutorialCameraFocus: (focus: TutorialCameraFocus | null) => void;
+  setTutorialTargetAnchor: (pos: { x: number; y: number } | null) => void;
   set3DBuildPaletteOpen: (open: boolean) => void;
   openDistrictMarket: (districtId: string) => void;
   setFlyToTarget: (target: { x: number; y: number } | null) => void;
@@ -133,6 +144,9 @@ export const useUIStore = create<UIState>((set) => ({
   flyToTarget: null,
   activeRegion3D: null,
   pendingSelectBuildingType: null,
+  isRegion3DReady: false,
+  tutorialCameraFocus: null,
+  tutorialTargetAnchor: null,
 
   openDistrictMarket: (districtId) => set({
     activeModal: 'market',
@@ -154,9 +168,41 @@ export const useUIStore = create<UIState>((set) => ({
   setFlyToTarget: (target) => set({ flyToTarget: target }),
   setActiveRegion3D: (region) => set({
     activeRegion3D: region,
-    ...(!region ? { is3DBuildPaletteOpen: false, pendingSelectBuildingType: null } : {}),
+    ...(!region
+      ? {
+          is3DBuildPaletteOpen: false,
+          pendingSelectBuildingType: null,
+          isRegion3DReady: false,
+          tutorialTargetAnchor: null,
+        }
+      : { isRegion3DReady: false }),
   }),
   setPendingSelectBuildingType: (type) => set({ pendingSelectBuildingType: type }),
+  setRegion3DReady: (ready) => set({ isRegion3DReady: ready }),
+  setTutorialCameraFocus: (focus) => set((state) => {
+    if (!focus && !state.tutorialCameraFocus) return state;
+    if (
+      focus &&
+      state.tutorialCameraFocus &&
+      focus.buildingType === state.tutorialCameraFocus.buildingType &&
+      focus.lockCamera === state.tutorialCameraFocus.lockCamera
+    ) {
+      return state;
+    }
+    return { tutorialCameraFocus: focus };
+  }),
+  setTutorialTargetAnchor: (pos) => set((state) => {
+    if (!pos && !state.tutorialTargetAnchor) return state;
+    if (
+      pos &&
+      state.tutorialTargetAnchor &&
+      Math.abs(pos.x - state.tutorialTargetAnchor.x) < 2 &&
+      Math.abs(pos.y - state.tutorialTargetAnchor.y) < 2
+    ) {
+      return state;
+    }
+    return { tutorialTargetAnchor: pos };
+  }),
   set3DBuildPaletteOpen: (open) => set({ is3DBuildPaletteOpen: open }),
   toggleEditMode: () => set((state) => ({ 
     isEditMode: !state.isEditMode, 

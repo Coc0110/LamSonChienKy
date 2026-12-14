@@ -91,6 +91,7 @@ export const TopBar: React.FC = React.memo(() => {
               {timeMode === 'pause' ? (
                 <button
                   type="button"
+                  data-tutorial-target="topbar-time-control"
                   onClick={() => togglePause()}
                   className="relative w-[84px] h-[26px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
                   title="Dòng thời gian đang Tạm Ngưng · Nhấp để tiếp tục chạy (Phím Space)"

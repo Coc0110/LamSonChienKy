@@ -1,7 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Hammer, ArrowUpCircle, Compass, X, Sparkles } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
-import { useUIStore } from '../../store/uiStore';
+import { useUIStore, type TutorialCameraFocus } from '../../store/uiStore';
 
 interface TutorialStepSpec {
   stepNumber: number;
@@ -10,8 +10,37 @@ interface TutorialStepSpec {
   advisorName: string;
   instruction: string;
   hint: string;
+  cameraFocus: TutorialCameraFocus | null;
+  domTargets: string[];
   actionLabel?: string;
   onAction?: () => void;
+}
+
+interface AnchorRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  isDom: boolean;
+}
+
+const CALLOUT_WIDTH = 304;
+const CALLOUT_EST_HEIGHT = 248;
+
+function rectsOverlap(
+  ax: number,
+  ay: number,
+  aw: number,
+  ah: number,
+  b: AnchorRect,
+  pad = 10
+): boolean {
+  return !(
+    ax + aw <= b.left - pad ||
+    ax >= b.left + b.width + pad ||
+    ay + ah <= b.top - pad ||
+    ay >= b.top + b.height + pad
+  );
 }
 
 export const NewPlayerTutorialOverlay: React.FC = () => {
@@ -21,19 +50,30 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
   const setTutorialDismissed = useUIStore((s) => s.setTutorialDismissed);
   const activeRegion3D = useUIStore((s) => s.activeRegion3D);
   const setActiveRegion3D = useUIStore((s) => s.setActiveRegion3D);
+  const isRegion3DReady = useUIStore((s) => s.isRegion3DReady);
+  const is3DBuildPaletteOpen = useUIStore((s) => s.is3DBuildPaletteOpen);
   const set3DBuildPaletteOpen = useUIStore((s) => s.set3DBuildPaletteOpen);
   const activeModal = useUIStore((s) => s.activeModal);
   const setActiveModal = useUIStore((s) => s.setActiveModal);
   const isMilitaryBookOpen = useUIStore((s) => s.isMilitaryBookOpen);
+  const tutorialTargetAnchor = useUIStore((s) => s.tutorialTargetAnchor);
 
   const gameStatus = useGameStore((s) => s.gameStatus);
   const cities = useGameStore((s) => s.cities);
   const regionLayouts = useGameStore((s) => s.regionLayouts);
   const resources = useGameStore((s) => s.resources);
+  const isPaused = useGameStore((s) => s.isPaused);
+  const pendingRefugees = useGameStore((s) => s.pendingRefugees);
   const pendingMingRaid = useGameStore((s) => s.pendingMingRaid);
   const activeSiegeBattle = useGameStore((s) => s.activeSiegeBattle);
   const activeAmbushBattle = useGameStore((s) => s.activeAmbushBattle);
   const activeDefenseBattle = useGameStore((s) => s.activeDefenseBattle);
+
+  const [domRect, setDomRect] = useState<AnchorRect | null>(null);
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 720,
+  }));
 
   const lamSonCity = useMemo(
     () =>
@@ -43,6 +83,11 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
   );
 
   const layout = lamSonCity ? regionLayouts[lamSonCity.id] : regionLayouts.lam_son;
+
+  const hasPendingRefugees = useMemo(
+    () => (pendingRefugees ?? []).some((w) => !w.departed && (w.daysRemaining ?? 0) > 0),
+    [pendingRefugees]
+  );
 
   const stepSpec: TutorialStepSpec | null = useMemo(() => {
     if (!layout) return null;
@@ -66,8 +111,10 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         title: 'Sửa Chữa Kho Lương',
         advisorName: 'Quân Sư Nguyễn Trãi',
         instruction:
-          'Khởi đầu tại tư gia Chúa công, Kho Lương bị dột nát hư hại. Hãy bấm chọn Kho Lương mang biển "⚠ Cần Sửa Chữa" trên sa bàn 3D rồi bấm nút "Sửa chữa công trình".',
-        hint: 'Kho Lương nằm ngay phía bên phải Nhà Sàn Chúa Công.',
+          'Kho Lương bị dột nát hư hại. Hãy bấm thẳng vào Kho Lương đang phát sáng rồi chọn nút "Sửa chữa công trình".',
+        hint: 'Camera đang khóa vào Kho Lương để bạn thao tác nhanh.',
+        cameraFocus: { buildingType: 'food_storage', lockCamera: true },
+        domTargets: ['repair-building-btn'],
         actionLabel: !activeRegion3D ? 'Mở Bản Doanh 3D' : undefined,
         onAction: !activeRegion3D ? enterBaseIfNeeded : undefined,
       };
@@ -80,8 +127,10 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         title: 'Sửa Chữa Kho Bạc & Quân Nhu',
         advisorName: 'Quân Sư Nguyễn Trãi',
         instruction:
-          'Rất tốt! Tiếp theo hãy bấm chọn Kho Bạc & Quân Nhu ở góc phải phía dưới Kho Lương trên sa bàn 3D và tiến hành sửa chữa nguyên vẹn.',
-        hint: 'Cần sửa cả Kho Lương lẫn Kho Bạc trước khi lập Đại Bản Doanh.',
+          'Tốt lắm! Tiếp theo hãy bấm thẳng vào Kho Bạc & Quân Nhu vừa di chuyển tới rồi nhấn nút "Sửa chữa công trình".',
+        hint: 'Cần sửa đủ cả hai kho trước khi lập Đại Bản Doanh.',
+        cameraFocus: { buildingType: 'armory', lockCamera: true },
+        domTargets: ['repair-building-btn'],
         actionLabel: !activeRegion3D ? 'Mở Bản Doanh 3D' : undefined,
         onAction: !activeRegion3D ? enterBaseIfNeeded : undefined,
       };
@@ -97,9 +146,19 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
           : 'Nâng Cấp Nhà Chính Lên Cấp 1',
         advisorName: 'Bình Định Vương Lê Lợi',
         instruction: isUpgrading
-          ? `Thợ xây đang dựng Đại Bản Doanh (còn ${mainHall.buildDaysRemaining ?? 1} ngày). Hãy cho thời gian chạy trên thanh trên cùng để hoàn tất!`
-          : 'Hai kho đã vững vàng! Hãy bấm chọn Nhà Sàn Chúa Công ở trung tâm sa bàn 3D (biển "★ Nâng Cấp Lv.1") và nhấn "Lập Đại Bản Doanh".',
-        hint: 'Lên Cấp 1 sẽ mở khóa xây dựng Đồn Điền, Lò Rèn, Trại Lính và tường rào.',
+          ? `Thợ xây đang dựng Đại Bản Doanh (còn ${mainHall.buildDaysRemaining ?? 1} ngày). Hãy bấm nút "Ngưng" trên thanh thời gian để thời gian chạy!`
+          : 'Hai kho đã vững! Hãy bấm chọn Nhà Sàn Chúa Công ở giữa màn hình rồi nhấn "Lập Đại Bản Doanh".',
+        hint: isUpgrading
+          ? 'Bạn cũng có thể nhấn phím Space để chạy thời gian.'
+          : 'Lên Cấp 1 sẽ mở khóa Đồn Điền, Lò Rèn, Trại Lính và tường rào.',
+        cameraFocus: isUpgrading
+          ? { buildingType: null, lockCamera: false }
+          : { buildingType: 'main_hall', lockCamera: true },
+        domTargets: isUpgrading
+          ? isPaused
+            ? ['topbar-time-control']
+            : []
+          : ['upgrade-main-hall-btn'],
         actionLabel: !activeRegion3D ? 'Mở Bản Doanh 3D' : undefined,
         onAction: !activeRegion3D ? enterBaseIfNeeded : undefined,
       };
@@ -111,14 +170,19 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         totalSteps: 5,
         title: 'Xây Dựng Đồn Điền hoặc Lò Rèn',
         advisorName: 'Quân Sư Nguyễn Trãi',
-        instruction:
-          'Đại Bản Doanh đã thành! Hãy bấm nút "Xây Dựng" ở thanh công cụ bên trái, chọn Đồn Điền (sản xuất lương mùa vụ 15/5 & 15/10) hoặc Lò Rèn (đúc khí giới), rồi đặt lên bãi đất trống 3D.',
-        hint: 'Bạn có thể nhấn phím Q/E để xoay công trình trước khi đặt.',
-        actionLabel: 'Mở Bảng Xây Dựng',
-        onAction: () => {
-          enterBaseIfNeeded();
-          set3DBuildPaletteOpen(true);
-        },
+        instruction: is3DBuildPaletteOpen
+          ? 'Hãy chọn thẻ Đồn Điền (hoặc Lò Rèn) trong dải xây dựng bên dưới rồi đặt lên bãi đất trống 3D.'
+          : 'Đại Bản Doanh đã thành! Hãy bấm nút "Xây Dựng" ở thanh công cụ bên trái để mở danh sách công trình.',
+        hint: 'Nhấn phím R (hoặc Q/E) để xoay hướng công trình trước khi đặt.',
+        cameraFocus: { buildingType: null, lockCamera: false },
+        domTargets: is3DBuildPaletteOpen ? ['palette-farm-btn'] : ['dock-build-btn'],
+        actionLabel: !is3DBuildPaletteOpen ? 'Mở Bảng Xây Dựng' : undefined,
+        onAction: !is3DBuildPaletteOpen
+          ? () => {
+              enterBaseIfNeeded();
+              set3DBuildPaletteOpen(true);
+            }
+          : undefined,
       };
     }
 
@@ -128,9 +192,12 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         totalSteps: 5,
         title: 'Đón Lưu Dân & Thao Luyện Nghĩa Binh',
         advisorName: 'Tướng Quân Lê Lai',
-        instruction:
-          'Ngoài cổng đang có đoàn lưu dân Lương Giang xin quy phụ! Hãy bấm biểu tượng "Quân: ... +1" ở thanh trên cùng để đón lưu dân, sau đó bấm "Thao Luyện" ở thanh bên trái để rèn binh mới.',
-        hint: 'Hoàn tất bước này để kết thúc phần hướng dẫn tân thủ.',
+        instruction: hasPendingRefugees
+          ? 'Hãy bấm nút "Quân" trên thanh trên cùng để xem đoàn lưu dân (hoặc bấm trực tiếp nút "Thao Luyện" bên trái để rèn quân).'
+          : 'Hãy bấm nút "Thao Luyện" ở thanh bên trái để tuyển mộ thêm nghĩa binh.',
+        hint: 'Hoàn tất bước này để kết thúc hướng dẫn và mở bảng Quân Vụ.',
+        cameraFocus: { buildingType: null, lockCamera: false },
+        domTargets: hasPendingRefugees ? ['topbar-troops-btn', 'dock-training-btn'] : ['dock-training-btn'],
         actionLabel: 'Mở Thao Luyện',
         onAction: () => setActiveModal('training'),
       };
@@ -142,15 +209,20 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
       title: 'Khởi Nghiệp Thành Công!',
       advisorName: 'Quân Sư Nguyễn Trãi',
       instruction:
-        'Chúc mừng Chúa công đã nắm vững việc kiến thiết bản doanh, giữ kho lương và thao luyện binh mã! Hãy theo dõi bảng Quân Vụ bên phải để từng bước chuẩn bị Phất Cờ Khởi Nghĩa trước năm 1419.',
-      hint: 'Bạn có thể bấm nút bên dưới để đóng hướng dẫn này.',
-      actionLabel: 'Hoàn Tất Hướng Dẫn',
+        'Chúc mừng Chúa công đã nắm vững việc sửa kho, lập Đại Bản Doanh và khai khẩn! Bấm hoàn tất để mở bảng Quân Vụ theo dõi chặng đường Phất Cờ Khởi Nghĩa.',
+      hint: 'Bảng Quân Vụ sẽ xuất hiện ngay góc phải sau khi đóng chỉ dẫn này.',
+      cameraFocus: { buildingType: null, lockCamera: false },
+      domTargets: [],
+      actionLabel: 'Hoàn Tất & Mở Quân Vụ',
       onAction: () => setTutorialDismissed(true),
     };
   }, [
     layout,
     lamSonCity,
     activeRegion3D,
+    is3DBuildPaletteOpen,
+    isPaused,
+    hasPendingRefugees,
     resources.troops,
     setActiveRegion3D,
     set3DBuildPaletteOpen,
@@ -158,98 +230,248 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
     setTutorialDismissed,
   ]);
 
-  if (
+  const isOverlayHidden = Boolean(
     showMainMenu ||
-    showIntroCinematic ||
-    tutorialDismissed ||
-    gameStatus !== 'playing' ||
-    activeModal ||
-    isMilitaryBookOpen ||
-    pendingMingRaid ||
-    activeSiegeBattle ||
-    activeAmbushBattle ||
-    activeDefenseBattle ||
-    !stepSpec
-  ) {
+      showIntroCinematic ||
+      tutorialDismissed ||
+      gameStatus !== 'playing' ||
+      activeModal ||
+      isMilitaryBookOpen ||
+      pendingMingRaid ||
+      activeSiegeBattle ||
+      activeAmbushBattle ||
+      activeDefenseBattle ||
+      (activeRegion3D && !isRegion3DReady) ||
+      !stepSpec
+  );
+
+  // Đồng bộ chế độ khóa & zoom camera 3D sang store (ngoài React state)
+  useEffect(() => {
+    if (isOverlayHidden || !stepSpec || !activeRegion3D) {
+      useUIStore.getState().setTutorialCameraFocus(null);
+      return;
+    }
+    useUIStore.getState().setTutorialCameraFocus(stepSpec.cameraFocus);
+    return () => {
+      useUIStore.getState().setTutorialCameraFocus(null);
+    };
+  }, [isOverlayHidden, stepSpec, activeRegion3D]);
+
+  // Theo dõi tọa độ thực tế của nút mục tiêu trong DOM bằng rAF (bất đồng bộ)
+  useEffect(() => {
+    if (isOverlayHidden || !stepSpec) return;
+
+    const handleResize = () => {
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
+    };
+    window.addEventListener('resize', handleResize);
+
+    let rafId = 0;
+    const measure = () => {
+      let found: AnchorRect | null = null;
+      for (const targetKey of stepSpec.domTargets) {
+        const el = document.querySelector(`[data-tutorial-target="${targetKey}"]`) as HTMLElement | null;
+        if (el) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            found = {
+              left: Math.round(r.left),
+              top: Math.round(r.top),
+              width: Math.round(r.width),
+              height: Math.round(r.height),
+              isDom: true,
+            };
+            break;
+          }
+        }
+      }
+
+      setDomRect((prev) => {
+        if (!found && !prev) return prev;
+        if (
+          found &&
+          prev &&
+          Math.abs(found.left - prev.left) < 2 &&
+          Math.abs(found.top - prev.top) < 2 &&
+          Math.abs(found.width - prev.width) < 2 &&
+          Math.abs(found.height - prev.height) < 2
+        ) {
+          return prev;
+        }
+        return found;
+      });
+      rafId = requestAnimationFrame(measure);
+    };
+    rafId = requestAnimationFrame(measure);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [isOverlayHidden, stepSpec]);
+
+  if (isOverlayHidden || !stepSpec) {
     return null;
   }
 
+  const activeAnchor: AnchorRect | null =
+    stepSpec.domTargets.length > 0 && domRect
+      ? domRect
+      : stepSpec.cameraFocus?.buildingType && tutorialTargetAnchor
+        ? {
+            left: tutorialTargetAnchor.x - 42,
+            top: tutorialTargetAnchor.y - 42,
+            width: 84,
+            height: 84,
+            isDom: false,
+          }
+        : null;
+
+  // Tính vị trí thẻ chỉ dẫn không bao giờ đè lên nút mục tiêu, TopBar, LeftCommandDock hay Build Palette
+  let cardLeft = Math.max(16, Math.round((viewport.w - CALLOUT_WIDTH) / 2));
+  let cardTop = 94;
+
+  if (activeAnchor) {
+    const minX = activeRegion3D ? 104 : 16;
+    const maxX = Math.max(minX, viewport.w - CALLOUT_WIDTH - 16);
+    const minY = 88;
+    const maxY = Math.max(minY, viewport.h - CALLOUT_EST_HEIGHT - (is3DBuildPaletteOpen ? 204 : 16));
+
+    const cx = activeAnchor.left + activeAnchor.width / 2;
+    const cy = activeAnchor.top + activeAnchor.height / 2;
+
+    const candidateTop = {
+      left: Math.min(maxX, Math.max(minX, Math.round(cx - CALLOUT_WIDTH / 2))),
+      top: Math.min(maxY, Math.max(minY, Math.round(activeAnchor.top - CALLOUT_EST_HEIGHT - 16))),
+    };
+    const candidateBottom = {
+      left: Math.min(maxX, Math.max(minX, Math.round(cx - CALLOUT_WIDTH / 2))),
+      top: Math.min(maxY, Math.max(minY, Math.round(activeAnchor.top + activeAnchor.height + 16))),
+    };
+    const candidateRight = {
+      left: Math.min(maxX, Math.max(minX, Math.round(activeAnchor.left + activeAnchor.width + 18))),
+      top: Math.min(maxY, Math.max(minY, Math.round(cy - CALLOUT_EST_HEIGHT / 2))),
+    };
+    const candidateLeft = {
+      left: Math.min(maxX, Math.max(minX, Math.round(activeAnchor.left - CALLOUT_WIDTH - 18))),
+      top: Math.min(maxY, Math.max(minY, Math.round(cy - CALLOUT_EST_HEIGHT / 2))),
+    };
+
+    const ordered =
+      activeAnchor.top > viewport.h - 240
+        ? [candidateTop, candidateRight, candidateLeft, candidateBottom]
+        : activeAnchor.top < 140
+          ? [candidateBottom, candidateRight, candidateLeft, candidateTop]
+          : cx < viewport.w * 0.5
+            ? [candidateRight, candidateTop, candidateBottom, candidateLeft]
+            : [candidateLeft, candidateTop, candidateBottom, candidateRight];
+
+    const nonOverlapping = ordered.find(
+      (c) => !rectsOverlap(c.left, c.top, CALLOUT_WIDTH, CALLOUT_EST_HEIGHT, activeAnchor)
+    );
+    const chosen = nonOverlapping ?? ordered[0];
+    cardLeft = chosen.left;
+    cardTop = chosen.top;
+  }
+
   return (
-    <aside
-      aria-label="Hướng dẫn tân thủ"
-      className="pointer-events-auto fixed bottom-3 left-[100px] z-[2350] w-[355px] max-w-[calc(100vw-116px)] font-serif text-[#261304] select-none filter drop-shadow-[0_14px_28px_rgba(0,0,0,0.75)]"
-    >
-      <div className="relative">
-        <img
-          src="/parchment_torn_panel.png"
-          alt="Giấy hướng dẫn tân thủ"
-          className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
-          draggable={false}
+    <>
+      {/* Vòng sáng chỉ trực tiếp vào đối tượng / nút cần thao tác */}
+      {activeAnchor && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed z-[2645] border-2 border-[#facc15] ring-2 ring-[#8c2d19]/85 transition-all duration-150 motion-reduce:transition-none ${
+            activeAnchor.isDom ? 'rounded-sm' : 'rounded-full animate-pulse motion-reduce:animate-none'
+          }`}
+          style={{
+            left: `${activeAnchor.left - 5}px`,
+            top: `${activeAnchor.top - 5}px`,
+            width: `${activeAnchor.width + 10}px`,
+            height: `${activeAnchor.height + 10}px`,
+          }}
         />
+      )}
 
-        <div className="relative z-10 px-4 py-3.5">
-          <div className="flex items-center justify-between gap-2 border-b border-[#8c6b44]/35 pb-1.5">
-            <div className="flex items-center gap-1.5">
-              {stepSpec.stepNumber <= 2 ? (
-                <Hammer size={14} className="text-[#8c2d19]" />
-              ) : stepSpec.stepNumber === 3 ? (
-                <ArrowUpCircle size={14} className="text-[#8c2d19]" />
-              ) : stepSpec.title === 'Khởi Nghiệp Thành Công!' ? (
-                <CheckCircle2 size={14} className="text-emerald-700" />
-              ) : (
-                <Compass size={14} className="text-[#8c2d19]" />
-              )}
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#8c2d19]">
-                Chỉ Dẫn Tân Thủ · Bước {stepSpec.stepNumber}/{stepSpec.totalSteps}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setTutorialDismissed(true)}
-              className="rounded p-0.5 text-[#6e4927] hover:text-[#261304] hover:bg-[#8c6b44]/15 cursor-pointer"
-              title="Bỏ qua hướng dẫn"
-            >
-              <X size={14} />
-            </button>
-          </div>
+      {/* Thẻ chỉ dẫn đặt ngay cạnh đối tượng (không đè các thẻ khác) */}
+      <aside
+        aria-label="Hướng dẫn tân thủ"
+        style={{ left: `${cardLeft}px`, top: `${cardTop}px`, width: `${CALLOUT_WIDTH}px` }}
+        className="pointer-events-auto fixed z-[2650] max-w-[calc(100vw-32px)] font-serif text-[#261304] select-none filter drop-shadow-[0_14px_28px_rgba(0,0,0,0.75)] transition-all duration-200 motion-reduce:transition-none"
+      >
+        <div className="relative">
+          <img
+            src="/parchment_torn_panel.png"
+            alt="Giấy hướng dẫn tân thủ"
+            className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+            draggable={false}
+          />
 
-          <div className="mt-2">
-            <div className="text-xs font-black text-[#4a260a] flex items-center gap-1">
-              <Sparkles size={12} className="text-amber-600 shrink-0" />
-              <span>{stepSpec.title}</span>
-            </div>
-            <div className="mt-0.5 text-[10px] font-bold text-[#8c2d19]">
-              {stepSpec.advisorName} khuyên:
-            </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-[#2e1705]">
-              {stepSpec.instruction}
-            </p>
-            <div className="mt-1.5 rounded border border-[#8c6b44]/30 bg-black/[0.04] px-2 py-1 text-[10px] font-semibold text-[#5c3e23]">
-              💡 {stepSpec.hint}
-            </div>
-          </div>
-
-          <div className="mt-2.5 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setTutorialDismissed(true)}
-              className="text-[10px] font-bold text-[#6e4927] hover:text-[#8c2d19] underline cursor-pointer"
-            >
-              Bỏ qua hướng dẫn
-            </button>
-
-            {stepSpec.actionLabel && stepSpec.onAction && (
+          <div className="relative z-10 px-4 py-3.5">
+            <div className="flex items-center justify-between gap-2 border-b border-[#8c6b44]/35 pb-1.5">
+              <div className="flex items-center gap-1.5">
+                {stepSpec.stepNumber <= 2 ? (
+                  <Hammer size={14} className="text-[#8c2d19]" />
+                ) : stepSpec.stepNumber === 3 ? (
+                  <ArrowUpCircle size={14} className="text-[#8c2d19]" />
+                ) : stepSpec.title === 'Khởi Nghiệp Thành Công!' ? (
+                  <CheckCircle2 size={14} className="text-emerald-700" />
+                ) : (
+                  <Compass size={14} className="text-[#8c2d19]" />
+                )}
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#8c2d19]">
+                  Chỉ Dẫn · Bước {stepSpec.stepNumber}/{stepSpec.totalSteps}
+                </span>
+              </div>
               <button
                 type="button"
-                onClick={stepSpec.onAction}
-                className="rounded-lg bg-[#8c2d19] px-3 py-1.5 text-[11px] font-black text-[#fff3db] hover:bg-[#6e1e0d] shadow cursor-pointer"
+                data-plain-btn=""
+                onClick={() => setTutorialDismissed(true)}
+                className="p-0.5 text-[#6e4927] hover:text-[#261304] cursor-pointer"
+                title="Bỏ qua hướng dẫn"
               >
-                {stepSpec.actionLabel}
+                <X size={14} />
               </button>
-            )}
+            </div>
+
+            <div className="mt-2">
+              <div className="text-xs font-black text-[#4a260a] flex items-center gap-1">
+                <Sparkles size={12} className="text-amber-600 shrink-0" />
+                <span>{stepSpec.title}</span>
+              </div>
+              <div className="mt-0.5 text-[10px] font-bold text-[#8c2d19]">
+                {stepSpec.advisorName} khuyên:
+              </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-[#2e1705]">
+                {stepSpec.instruction}
+              </p>
+              <div className="mt-1.5 border border-[#8c6b44]/30 bg-black/[0.04] px-2 py-1 text-[10px] font-semibold text-[#5c3e23]">
+                {stepSpec.hint}
+              </div>
+            </div>
+
+            <div className="mt-2.5 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                data-plain-btn=""
+                onClick={() => setTutorialDismissed(true)}
+                className="text-[10px] font-bold text-[#6e4927] hover:text-[#8c2d19] underline cursor-pointer"
+              >
+                Bỏ qua hướng dẫn
+              </button>
+
+              {stepSpec.actionLabel && stepSpec.onAction && (
+                <button
+                  type="button"
+                  onClick={stepSpec.onAction}
+                  className="rounded-lg bg-[#8c2d19] px-3 py-1.5 text-[11px] font-black text-[#fff3db] hover:bg-[#6e1e0d] shadow cursor-pointer"
+                >
+                  {stepSpec.actionLabel}
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
-    </aside>
+      </aside>
+    </>
   );
 };

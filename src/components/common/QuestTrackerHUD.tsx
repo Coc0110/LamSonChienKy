@@ -11,6 +11,7 @@ export const QuestTrackerHUD: React.FC = () => {
 
   const showMainMenu = useUIStore((s) => s.showMainMenu);
   const isMilitaryBookOpen = useUIStore((s) => s.isMilitaryBookOpen);
+  const tutorialDismissed = useUIStore((s) => s.tutorialDismissed);
   const activeRegion3D = useUIStore((s) => s.activeRegion3D);
   const setActiveRegion3D = useUIStore((s) => s.setActiveRegion3D);
   const set3DBuildPaletteOpen = useUIStore((s) => s.set3DBuildPaletteOpen);
@@ -27,6 +28,7 @@ export const QuestTrackerHUD: React.FC = () => {
 
   if (
     showMainMenu ||
+    !tutorialDismissed ||
     gameState.gameStatus !== 'playing' ||
     isMilitaryBookOpen ||
     gameState.activeSiegeBattle ||

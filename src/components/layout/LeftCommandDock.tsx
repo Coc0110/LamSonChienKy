@@ -64,6 +64,7 @@ export const LeftCommandDock: React.FC = React.memo(() => {
         {/* 1.2. THAO LUYỆN */}
         <button
           type="button"
+          data-tutorial-target="dock-training-btn"
           onClick={() => handleDockClick('training')}
           className={`relative w-[74px] py-1 px-1 rounded flex flex-col items-center justify-center transition-all cursor-pointer ${
             activeModal === 'training' ? 'scale-105' : 'hover:bg-black/[0.05] active:scale-95'
@@ -104,6 +105,7 @@ export const LeftCommandDock: React.FC = React.memo(() => {
         {/* 2.1. XÂY DỰNG 3D */}
         <button
           type="button"
+          data-tutorial-target="dock-build-btn"
           onClick={() => handleDockClick('build')}
           className={`relative w-[74px] py-1 px-1 rounded flex flex-col items-center justify-center transition-all cursor-pointer ${
             is3DBuildPaletteOpen ? 'scale-105' : 'hover:bg-black/[0.05] active:scale-95'

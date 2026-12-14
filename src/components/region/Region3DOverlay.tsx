@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { notify } from '../../store/dialogStore';
@@ -20,6 +21,7 @@ export const Region3DOverlay: React.FC = () => {
   const setMarchDrawMode = useUIStore((s) => s.setMarchDrawMode);
   const pendingSelectBuildingType = useUIStore((s) => s.pendingSelectBuildingType);
   const setPendingSelectBuildingType = useUIStore((s) => s.setPendingSelectBuildingType);
+  const setRegion3DReady = useUIStore((s) => s.setRegion3DReady);
 
   const cities = useGameStore((s) => s.cities);
   const resources = useGameStore((s) => s.resources);
@@ -259,8 +261,12 @@ export const Region3DOverlay: React.FC = () => {
 
   const handleUpgrade = (buildingId: string) => {
     const res = upgradeBaseBuilding(activeRegion3D.cityId, buildingId);
-    if (res.success) notify.success(res.message);
-    else notify.warning(res.message);
+    if (res.success) {
+      notify.success(res.message);
+      if (!useUIStore.getState().tutorialDismissed && selectedBuilding?.type === 'main_hall') {
+        setSelectedBuildingId(null);
+      }
+    } else notify.warning(res.message);
   };
 
   const handleDemolish = (buildingId: string) => {
@@ -279,6 +285,7 @@ export const Region3DOverlay: React.FC = () => {
     setIsMovingBuilding(false);
     setIsDemolishMode(false);
     setReadyRegionKey(null);
+    setRegion3DReady(false);
     setActiveRegion3D(null);
   };
 
@@ -294,25 +301,30 @@ export const Region3DOverlay: React.FC = () => {
         showBuildGrid={is3DBuildPaletteOpen || Boolean(placementPreview)}
         onClickCell={handleClickCell}
         onZoomOutThreshold={handleZoomOut}
-        onSceneReady={() => setReadyRegionKey(regionKey)}
+        onSceneReady={() => {
+          setReadyRegionKey(regionKey);
+          setRegion3DReady(true);
+        }}
       />
-      {/* Hiệu ứng rèm 2 đám mây 2 bên khép vào và mở ra khi vào Bản Đồ 3D */}
-      <div
-        role="status"
-        aria-live="polite"
-        aria-busy={!is3DReady}
-        className={`fixed inset-0 z-[2400] overflow-hidden select-none ${
-          is3DReady ? 'pointer-events-none' : 'pointer-events-auto'
-        }`}
-      >
-        {/* Đám mây bên trái */}
-        <div
-          className={`absolute inset-y-0 left-0 w-[68vw] transition-all duration-700 ease-out will-change-transform motion-reduce:animate-none motion-reduce:transition-none ${
-            !is3DReady
-              ? 'animate-cloud-close-left translate-x-0 opacity-100'
-              : '-translate-x-[110%] opacity-0'
-          }`}
-        >
+      {/* Hiệu ứng rèm 2 đám mây 2 bên khép vào che toàn bộ HUD và mở ra khi vào Bản Đồ 3D */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="status"
+            aria-live="polite"
+            aria-busy={!is3DReady}
+            className={`fixed inset-0 z-[2880] overflow-hidden select-none ${
+              is3DReady ? 'pointer-events-none' : 'pointer-events-auto'
+            }`}
+          >
+            {/* Đám mây bên trái */}
+            <div
+              className={`absolute inset-y-0 left-0 w-[68vw] transition-all duration-[850ms] ease-out will-change-transform motion-reduce:animate-none motion-reduce:transition-none ${
+                !is3DReady
+                  ? 'animate-cloud-close-left translate-x-0 opacity-100'
+                  : '-translate-x-[110%] opacity-0'
+              }`}
+            >
           <div
             className="absolute inset-0 bg-cover bg-center opacity-95"
             style={{
@@ -347,7 +359,7 @@ export const Region3DOverlay: React.FC = () => {
 
         {/* Đám mây bên phải */}
         <div
-          className={`absolute inset-y-0 right-0 w-[68vw] transition-all duration-700 ease-out will-change-transform motion-reduce:animate-none motion-reduce:transition-none ${
+          className={`absolute inset-y-0 right-0 w-[68vw] transition-all duration-[850ms] ease-out will-change-transform motion-reduce:animate-none motion-reduce:transition-none ${
             !is3DReady
               ? 'animate-cloud-close-right translate-x-0 opacity-100'
               : 'translate-x-[110%] opacity-0'
@@ -394,21 +406,25 @@ export const Region3DOverlay: React.FC = () => {
           <div className="font-serif text-2xl sm:text-3xl font-black tracking-[0.14em] text-[#3a220f] drop-shadow-[0_1px_2px_rgba(255,255,255,0.8)]">
             {city?.name || activeRegion3D.cityId}
           </div>
-          <div className="mt-1.5 font-desc text-xs font-medium tracking-[0.2em] uppercase text-[#6e4927]">
-            Đang mở sơn hà 3D...
+            <div className="mt-1.5 font-desc text-xs font-medium tracking-[0.2em] uppercase text-[#6e4927]">
+              Đang mở sơn hà 3D...
+            </div>
           </div>
-        </div>
-      </div>
-      <button
-        onClick={() => {
-          useGameStore.getState().initWarRoomSession();
-          useUIStore.getState().setWarRoomOpen(true);
-        }}
-        className="fixed bottom-4 right-4 z-[2350] flex items-center gap-1.5 rounded-lg border border-[#7c5c36] bg-[#141b2d]/90 px-3.5 py-2 font-serif text-xs font-bold text-[#fcf4e4] shadow-lg hover:bg-[#1e293b] cursor-pointer"
-        title="Mở Sa Bàn Chiến Sự 2D để điều chỉnh dòng mực"
-      >
-        <span>Sa Bàn Chiến Sự</span>
-      </button>
+        </div>,
+        document.body
+      )}
+      {!is3DBuildPaletteOpen && (
+        <button
+          onClick={() => {
+            useGameStore.getState().initWarRoomSession();
+            useUIStore.getState().setWarRoomOpen(true);
+          }}
+          className="fixed bottom-4 right-4 z-[2350] flex items-center gap-1.5 rounded-lg border border-[#7c5c36] bg-[#141b2d]/90 px-3.5 py-2 font-serif text-xs font-bold text-[#fcf4e4] shadow-lg hover:bg-[#1e293b] cursor-pointer"
+          title="Mở Sa Bàn Chiến Sự 2D để điều chỉnh dòng mực"
+        >
+          <span>Sa Bàn Chiến Sự</span>
+        </button>
+      )}
       <RegionBuildHUD
         cityName={city?.name || activeRegion3D.cityId}
         mode={activeRegion3D.mode}
@@ -426,8 +442,15 @@ export const Region3DOverlay: React.FC = () => {
         }}
         onRepairBuilding={(buildingId) => {
           const res = repairBaseBuilding(activeRegion3D.cityId, buildingId);
-          if (res.success) notify.success(res.message);
-          else notify.warning(res.message);
+          if (res.success) {
+            notify.success(res.message);
+            if (
+              !useUIStore.getState().tutorialDismissed &&
+              (selectedBuilding?.type === 'food_storage' || selectedBuilding?.type === 'armory')
+            ) {
+              setSelectedBuildingId(null);
+            }
+          } else notify.warning(res.message);
         }}
         onPromoteElite={(count) => {
           const res = promoteToEliteTroops(activeRegion3D.cityId, count);
