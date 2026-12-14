@@ -68,6 +68,7 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
       {onRemove && (
         <button
           type="button"
+          data-plain-btn=""
           onClick={(e) => {
             e.stopPropagation();
             onRemove();
@@ -81,6 +82,7 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
 
       <button
         type="button"
+        data-plain-btn=""
         onClick={onClick}
         title={
           title ??

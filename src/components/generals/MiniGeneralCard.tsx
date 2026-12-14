@@ -36,6 +36,7 @@ export const MiniGeneralCard: React.FC<MiniGeneralCardProps> = ({ general, onCli
     <button
       onClick={onClick}
       type="button"
+      data-plain-btn=""
       className="group relative flex flex-col items-center justify-center w-full aspect-[200/320] transition-transform duration-200 cursor-pointer select-none hover:-translate-y-1 hover:scale-110 active:translate-y-0.5"
       title={`${general.name} • ${general.title}\nBấm để mở Lệnh Bài Danh Tướng`}
     >
