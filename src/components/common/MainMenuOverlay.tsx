@@ -30,6 +30,7 @@ import { INITIAL_GENERALS } from '../../data/generalsData';
 import { preloadTerrainColorMap } from '../../utils/terrainColorMap';
 import { preloadSoldierBaseModel } from '../../utils/soldierRigLoader';
 import { sounds } from '../../utils/soundEffects';
+import { TexturedButton } from './TexturedButton';
 
 type ChapterId = 'home-hero' | 'home-campaign' | 'home-overview' | 'home-generals';
 
@@ -239,7 +240,7 @@ export const MainMenuOverlay: React.FC = () => {
             </div>
           </button>
 
-          <nav aria-label="Điều hướng trang chủ" className="hidden md:flex items-center gap-1.5">
+          <nav aria-label="Điều hướng trang chủ" className="hidden md:flex items-center gap-1">
             {CHAPTERS.map((ch) => {
               const isActive = activeChapter === ch.id;
               return (
@@ -247,10 +248,10 @@ export const MainMenuOverlay: React.FC = () => {
                   key={ch.id}
                   type="button"
                   onClick={() => scrollToChapter(ch.id)}
-                  className={`px-3 py-1.5 rounded text-xs font-desc font-medium tracking-wide transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463] ${
+                  className={`px-3 py-1.5 rounded-none border-b-2 text-xs font-desc font-medium tracking-wide transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463] ${
                     isActive
-                      ? 'bg-[#c9a463]/15 text-[#F2E9D8] border border-[#c9a463]/40'
-                      : 'text-[#B8AC96] hover:text-[#F2E9D8] hover:bg-white/[0.04] border border-transparent'
+                      ? 'border-[#c9a463] bg-[#c9a463]/10 text-[#F2E9D8]'
+                      : 'border-transparent text-[#B8AC96] hover:border-[#c9a463]/40 hover:text-[#F2E9D8] hover:bg-white/[0.03]'
                   }`}
                 >
                   <span className="text-[#c9a463] mr-1.5">{ch.num}</span>
@@ -260,31 +261,31 @@ export const MainMenuOverlay: React.FC = () => {
             })}
           </nav>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
+          <div className="flex items-center gap-2.5">
+            <TexturedButton
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 sounds.playClick();
                 setTestSandboxOpen(true);
               }}
-              className="flex items-center gap-1.5 rounded border border-[#c9a463]/35 bg-[#14120F] px-3 py-1.5 font-desc text-xs font-medium text-[#F2E9D8] hover:border-[#c9a463] hover:bg-[#1E1A14] transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463]"
             >
               <FlaskConical size={14} className="text-[#c9a463]" aria-hidden="true" />
               <span className="hidden sm:inline">Khu Thử Nghiệm</span>
-            </button>
+            </TexturedButton>
 
-            <button
-              type="button"
+            <TexturedButton
+              variant="icon"
+              size="sm"
               onClick={handleToggleSound}
               aria-label={soundOn ? 'Tắt âm thanh' : 'Bật âm thanh'}
-              className="flex h-9 w-9 items-center justify-center rounded border border-[#c9a463]/25 bg-[#14120F] text-[#F2E9D8] hover:border-[#c9a463] hover:bg-[#1E1A14] transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463]"
             >
               {soundOn ? (
                 <Volume2 size={16} className="text-[#c9a463]" aria-hidden="true" />
               ) : (
                 <VolumeX size={16} className="text-[#B8AC96]" aria-hidden="true" />
               )}
-            </button>
+            </TexturedButton>
           </div>
         </div>
       </header>
@@ -371,25 +372,17 @@ export const MainMenuOverlay: React.FC = () => {
             </p>
 
             {/* Cụm CTA chính */}
-            <div className="mt-8 flex flex-wrap items-center gap-3.5">
-              <button
-                type="button"
-                onClick={handleNewCampaign}
-                className="group flex items-center gap-2.5 rounded-sm border border-[#c9a463]/70 bg-[#A8261B] px-6 py-3.5 font-serif text-base font-bold tracking-wide text-[#FCF4E4] shadow-[0_12px_30px_rgba(168,38,27,0.35)] hover:bg-[#C23023] active:scale-[0.99] transition-all duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463]"
-              >
+            <div className="mt-8 flex flex-wrap items-center gap-4">
+              <TexturedButton variant="primary" size="lg" onClick={handleNewCampaign}>
                 <Play size={18} className="text-[#FDE68A] fill-current" aria-hidden="true" />
                 <span>Khởi Nghĩa Mới</span>
-              </button>
+              </TexturedButton>
 
-              <button
-                type="button"
+              <TexturedButton
+                variant="secondary"
+                size="lg"
                 disabled={!savedMeta}
                 onClick={handleContinueSave}
-                className={`flex items-center gap-2.5 rounded-sm border px-5 py-3.5 font-serif text-base font-bold tracking-wide transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-[#c9a463] ${
-                  savedMeta
-                    ? 'border-[#c9a463]/60 bg-[#14120F]/90 text-[#F2E9D8] hover:border-[#c9a463] hover:bg-[#1E1A14] cursor-pointer'
-                    : 'border-[#c9a463]/20 bg-[#14120F]/50 text-[#B8AC96]/50 cursor-not-allowed'
-                }`}
               >
                 <FolderDown size={18} className={savedMeta ? 'text-[#c9a463]' : 'text-[#B8AC96]/50'} aria-hidden="true" />
                 <span>
@@ -397,7 +390,7 @@ export const MainMenuOverlay: React.FC = () => {
                     ? `Tiếp Tục Quân Cơ (${savedMeta.day}/${savedMeta.month}/${savedMeta.year})`
                     : 'Chưa Có Bản Lưu'}
                 </span>
-              </button>
+              </TexturedButton>
             </div>
           </div>
         </div>
@@ -533,14 +526,10 @@ export const MainMenuOverlay: React.FC = () => {
                   <span className="font-desc text-xs text-[#B8AC96]">
                     Tiếp tục từ trạng thái tạm ngưng an toàn khi mở lại bản lưu.
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleContinueSave}
-                    className="flex items-center gap-2 rounded-sm bg-[#A8261B] px-5 py-2.5 font-serif text-sm font-bold text-[#FCF4E4] hover:bg-[#C23023] transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463]"
-                  >
-                    <FolderDown size={16} aria-hidden="true" />
+                  <TexturedButton variant="primary" size="md" onClick={handleContinueSave}>
+                    <FolderDown size={16} className="text-[#FDE68A]" aria-hidden="true" />
                     <span>Tiếp Tục Chiến Dịch</span>
-                  </button>
+                  </TexturedButton>
                 </div>
               </>
             ) : (
@@ -557,14 +546,10 @@ export const MainMenuOverlay: React.FC = () => {
                     <strong className="text-[#F2E9D8]">Lưu Quân Cơ</strong> trong lúc chơi để tiến trình được ghi lại tại đây.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleNewCampaign}
-                  className="flex items-center gap-2 rounded-sm bg-[#A8261B] px-5 py-2.5 font-serif text-sm font-bold text-[#FCF4E4] hover:bg-[#C23023] transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463]"
-                >
-                  <Play size={16} aria-hidden="true" />
+                <TexturedButton variant="primary" size="md" onClick={handleNewCampaign}>
+                  <Play size={16} className="text-[#FDE68A] fill-current" aria-hidden="true" />
                   <span>Bắt Đầu Từ 1416</span>
-                </button>
+                </TexturedButton>
               </div>
             )}
           </div>
@@ -593,13 +578,14 @@ export const MainMenuOverlay: React.FC = () => {
                         {cp.savedAt ? ` · ${cp.savedAt}` : ''}
                       </div>
                     </div>
-                    <button
-                      type="button"
+                    <TexturedButton
+                      variant="secondary"
+                      size="sm"
                       onClick={() => handleLoadCheckpoint(cp.id)}
-                      className="shrink-0 rounded-sm border border-[#c9a463]/45 bg-[#1B1712] px-3 py-1.5 font-desc text-xs font-semibold text-[#F2E9D8] hover:border-[#c9a463] hover:bg-[#262018] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463]"
+                      className="shrink-0"
                     >
                       Tải Mốc
-                    </button>
+                    </TexturedButton>
                   </div>
                 ))
               ) : (
@@ -708,16 +694,17 @@ export const MainMenuOverlay: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
+          <TexturedButton
+            variant="secondary"
+            size="sm"
             onClick={() => {
               sounds.playClick();
               setTestSandboxOpen(true);
             }}
-            className="shrink-0 rounded-sm border border-[#c9a463]/55 bg-[#1B1712] px-4 py-2 font-desc text-xs font-semibold text-[#F2E9D8] hover:border-[#c9a463] hover:bg-[#262018] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463]"
+            className="shrink-0"
           >
             Mở Khu Thử Nghiệm
-          </button>
+          </TexturedButton>
         </div>
       </section>
 
@@ -753,17 +740,17 @@ export const MainMenuOverlay: React.FC = () => {
                       sounds.playClick();
                       setSelectedGeneralId(g.id);
                     }}
-                    className={`flex items-center gap-3.5 rounded-sm border p-3 text-left transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463] ${
+                    className={`flex items-center gap-3.5 rounded-none border border-l-[3px] p-3 text-left transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463] ${
                       isSelected
-                        ? 'border-[#c9a463] bg-[#1E1A14]'
-                        : 'border-white/[0.07] bg-[#14120F] hover:border-[#c9a463]/45'
+                        ? 'border-[#c9a463]/60 border-l-[#c9a463] bg-[#1E1A14]'
+                        : 'border-white/[0.07] border-l-[#c9a463]/20 bg-[#14120F] hover:border-[#c9a463]/45 hover:border-l-[#c9a463]/70'
                     }`}
                   >
                     <img
                       src={g.portraitUrl}
                       alt={g.name}
                       loading="lazy"
-                      className="h-12 w-12 rounded-sm border border-[#c9a463]/35 object-cover bg-[#0B0A08] shrink-0"
+                      className="h-12 w-12 rounded-none border border-[#c9a463]/35 object-cover bg-[#0B0A08] shrink-0"
                       draggable={false}
                     />
                     <div className="min-w-0 flex-1">
@@ -904,21 +891,13 @@ export const MainMenuOverlay: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleNewCampaign}
-              className="rounded-sm bg-[#A8261B] px-4 py-2 font-serif text-xs font-bold text-[#FCF4E4] hover:bg-[#C23023] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463]"
-            >
+            <TexturedButton variant="primary" size="sm" onClick={handleNewCampaign}>
               Khởi Nghĩa Mới
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToChapter('home-hero')}
-              className="flex items-center gap-1 rounded-sm border border-[#c9a463]/35 bg-[#14120F] px-3 py-2 font-desc text-xs text-[#F2E9D8] hover:border-[#c9a463] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463]"
-            >
-              <ArrowUp size={13} aria-hidden="true" />
+            </TexturedButton>
+            <TexturedButton variant="secondary" size="sm" onClick={() => scrollToChapter('home-hero')}>
+              <ArrowUp size={13} className="text-[#c9a463]" aria-hidden="true" />
               <span>Đầu trang</span>
-            </button>
+            </TexturedButton>
           </div>
         </div>
       </footer>
