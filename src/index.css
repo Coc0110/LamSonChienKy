@@ -352,9 +352,10 @@ button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], 
    NGỮ CẢNH GIẤY DÓ RÁCH: DÙNG CHÍNH TEXTURE VỆT MỰC THƯ PHÁP (/ink_stroke_*, /ink_blot*)
    ============================================================================ */
 :has(> img[src*="parchment"]) button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], [class*=" border"]):not([data-textured-btn]):not([data-plain-btn]):not([class*="rounded-full"]):not([class*="rounded-none"]):not([class*="border-dashed"]):not([class*="bg-transparent"]):not(:has(> img.absolute)):not(:has(img[src*="ink_stroke"])):not(:has(img[src*="ink_blot"])):not(:has(img[src*="parchment"])):not(:has(img[src*="bronze_board"])):not(:has(img[src*="generals/"])) {
-  border-image: none !important;
+  border-image-source: none !important;
   border-color: transparent !important;
   background-color: transparent !important;
+  background-origin: border-box !important;
   border-radius: 0 !important;
   background-image: url('/ink_stroke_brown.png') !important;
   background-size: 100% 100% !important;
