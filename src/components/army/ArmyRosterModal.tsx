@@ -192,7 +192,7 @@ export const ArmyRosterModal: React.FC = React.memo(() => {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-[260px_1fr_280px] gap-4 min-h-0 overflow-y-auto no-scrollbar">
+          <div className="grid grid-cols-1 md:grid-cols-[296px_1fr_270px] gap-4 min-h-0 overflow-y-auto no-scrollbar">
             {/* Cột trái: đạo quân & ban chỉ huy */}
             <div className="space-y-3 text-xs">
               <select
@@ -210,7 +210,7 @@ export const ArmyRosterModal: React.FC = React.memo(() => {
                   <div className="font-bold text-[#8c2d19] uppercase tracking-wider">Ban Chỉ Huy ({staff.length}/3)</div>
                   <span className="text-[10px] text-[#6b4423]">Nhấn thẻ đặt Chủ tướng</span>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5 justify-items-center pt-0.5">
+                <div className="grid grid-cols-3 gap-2 justify-items-center pt-0.5">
                   {staff.map(g => {
                     const isCommander = g.id === formation.commanderGeneralId;
                     return (

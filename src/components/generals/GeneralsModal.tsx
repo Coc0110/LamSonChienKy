@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { X, Sparkles } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Search, Sparkles, X } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { BronzePlaqueCard } from './BronzePlaqueCard';
@@ -17,36 +17,19 @@ export const GeneralsModal: React.FC = React.memo(() => {
   const [selectedGeneralId, setSelectedGeneralId] = useState<string>('le_loi');
   const [flippedGeneralId, setFlippedGeneralId] = useState<string | null>(null);
   const [popupFlippedIds, setPopupFlippedIds] = useState<Record<string, boolean>>({});
-  const [currentPage, setCurrentPage] = useState<number>(0);
-  const [displayedPage, setDisplayedPage] = useState<number>(0);
-  const [isFlipping, setIsFlipping] = useState<boolean>(false);
-  const [flipDirection, setFlipDirection] = useState<'forward' | 'backward'>('forward');
+  const [search, setSearch] = useState<string>('');
 
   // Chỉ hiển thị các vị tướng đã đầu quân
   const unlockedGenerals = useMemo(() => generals.filter(g => g.unlocked), [generals]);
   const lamSonCities = useMemo(() => cities.filter(c => c.faction === 'lam_son'), [cities]);
 
-  // Mỗi mặt bảng hiển thị đúng 10 lệnh bài (2 hàng × 5 thẻ)
-  const CARDS_PER_PAGE = 10;
-  const totalPages = Math.max(1, Math.ceil(unlockedGenerals.length / CARDS_PER_PAGE));
-
-  // Lật bảng đúng 1 lần (180 độ) theo trục ngang khi đổi mặt bảng (Nhanh, mượt 60fps)
-  const handleSelectBoard = useCallback((newIndex: number) => {
-    if (newIndex === currentPage || isFlipping) return;
-    setIsFlipping(true);
-    setFlipDirection(newIndex > currentPage ? 'forward' : 'backward');
-
-    // Đúng điểm xoay 90 độ mỏng nhất (190ms): đổi trang thẻ bài mới trong chớp mắt
-    setTimeout(() => {
-      setDisplayedPage(newIndex);
-      setCurrentPage(newIndex);
-    }, 190);
-
-    // Hoàn tất 1 lần lật duy nhất (sau 380ms)
-    setTimeout(() => {
-      setIsFlipping(false);
-    }, 380);
-  }, [currentPage, isFlipping]);
+  const filteredGenerals = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return unlockedGenerals;
+    return unlockedGenerals.filter(
+      g => g.name.toLowerCase().includes(q) || g.title.toLowerCase().includes(q)
+    );
+  }, [unlockedGenerals, search]);
 
   const handleCardClick = (genId: string) => {
     if (selectedGeneralId === genId) {
@@ -59,21 +42,17 @@ export const GeneralsModal: React.FC = React.memo(() => {
     }
   };
 
-  // Bắt phím điều hướng (← / → để chuyển mặt bảng, Esc để đóng)
+  // Bắt phím Esc để đóng
   useEffect(() => {
     if (activeModal !== 'generals') return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') {
-        if (currentPage > 0 && !isFlipping) handleSelectBoard(currentPage - 1);
-      } else if (e.key === 'ArrowRight') {
-        if (currentPage < totalPages - 1 && !isFlipping) handleSelectBoard(currentPage + 1);
-      } else if (e.key === 'Escape') {
+      if (e.key === 'Escape') {
         setActiveModal(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeModal, currentPage, totalPages, isFlipping, setActiveModal, handleSelectBoard]);
+  }, [activeModal, setActiveModal]);
 
   // 1. POPUP SỰ KIỆN LỊCH SỬ / MÙA VỤ THU HOẠCH / HOÀN TẤT CÔNG TRÌNH
   if (recruitmentNotice) {
@@ -169,189 +148,89 @@ export const GeneralsModal: React.FC = React.memo(() => {
     );
   }
 
-  // 2. TẤM BẢNG ĐỒNG NGUYÊN BẢN (CHỮ DỌC BÊN TRÁI, 10 THẺ/MẶT BẢNG, LẬT 1 VÒNG THEO TRỤC NGANG KHI ĐỔI MẶT)
+  // 2. KHUNG GIẤY DÓ TRƯNG BÀY LỆNH BÀI DANH TƯỚNG (BỎ BẢNG ĐỒNG CŨ, HIỂN THỊ THẺ ĐỒNG ĐẦY ĐỦ)
   if (activeModal !== 'generals') return null;
 
   return (
     <div
-      className="fixed inset-0 z-[2550] bg-black/55 backdrop-blur-xs flex flex-col items-center justify-center p-2 sm:p-4 md:p-6 pt-20 sm:pt-20 md:pt-20 pointer-events-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-[2550] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pt-20 pointer-events-auto select-none font-serif"
       onClick={() => setActiveModal(null)}
-      style={{ perspective: '1600px' }}
     >
-      {/* Tấm bảng đồng thô mộc không viền từ asset người chơi */}
       <div
-        className={`relative w-full max-w-[1240px] aspect-[916/509] max-h-[92vh] min-h-[460px] md:min-h-0 flex flex-col select-none pointer-events-auto filter drop-shadow-[0_25px_50px_rgba(0,0,0,0.95)] ${
-          isFlipping
-            ? flipDirection === 'forward'
-              ? 'animate-board-flip-forward'
-              : 'animate-board-flip-backward'
-            : ''
-        }`}
-        style={{ transformStyle: 'preserve-3d' }}
         onClick={e => e.stopPropagation()}
+        className="relative w-[min(95vw,1120px)] h-[min(88vh,740px)] flex flex-col min-h-0 px-8 py-6 text-[#261304] filter drop-shadow-[0_22px_50px_rgba(0,0,0,0.85)]"
       >
-        {/* Nền ảnh bảng đồng nguyên bản không viền */}
         <img
-          src="/raw_bronze_slab.png"
-          alt="Bảng đồng lệnh bài danh tướng"
+          src="/parchment_torn_horizontal.png"
+          alt="Lệnh bài danh tướng Lam Sơn"
           className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
           draggable={false}
         />
 
-        {/* Nút đóng "✕" dạng nét dao đục KHẮC CHÌM vào góc trên bên phải mặt đồng */}
-        <button
-          onClick={() => setActiveModal(null)}
-          className="absolute right-[2%] sm:right-[2.5%] top-[2%] sm:top-[2.5%] p-2 rounded transition cursor-pointer group z-30"
-          title="Đóng bảng lệnh bài (Esc)"
-        >
-          <span
-            className="font-serif font-black text-2xl sm:text-3xl block transition transform group-hover:scale-125 group-hover:text-[#ffca85] select-none"
-            style={{
-              color: '#2a150a',
-              textShadow:
-                '0 1px 1px rgba(240, 180, 130, 0.45), 0 -1px 2px rgba(0, 0, 0, 0.95)',
-            }}
-          >
-            ✕
-          </span>
-        </button>
-
-        {/* Tiêu đề "LỆNH BÀI DANH TƯỚNG" XẾP HÀNG DỌC DÁT VÀNG KHẮC CHÌM & PHÁT SÁNG SANG PHÍA BÊN TRÁI */}
-        <div className="absolute left-[2%] sm:left-[2.8%] top-[4%] bottom-[4%] w-8 sm:w-10 flex flex-col items-center justify-between pointer-events-none select-none z-20">
-          <span
-            className="text-[#ffd058] text-sm sm:text-base font-serif"
-            style={{ filter: 'drop-shadow(0 0 6px rgba(245, 158, 11, 0.8))' }}
-          >
-            ❖
-          </span>
-          <div
-            className="flex flex-col items-center justify-center font-['HanZiVH',serif] font-black text-sm sm:text-base md:text-lg tracking-wider"
-            style={{
-              color: '#ffd058',
-              textShadow: `
-                0 -1px 2px rgba(0, 0, 0, 0.95),
-                0 1px 1px rgba(255, 215, 130, 0.5),
-                0 0 10px rgba(245, 158, 11, 0.65),
-                0 0 20px rgba(217, 119, 6, 0.35)
-              `,
-              filter: 'drop-shadow(0 0 4px rgba(245, 158, 11, 0.45))',
-            }}
-          >
-            <span>L</span>
-            <span>Ệ</span>
-            <span>N</span>
-            <span>H</span>
-            <span className="h-1.5 sm:h-2.5"></span>
-            <span>B</span>
-            <span>À</span>
-            <span>I</span>
-            <span className="h-1.5 sm:h-2.5"></span>
-            <span>D</span>
-            <span>A</span>
-            <span>N</span>
-            <span>H</span>
-            <span className="h-1.5 sm:h-2.5"></span>
-            <span>T</span>
-            <span>Ư</span>
-            <span>Ớ</span>
-            <span>N</span>
-            <span>G</span>
+        {/* Header */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-[#8c6b44]/35 pb-3 shrink-0">
+          <div>
+            <h2 className="text-xl md:text-2xl font-black text-[#4a260a] tracking-wide">
+              LỆNH BÀI DANH TƯỚNG
+            </h2>
+            <p className="text-xs font-semibold text-[#6e4927]">
+              {filteredGenerals.length}/{unlockedGenerals.length} vị tướng đã tụ nghĩa · Nhấp thẻ để chọn, nhấp lần nữa để lật xem mặt sau
+            </p>
           </div>
-          <span
-            className="text-[#ffd058] text-sm sm:text-base font-serif"
-            style={{ filter: 'drop-shadow(0 0 6px rgba(245, 158, 11, 0.8))' }}
-          >
-            ❖
-          </span>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-[#6e4927] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Tìm tên tướng..."
+                className="w-44 rounded-lg border border-[#8c6b44]/45 bg-[#f7eed8]/90 pl-8 pr-2.5 py-1.5 text-xs font-bold text-[#261304]"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal(null)}
+              className="relative group w-8 h-8 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 cursor-pointer"
+              title="Đóng (Esc)"
+              aria-label="Đóng"
+            >
+              <img
+                src="/ink_blot_red.png"
+                alt=""
+                className="absolute inset-0 w-full h-full object-contain pointer-events-none opacity-0 group-hover:opacity-90 transition-opacity"
+              />
+              <span className="relative z-10 text-[#593922] group-hover:text-[#fcf4e4] transition-colors">
+                <X size={18} strokeWidth={2.5} />
+              </span>
+            </button>
+          </div>
         </div>
 
-        {/* Cột các nút bấm đúc đồng chọn Bảng "1", "2" nằm trong rãnh khoét chìm phía bên phải tấm bảng */}
-        {totalPages > 1 && (
-          <div
-            className="absolute right-[1.6%] sm:right-[2.2%] top-[15%] bottom-[8%] w-10 sm:w-12 flex flex-col items-center justify-center gap-3.5 z-30 select-none"
-            onClick={e => e.stopPropagation()}
-          >
-            {Array.from({ length: totalPages }).map((_, idx) => {
-              const isSelected = idx === currentPage;
-              return (
-                <div
-                  key={idx}
-                  className={`p-[2.5px] sm:p-[3px] rounded-md transition-all duration-200 ${
-                    isSelected
-                      ? 'bg-[#120803] border border-[#0d0502] shadow-[inset_0_3px_6px_rgba(0,0,0,0.95),inset_0_-1px_1px_rgba(255,180,120,0.2),0_1px_1px_rgba(255,200,150,0.25)]'
-                      : 'bg-[#180b05] border border-[#1a0c06] shadow-[inset_0_2px_5px_rgba(0,0,0,0.9),inset_0_-1px_1px_rgba(255,180,120,0.15),0_1px_1px_rgba(255,200,150,0.2)]'
-                  }`}
-                  title={`Lật sang Mặt Bảng ${idx + 1}`}
-                >
-                  {/* Phím bấm đồng lọt trong lòng rãnh khoét: Khi chọn sẽ thụt sâu xuống */}
-                  <button
-                    onClick={() => handleSelectBoard(idx)}
-                    disabled={isFlipping}
-                    className={`w-8 sm:w-9 md:w-10 h-5 sm:h-6 md:h-6.5 rounded-[4px] flex items-center justify-center font-['HanZiVH',serif] font-black text-xs sm:text-sm cursor-pointer transition-all duration-150 ${
-                      isSelected
-                        ? 'translate-y-[2px] scale-[0.93]'
-                        : 'hover:-translate-y-[0.5px] active:translate-y-[1.5px]'
-                    }`}
-                    style={
-                      isSelected
-                        ? {
-                            background:
-                              'linear-gradient(180deg, #180c05 0%, #241107 45%, #33170a 100%)',
-                            border: '1px solid #3d1c0b',
-                            boxShadow:
-                              'inset 0 3px 6px rgba(0, 0, 0, 0.95), inset 0 0 6px rgba(0, 0, 0, 0.9), 0 1px 1px rgba(255, 180, 120, 0.15)',
-                            color: '#ffd058',
-                            textShadow:
-                              '0 0 8px rgba(245, 158, 11, 0.85), 0 1px 1px rgba(0, 0, 0, 0.95)',
-                          }
-                        : {
-                            background:
-                              'linear-gradient(180deg, #582f19 0%, #3d2010 55%, #291409 100%)',
-                            border: '1px solid #734022',
-                            borderTop: '1px solid #9e5b32',
-                            boxShadow:
-                              '0 2px 4px rgba(0, 0, 0, 0.85), inset 0 1px 1px rgba(255, 210, 150, 0.45), inset 0 -1px 2px rgba(0, 0, 0, 0.7)',
-                            color: '#cfa075',
-                            textShadow: '0 -1px 1px rgba(0, 0, 0, 0.9)',
-                          }
-                    }
-                  >
-                    {idx + 1}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Không gian trưng bày 10 lệnh bài: KÍCH THƯỚC NGUYÊN GỐC CHUẨN BAN ĐẦU (size="md") */}
-        <div className="relative z-10 flex-1 ml-[5.5%] sm:ml-[6.5%] mr-[5.5%] sm:mr-[6.5%] my-[0.5%] sm:my-[1%] px-1 sm:px-2 flex items-center justify-center">
-          {Array.from({ length: totalPages }).map((_, pIdx) => {
-            const isThisPage = pIdx === displayedPage;
-            const pageGenerals = unlockedGenerals.slice(pIdx * CARDS_PER_PAGE, (pIdx + 1) * CARDS_PER_PAGE);
-
-            return (
-              <div
-                key={pIdx}
-                className={`w-full grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-y-1 sm:gap-y-1.5 md:gap-y-2 gap-x-2 sm:gap-x-3 md:gap-x-5 justify-items-center items-center ${
-                  isThisPage ? 'relative' : 'hidden'
-                }`}
-              >
-                {pageGenerals.map(gen => (
-                  <BronzePlaqueCard
-                    key={gen.id}
-                    general={gen}
-                    size="md"
-                    selected={selectedGeneralId === gen.id}
-                    flipped={flippedGeneralId === gen.id}
-                    cities={lamSonCities}
-                    onAssignCity={cityId => assignGeneralToCity(gen.id, cityId)}
-                    onClick={() => handleCardClick(gen.id)}
-                  />
-                ))}
-              </div>
-            );
-          })}
+        {/* Lưới thẻ đồng đầy đủ */}
+        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto no-scrollbar py-4 px-2">
+          {filteredGenerals.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-sm font-semibold text-[#6e4927] italic">
+              Không tìm thấy danh tướng phù hợp.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-6 gap-y-6 justify-items-center content-start">
+              {filteredGenerals.map(gen => (
+                <BronzePlaqueCard
+                  key={gen.id}
+                  general={gen}
+                  size="sm"
+                  selected={selectedGeneralId === gen.id}
+                  flipped={flippedGeneralId === gen.id}
+                  cities={lamSonCities}
+                  onAssignCity={cityId => assignGeneralToCity(gen.id, cityId)}
+                  onClick={() => handleCardClick(gen.id)}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

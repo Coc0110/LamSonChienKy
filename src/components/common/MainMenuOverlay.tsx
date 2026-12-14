@@ -31,6 +31,7 @@ import { preloadTerrainColorMap } from '../../utils/terrainColorMap';
 import { preloadSoldierBaseModel } from '../../utils/soldierRigLoader';
 import { sounds } from '../../utils/soundEffects';
 import { TexturedButton } from './TexturedButton';
+import { BronzePlaqueCard } from '../generals/BronzePlaqueCard';
 
 type ChapterId = 'home-hero' | 'home-campaign' | 'home-overview' | 'home-generals';
 
@@ -86,6 +87,7 @@ export const MainMenuOverlay: React.FC = () => {
   const [activeChapter, setActiveChapter] = useState<ChapterId>('home-hero');
   const [soundOn, setSoundOn] = useState(sounds.enabled);
   const [selectedGeneralId, setSelectedGeneralId] = useState<string>('le_loi');
+  const [generalCardFlipped, setGeneralCardFlipped] = useState(false);
 
   const featuredGenerals = useMemo(
     () =>
@@ -739,6 +741,7 @@ export const MainMenuOverlay: React.FC = () => {
                     onClick={() => {
                       sounds.playClick();
                       setSelectedGeneralId(g.id);
+                      setGeneralCardFlipped(false);
                     }}
                     className={`flex items-center gap-3.5 rounded-none border border-l-[3px] p-3 text-left transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a463] ${
                       isSelected
@@ -765,17 +768,21 @@ export const MainMenuOverlay: React.FC = () => {
               })}
             </div>
 
-            <div className="lg:col-span-7 rounded-sm border border-[#c9a463]/25 bg-[#14120F] p-6 flex flex-col sm:flex-row gap-6">
-              <div className="w-full sm:w-44 shrink-0">
-                <div className="aspect-[3/4] overflow-hidden rounded-sm border border-[#c9a463]/40 bg-[#0B0A08]">
-                  <img
-                    src={activeGeneral.portraitUrl}
-                    alt={activeGeneral.name}
-                    loading="lazy"
-                    className="h-full w-full object-cover"
-                    draggable={false}
-                  />
-                </div>
+            <div className="lg:col-span-7 rounded-sm border border-[#c9a463]/25 bg-[#14120F] p-6 flex flex-col sm:flex-row gap-6 items-center sm:items-start">
+              <div className="shrink-0 flex flex-col items-center">
+                <BronzePlaqueCard
+                  general={activeGeneral}
+                  size="md"
+                  selected={generalCardFlipped}
+                  flipped={generalCardFlipped}
+                  onClick={() => {
+                    sounds.playClick();
+                    setGeneralCardFlipped((v) => !v);
+                  }}
+                />
+                <span className="mt-2 font-desc text-[11px] text-[#c9a463]/85">
+                  Nhấp thẻ để lật xem mặt sau
+                </span>
               </div>
 
               <div className="flex-1 flex flex-col justify-between">

@@ -176,7 +176,7 @@ const BUILDING_ICON: Partial<Record<BaseBuildingType, string>> = {
   spike_trap: '/icons/spike.png',
 };
 
-const BUILDING_MODAL_FRAME_CLASS = 'w-[min(88vw,780px)] h-[min(82vh,580px)]';
+const BUILDING_MODAL_FRAME_CLASS = 'w-[min(94vw,980px)] h-[min(86vh,680px)]';
 
 function getBuildingIconPath(type: BaseBuildingType): string {
   switch (type) {
@@ -260,7 +260,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   populationSummary,
   onOpenRefugeeModal,
   onDispatchRefugeeRecruit,
-  onOpenGeneralsModal,
+  onOpenGeneralsModal: _onOpenGeneralsModal,
   canAuctionThisMonth,
   onForageWatchtower: _onForageWatchtower,
   onSellMarketGoods,
@@ -676,18 +676,16 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                       const leLoi = generals.find((g) => g.id === 'le_loi') || generals[0];
                       return (
                       <div className="space-y-3">
-                        <div className="grid grid-cols-1 md:grid-cols-[180px_1fr] gap-3 items-center">
-                          <div className="rounded-xl border-2 border-[#8c6b44]/50 bg-[#f7eed8]/90 p-2 flex flex-col items-center text-center shadow-inner">
+                        <div className="grid grid-cols-1 md:grid-cols-[190px_1fr] gap-4 items-center">
+                          <div className="rounded-xl border-2 border-[#8c6b44]/50 bg-[#f7eed8]/90 p-3 flex flex-col items-center text-center shadow-inner">
                             {leLoi ? (
-                              <div className="scale-[0.82] -my-5">
-                                <BronzePlaqueCard
-                                  general={leLoi}
-                                  size="sm"
-                                  selected={leLoiFlipped}
-                                  flipped={leLoiFlipped}
-                                  onClick={() => setLeLoiFlipped((v) => !v)}
-                                />
-                              </div>
+                              <BronzePlaqueCard
+                                general={leLoi}
+                                size="sm"
+                                selected={leLoiFlipped}
+                                flipped={leLoiFlipped}
+                                onClick={() => setLeLoiFlipped((v) => !v)}
+                              />
                             ) : (
                               <div className="text-xs font-black text-[#261304] py-4">Lê Lợi</div>
                             )}
@@ -955,7 +953,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                       </div>
                     )}
 
-                    {/* TAB 4: DANH TƯỚNG (6×3 lấp đầy khung chuẩn) */}
+                    {/* TAB 4: DANH TƯỚNG (Thẻ đồng đầy đủ lật 3D ngay trong tab) */}
                     {mainHallTab === 'generals' && (() => {
                       const filteredGens = generals.filter((g) =>
                         g.name.toLowerCase().includes(generalSearch.trim().toLowerCase())
@@ -964,7 +962,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                         <div className="flex flex-col h-full gap-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
                             <h4 className="text-xs font-black uppercase tracking-wider text-[#8c2d19]">
-                              18 Tướng Hội Thề Lũng Nhai ({filteredGens.length}/{generals.length})
+                              {generals.length} Tướng Hội Thề Lũng Nhai ({filteredGens.length}/{generals.length}) · Nhấn thẻ để lật xem mặt sau
                             </h4>
                             <div className="flex items-center gap-1.5">
                               <input
@@ -972,17 +970,11 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                 placeholder="Tìm tên tướng..."
                                 value={generalSearch}
                                 onChange={(e) => setGeneralSearch(e.target.value)}
-                                className="w-36 rounded-lg border border-[#8c6b44]/45 bg-[#f7eed8]/80 px-2.5 py-1 text-[11px] font-bold text-[#261304]"
+                                className="w-44 rounded-lg border border-[#8c6b44]/45 bg-[#f7eed8]/80 px-2.5 py-1 text-[11px] font-bold text-[#261304]"
                               />
-                              <button
-                                onClick={onOpenGeneralsModal}
-                                className="rounded-lg bg-[#8c2d19] px-3 py-1.5 text-[11px] font-bold text-[#fff3db] hover:bg-[#6e1e0d] cursor-pointer shadow"
-                              >
-                                Thẻ Đồng 3D
-                              </button>
                             </div>
                           </div>
-                          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 flex-1 min-h-0 overflow-y-auto pr-1 pt-1.5 justify-items-center content-start">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-5 flex-1 min-h-0 overflow-y-auto px-1 py-2 justify-items-center content-start">
                             {filteredGens.map((g) => {
                               const supervised = layout.buildings.find((b) => b.supervisorGeneralId === g.id);
                               return (
@@ -990,10 +982,10 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                                   key={g.id}
                                   general={g}
                                   size="sm"
+                                  flippable
                                   badgeText={supervised ? BASE_BUILDING_CATALOG[supervised.type].shortName : 'Rảnh'}
                                   badgeTone={supervised ? 'emerald' : 'neutral'}
                                   subLabel={`TL:${g.stats.command} · VN:${g.stats.martial}`}
-                                  onClick={onOpenGeneralsModal}
                                 />
                               );
                             })}

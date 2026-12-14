@@ -119,7 +119,7 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
       {/* Thân chia 2 cột đúng mẫu: Trái (Thẻ Tướng + Buff + Đổi) | Phải (Thang cấp + 3 hàng + Nâng cấp & Bắt đầu/Dừng) */}
       <div
         className={`flex-1 min-h-0 grid gap-3 ${
-          supportsSupervisor ? 'grid-cols-1 md:grid-cols-[215px_1fr]' : 'grid-cols-1'
+          supportsSupervisor ? 'grid-cols-1 md:grid-cols-[235px_1fr]' : 'grid-cols-1'
         }`}
       >
         {supportsSupervisor && buff && (

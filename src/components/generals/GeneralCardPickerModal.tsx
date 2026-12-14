@@ -66,7 +66,7 @@ export const GeneralCardPickerModal: React.FC<GeneralCardPickerModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-[min(90vw,720px)] h-[min(80vh,520px)] flex flex-col min-h-0 px-7 py-6 text-[#261304] filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.75)]"
+        className="relative w-[min(94vw,1040px)] h-[min(86vh,680px)] flex flex-col min-h-0 px-8 py-6 text-[#261304] filter drop-shadow-[0_18px_30px_rgba(0,0,0,0.75)]"
       >
         <img
           src="/parchment_torn_horizontal.png"
@@ -127,7 +127,7 @@ export const GeneralCardPickerModal: React.FC<GeneralCardPickerModalProps> = ({
               Không tìm thấy danh tướng phù hợp.
             </div>
           ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-3 justify-items-center content-start">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-5 justify-items-center content-start py-1">
               {filtered.map(({ general, badgeText, badgeTone, subLabel }) => (
                 <GeneralCardTile
                   key={general.id}

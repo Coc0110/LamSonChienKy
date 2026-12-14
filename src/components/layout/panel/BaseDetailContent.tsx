@@ -294,7 +294,7 @@ export const BaseDetailContent: React.FC<BaseDetailContentProps> = React.memo(({
                   Chưa có danh tướng nào đóng quân tại đây.
                 </p>
               ) : (
-                <div className="grid grid-cols-6 gap-1.5 pt-0.5">
+                <div className="grid grid-cols-3 gap-2.5 justify-items-center pt-1">
                   {stationedGenerals.map(gen => (
                     <MiniGeneralCard
                       key={gen.id}
