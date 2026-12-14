@@ -58,6 +58,7 @@ interface Region3DCanvasProps {
     unit: RegionCombatUnit | null
   ) => void;
   onZoomOutThreshold?: () => void;
+  onSceneReady?: () => void;
 }
 
 export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
@@ -75,6 +76,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
   deployZoneHighlight = false,
   onHoverCell,
   onClickCell,
+  onSceneReady,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -108,6 +110,9 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
   const onClickCellRef = useRef(onClickCell);
   onClickCellRef.current = onClickCell;
 
+  const onSceneReadyRef = useRef(onSceneReady);
+  onSceneReadyRef.current = onSceneReady;
+
   const sceneRefs = useRef<{
     buildingsGroup: THREE.Group;
     unitsGroup: THREE.Group;
@@ -138,8 +143,15 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     const container = containerRef.current;
     if (!container || !colorMapReady) return;
 
-    const gridSize = layout.gridSize || 24;
-    const half = gridSize / 2;
+    let cancelled = false;
+    let initRaf1 = 0;
+    let initRaf2 = 0;
+    let cleanupScene: (() => void) | null = null;
+
+    const initScene = () => {
+      if (cancelled) return;
+      const gridSize = layout.gridSize || 24;
+      const half = gridSize / 2;
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xdbe6d5);
@@ -1521,6 +1533,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
 
     let rafId = 0;
     let lastTime = performance.now();
+    let sceneReadyNotified = false;
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
       if (pendingPointer) {
@@ -2109,10 +2122,14 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       }
 
       renderer.render(scene, camera);
+      if (!sceneReadyNotified) {
+        sceneReadyNotified = true;
+        onSceneReadyRef.current?.();
+      }
     };
     rafId = requestAnimationFrame(animate);
 
-    return () => {
+    cleanupScene = () => {
       thanhHoaWorld.dispose();
       pathsGeo.dispose();
       pathsMat.dispose();
@@ -2135,6 +2152,20 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         container.removeChild(domEl);
       }
       sceneRefs.current = null;
+    };
+    };
+
+    // Nhường 2 frame đầu để màn hình chờ thủy mặc kịp hiển thị mượt trước khi dựng lưới địa hình 3D
+    initRaf1 = requestAnimationFrame(() => {
+      if (cancelled) return;
+      initRaf2 = requestAnimationFrame(initScene);
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(initRaf1);
+      cancelAnimationFrame(initRaf2);
+      cleanupScene?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout.cityId, layout.gridSize, deployZoneHighlight, colorMapReady]);

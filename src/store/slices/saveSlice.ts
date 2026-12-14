@@ -19,6 +19,15 @@ export interface SavedGameMeta {
   month: number;
   year: number;
   savedAt: string;
+  troops: number;
+  food: number;
+  gold: number;
+  suspicion: number;
+  morale: number;
+  mainHallLevel: number;
+  lamSonCitiesCount: number;
+  claimedQuestsCount: number;
+  hasUprising: boolean;
 }
 
 export function getSavedGameMeta(): SavedGameMeta | null {
@@ -28,11 +37,27 @@ export function getSavedGameMeta(): SavedGameMeta | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed.day !== 'number') return null;
+    const lamSonBuildings = parsed.regionLayouts?.lam_son?.buildings;
+    const mainHall = Array.isArray(lamSonBuildings)
+      ? lamSonBuildings.find((b: { type?: string; status?: string }) => b?.type === 'main_hall' && b?.status !== 'destroyed')
+      : null;
+    const lamSonCitiesCount = Array.isArray(parsed.cities)
+      ? parsed.cities.filter((c: { faction?: string }) => c?.faction === 'lam_son').length
+      : 1;
     return {
       day: parsed.day,
       month: parsed.month ?? START_MONTH,
       year: parsed.year ?? START_YEAR,
       savedAt: parsed.savedAt || '',
+      troops: Number(parsed.resources?.troops ?? 0),
+      food: Number(parsed.resources?.food ?? 0),
+      gold: Number(parsed.resources?.gold ?? 0),
+      suspicion: Number(parsed.suspicion ?? 0),
+      morale: Number(parsed.resources?.morale ?? 0),
+      mainHallLevel: typeof mainHall?.level === 'number' ? mainHall.level : 0,
+      lamSonCitiesCount: lamSonCitiesCount > 0 ? lamSonCitiesCount : 1,
+      claimedQuestsCount: Array.isArray(parsed.claimedQuestIds) ? parsed.claimedQuestIds.length : 0,
+      hasUprising: Boolean(parsed.hasUprising),
     };
   } catch {
     return null;

@@ -71,6 +71,10 @@ export const Region3DOverlay: React.FC = () => {
   const [isMovingBuilding, setIsMovingBuilding] = useState(false);
   const [isDemolishMode, setIsDemolishMode] = useState(false);
   const [buildRotation, setBuildRotation] = useState<0 | 1 | 2 | 3>(0);
+  const [readyRegionKey, setReadyRegionKey] = useState<string | null>(null);
+
+  const regionKey = activeRegion3D ? `${activeRegion3D.cityId}:${activeRegion3D.mode}` : null;
+  const is3DReady = Boolean(regionKey && readyRegionKey === regionKey);
 
   const city = useMemo(
     () => (activeRegion3D ? cities.find((c) => c.id === activeRegion3D.cityId) : undefined),
@@ -274,6 +278,7 @@ export const Region3DOverlay: React.FC = () => {
     setActiveBuildType(null);
     setIsMovingBuilding(false);
     setIsDemolishMode(false);
+    setReadyRegionKey(null);
     setActiveRegion3D(null);
   };
 
@@ -289,7 +294,43 @@ export const Region3DOverlay: React.FC = () => {
         showBuildGrid={is3DBuildPaletteOpen || Boolean(placementPreview)}
         onClickCell={handleClickCell}
         onZoomOutThreshold={handleZoomOut}
+        onSceneReady={() => setReadyRegionKey(regionKey)}
       />
+      {/* Màn hình chờ Thủy Mặc mượt mà trong lúc dựng địa hình 3D */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-busy={!is3DReady}
+        className={`fixed inset-0 z-[2400] flex flex-col items-center justify-center bg-[#0B0A08] text-[#F2E9D8] transition-opacity duration-500 motion-reduce:transition-none select-none ${
+          is3DReady ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
+        }`}
+      >
+        <div className="relative flex flex-col items-center px-6 text-center">
+          <div className="relative mb-5 flex h-20 w-20 items-center justify-center">
+            <span className="absolute inset-0 rounded-full border border-[#c9a463]/35 animate-ping motion-reduce:animate-none" />
+            <span className="absolute inset-2 rounded-full border border-[#c9a463]/60" />
+            <img
+              src="/red_seal_stamp.png"
+              alt=""
+              aria-hidden="true"
+              className="h-12 w-12 object-contain opacity-95 animate-pulse motion-reduce:animate-none"
+              draggable={false}
+            />
+          </div>
+          <div className="font-desc text-[11px] font-semibold uppercase tracking-[0.24em] text-[#c9a463]">
+            Khởi Tạo Sa Bàn 3D
+          </div>
+          <h2 className="mt-1.5 font-serif text-2xl sm:text-3xl font-black tracking-wide text-[#F2E9D8]">
+            {city?.name || activeRegion3D.cityId}
+          </h2>
+          <p className="mt-2 font-desc text-xs text-[#B8AC96]">
+            Đang vẽ sơn hà &amp; Bản Doanh 3D...
+          </p>
+          <div className="mt-5 h-1 w-56 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full w-2/3 animate-pulse bg-gradient-to-r from-[#A8261B] via-[#c9a463] to-[#FDE68A] motion-reduce:animate-none" />
+          </div>
+        </div>
+      </div>
       <button
         onClick={() => {
           useGameStore.getState().initWarRoomSession();
