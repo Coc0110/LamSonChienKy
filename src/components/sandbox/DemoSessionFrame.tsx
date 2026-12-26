@@ -1,11 +1,68 @@
 import React from 'react';
-import { ArrowLeft, Presentation, X } from 'lucide-react';
+import { ArrowLeft, Presentation, RotateCw, X } from 'lucide-react';
 import { useUIStore } from '../../store/uiStore';
 import { useGameStore } from '../../store/gameStore';
+import type { UprisingResult } from '../../store/slices/regionSlice';
+
+const DEMO_VICTORY_RANK_PRESETS: Record<UprisingResult['rank'], UprisingResult> = {
+  S: {
+    rank: 'S',
+    title: 'Vạn Toàn Đại Nghĩa — Thế Như Chẻ Tre',
+    score: 4820,
+    troops: 480,
+    eliteTroops: 90,
+    food: 8500,
+    weapons: 680,
+    scoutedCount: 12,
+    citiesCaptured: 1,
+    raidsRepelled: 3,
+    dateStr: '2/1/1418',
+  },
+  A: {
+    rank: 'A',
+    title: 'Bình Định Vương Xuất Chinh',
+    score: 2980,
+    troops: 390,
+    eliteTroops: 35,
+    food: 5800,
+    weapons: 470,
+    scoutedCount: 6,
+    citiesCaptured: 0,
+    raidsRepelled: 2,
+    dateStr: '18/11/1417',
+  },
+  B: {
+    rank: 'B',
+    title: 'Tụ Nghĩa Lam Sơn',
+    score: 2040,
+    troops: 340,
+    eliteTroops: 15,
+    food: 4100,
+    weapons: 340,
+    scoutedCount: 3,
+    citiesCaptured: 0,
+    raidsRepelled: 1,
+    dateStr: '5/9/1417',
+  },
+  C: {
+    rank: 'C',
+    title: 'Khởi Nghĩa Gian Nan',
+    score: 1460,
+    troops: 310,
+    eliteTroops: 0,
+    food: 3150,
+    weapons: 260,
+    scoutedCount: 1,
+    citiesCaptured: 0,
+    raidsRepelled: 0,
+    dateStr: '14/6/1417',
+  },
+};
 
 /**
  * Khung bao bọc trực quan khi đang chạy 1 kịch bản Demo từ Khu Thử Nghiệm,
- * cho phép người thuyết trình quay lại chọn kịch bản khác chỉ bằng 1 bấm chuột.
+ * cho phép người thuyết trình quay lại chọn kịch bản khác chỉ bằng 1 bấm chuột,
+ * và đổi nhanh bậc khởi nghĩa (S / A / B / C) ngay trên khung khi đang xem kết cục Phất Cờ.
  */
 export const DemoSessionFrame: React.FC = () => {
   const activeDemoScenario = useUIStore((s) => s.activeDemoScenario);
@@ -13,17 +70,37 @@ export const DemoSessionFrame: React.FC = () => {
   const isTestSandboxOpen = useUIStore((s) => s.isTestSandboxOpen);
   const setTestSandboxOpen = useUIStore((s) => s.setTestSandboxOpen);
   const setTestSandboxTab = useUIStore((s) => s.setTestSandboxTab);
+  const bumpEndgameReplay = useUIStore((s) => s.bumpEndgameReplay);
+
+  const gameStatus = useGameStore((s) => s.gameStatus);
+  const uprisingResult = useGameStore((s) => s.uprisingResult);
 
   if (!activeDemoScenario || isTestSandboxOpen) return null;
 
+  const isVictoryEnding = gameStatus === 'victory';
+  const isDefeatEnding = gameStatus === 'defeat';
+  const activeRank = uprisingResult?.rank ?? 'S';
+
   const handleBackToDemoPicker = () => {
-    // Tạm dừng dòng thời gian khi quay lại bảng chọn kịch bản
     const gs = useGameStore.getState();
     if (!gs.isPaused) {
       gs.togglePause();
     }
     setTestSandboxTab(activeDemoScenario.returnTab);
     setTestSandboxOpen(true);
+  };
+
+  const handleSwitchVictoryRank = (rank: UprisingResult['rank']) => {
+    const preset = DEMO_VICTORY_RANK_PRESETS[rank];
+    useGameStore.setState({
+      gameStatus: 'victory',
+      uprisingResult: preset,
+    });
+    setActiveDemoScenario({
+      ...activeDemoScenario,
+      title: `Phất Cờ Khởi Nghĩa (Bậc ${rank})`,
+    });
+    bumpEndgameReplay();
   };
 
   const handleExitDemoMode = () => {
@@ -39,14 +116,55 @@ export const DemoSessionFrame: React.FC = () => {
       />
 
       {/* Thanh điều khiển Demo gọn ở mép trên chính giữa — luôn nổi trên cả EndgameModal & Battle 3D */}
-      <div className="pointer-events-auto fixed top-0 left-1/2 -translate-x-1/2 z-[2945] flex items-center gap-2 rounded-b-xl border-x-2 border-b-2 border-amber-500/80 bg-[#1a120b]/94 px-3.5 py-1.5 text-[11px] font-serif text-[#f4ead5] shadow-[0_10px_28px_rgba(0,0,0,0.75)] backdrop-blur-sm select-none max-w-[96vw]">
-        <span className="inline-flex h-2 w-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
-        <Presentation className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-        <span className="font-black text-amber-200 whitespace-nowrap truncate max-w-[38vw]">
-          {activeDemoScenario.badge} · {activeDemoScenario.title}
-        </span>
+      <div className="pointer-events-auto fixed top-0 left-1/2 -translate-x-1/2 z-[2945] flex flex-wrap items-center justify-center gap-2 rounded-b-xl border-x-2 border-b-2 border-amber-500/80 bg-[#1a120b]/94 px-3.5 py-1.5 text-[11px] font-serif text-[#f4ead5] shadow-[0_10px_28px_rgba(0,0,0,0.75)] backdrop-blur-sm select-none max-w-[96vw]">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="inline-flex h-2 w-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+          <Presentation className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span className="font-black text-amber-200 whitespace-nowrap truncate max-w-[28vw]">
+            {activeDemoScenario.badge} · {activeDemoScenario.title}
+          </span>
+        </div>
 
-        <div className="h-3.5 w-px bg-amber-500/35 mx-0.5 shrink-0" />
+        {/* Bộ chọn mốc điểm S / A / B / C trực tiếp khi đang xem kết cục Phất Cờ */}
+        {isVictoryEnding && (
+          <>
+            <div className="h-3.5 w-px bg-amber-500/35 shrink-0" />
+            <div className="flex items-center gap-1">
+              <span className="text-[10px] font-bold text-[#c2b299] mr-0.5">Thử bậc:</span>
+              {(['S', 'A', 'B', 'C'] as const).map((rk) => (
+                <button
+                  key={rk}
+                  type="button"
+                  data-plain-btn=""
+                  onClick={() => handleSwitchVictoryRank(rk)}
+                  className={`px-2 py-0.5 rounded font-black text-[11px] transition cursor-pointer border ${
+                    activeRank === rk
+                      ? 'bg-[#facc15] text-[#1a1209] border-[#fef08a] shadow'
+                      : 'bg-white/10 text-[#f4ead5] border-amber-500/35 hover:bg-amber-500/25'
+                  }`}
+                  title={`Xem hoạt ảnh kết cục Phất Cờ Bậc ${rk}`}
+                >
+                  {rk}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {(isVictoryEnding || isDefeatEnding) && (
+          <button
+            type="button"
+            data-plain-btn=""
+            onClick={() => bumpEndgameReplay()}
+            className="inline-flex items-center gap-1 rounded-md border border-amber-400/45 bg-amber-500/15 hover:bg-amber-500/30 px-2 py-0.5 font-bold text-[#fde68a] transition cursor-pointer shrink-0"
+            title="Phát lại toàn bộ hoạt ảnh kết cục từ đầu"
+          >
+            <RotateCw className="w-3 h-3" />
+            <span>Phát lại</span>
+          </button>
+        )}
+
+        <div className="h-3.5 w-px bg-amber-500/35 shrink-0" />
 
         <button
           type="button"

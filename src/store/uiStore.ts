@@ -73,6 +73,7 @@ interface UIState {
     title: string;
     returnTab: 'demo' | 'combat';
   } | null;
+  endgameReplayKey: number;
   terrainEditMode: boolean;
   brushTerrain: TerrainType;
   brushSize: 1 | 3 | 5 | 9;
@@ -135,6 +136,7 @@ interface UIState {
       returnTab: 'demo' | 'combat';
     } | null
   ) => void;
+  bumpEndgameReplay: () => void;
   setTerrainEditMode: (active: boolean) => void;
   setBrushTerrain: (type: TerrainType) => void;
   setBrushSize: (size: 1 | 3 | 5 | 9) => void;
@@ -177,6 +179,7 @@ export const useUIStore = create<UIState>((set) => ({
   isTestSandboxOpen: false,   // Khu vực Test Sandbox (Models 3D, Chiến đấu 3D, Cơ chế game)
   testSandboxTab: 'models',
   activeDemoScenario: null,
+  endgameReplayKey: 0,
   terrainEditMode: false,
   brushTerrain: 'forest',
   brushSize: 1,
@@ -352,6 +355,7 @@ export const useUIStore = create<UIState>((set) => ({
   setTestSandboxOpen: (open) => set({ isTestSandboxOpen: open }),
   setTestSandboxTab: (tab) => set({ testSandboxTab: tab }),
   setActiveDemoScenario: (scenario) => set({ activeDemoScenario: scenario }),
+  bumpEndgameReplay: () => set((state) => ({ endgameReplayKey: state.endgameReplayKey + 1 })),
   setTerrainEditMode: (active) => set({ terrainEditMode: active }),
   setBrushTerrain: (type) => set({ brushTerrain: type }),
   setBrushSize: (size) => set({ brushSize: size }),
