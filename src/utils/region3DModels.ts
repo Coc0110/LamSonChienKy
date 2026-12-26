@@ -4006,31 +4006,73 @@ function getBuildingParts(
 
       } else if (tier === 3) {
         // =========================================================================
-        // CẤP 3 (KIẾN TRÚC ĐỘC LẬP, SẠCH GỌN): ĐỒN ĐIỀN THỦY LỢI BÓ ĐÁ
-        // Phân khu rạch ròi: Mương đá chạy giữa có Guồng Nước & Cầu Gỗ + Nhà Kho Điền Trang mái ngói + 3 ô ruộng thoáng
+        // CẤP 3 (KIẾN TRÚC ĐỘC LẬP, THUẦN BỜ ĐẤT & KÈ GỖ TRE): ĐỒN ĐIỀN THỦY LỢI
+        // Bờ ruộng đắp đất tự nhiên đồng bộ Lv.1–2 + Mương thủy lợi kè cọc tre gỗ có Guồng Nước & Cầu Gỗ + Nhà Kho mái ngói
         // =========================================================================
-        // 1. Nền đồn điền vuông vức bó đá + mặt nước ruộng & mương thủy lợi trung tâm
-        push('earthDark', createPaddyBaseGeo(4.74, 4.74, 0.13, 3.1, 6));
-        push('water', box(4.36, 0.04, 4.36, 0, 0.115, 0));
+        // 1. Nền đất tự nhiên + bờ bao đất đắp uốn nhẹ 4 cạnh (không dùng đá/bê tông cứng)
+        push('earthDark', createPaddyBaseGeo(4.78, 4.78, 0.13, 3.1, 6));
+        push('water', box(4.34, 0.04, 4.34, 0, 0.132, 0));
 
-        // Bờ bao đá-đất gọn 4 cạnh ngoài
-        for (const sz of [-2.22, 2.22]) {
-          push('stoneDark', rbox(4.58, 0.16, 0.14, 0.015, 0, 0.15, sz));
-          push('earth', rbox(4.52, 0.05, 0.10, 0.01, 0, 0.23, sz));
-        }
-        for (const sx of [-2.22, 2.22]) {
-          push('stoneDark', rbox(0.14, 0.16, 4.58, 0.015, sx, 0.15, 0));
-          push('earth', rbox(0.10, 0.05, 4.52, 0.01, sx, 0.23, 0));
-        }
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[-2.18, -2.18], [-1.06, -2.20], [0.06, -2.16], [1.14, -2.20], [2.18, -2.16]],
+            0.15, 0.085, 0.14, 0.10, 11.1
+          )
+        );
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[-2.18, 2.18], [-1.02, 2.20], [0.10, 2.16], [1.16, 2.20], [2.18, 2.16]],
+            0.15, 0.085, 0.14, 0.10, 12.3
+          )
+        );
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[-2.18, -2.18], [-2.20, -1.04], [-2.16, 0.08], [-2.20, 1.14], [-2.18, 2.18]],
+            0.15, 0.085, 0.14, 0.10, 13.5
+          )
+        );
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[2.18, -2.16], [2.20, -1.04], [2.16, 0.10], [2.20, 1.14], [2.18, 2.16]],
+            0.15, 0.085, 0.14, 0.10, 14.7
+          )
+        );
 
-        // Mương thủy lợi bó đá chạy dọc từ Bắc xuống Nam (x = -0.42, rộng 0.52)
-        push('stoneDark', rbox(0.14, 0.18, 4.36, 0.012, -0.74, 0.15, 0));
-        push('stoneDark', rbox(0.14, 0.18, 4.36, 0.012, -0.10, 0.15, 0));
-        push('stonePale', rbox(0.12, 0.035, 4.34, 0.008, -0.74, 0.245, 0));
-        push('stonePale', rbox(0.12, 0.035, 4.34, 0.008, -0.10, 0.245, 0));
-        // Bờ ngăn 2 ô ruộng phía Đông + bờ ngăn sân kho với ô ruộng Tây Nam
-        push('earth', rbox(2.16, 0.13, 0.14, 0.015, 1.06, 0.17, -0.02));
-        push('stoneWarm', rbox(1.34, 0.13, 0.12, 0.012, -1.48, 0.17, -0.06));
+        // Mương thủy lợi chạy dọc (x = -0.42, rộng 0.52): bờ đất nện gia cố bằng kè ván gỗ & hàng cọc tre chống sạt
+        for (const bankX of [-0.74, -0.10]) {
+          push(
+            'earth',
+            createCurvedBundGeo(
+              [[bankX, -2.14], [bankX + 0.02, -1.06], [bankX - 0.01, 0.04], [bankX + 0.02, 1.10], [bankX, 2.14]],
+              0.15, 0.08, 0.13, 0.10, bankX * 17
+            )
+          );
+          const waterSideX = bankX < -0.4 ? bankX + 0.065 : bankX - 0.065;
+          push('woodDark', rbox(0.045, 0.12, 4.24, 0.008, waterSideX, 0.16, 0));
+          for (let i = 0; i <= 14; i++) {
+            const sz = -2.06 + (i / 14) * 4.12;
+            push(i % 2 === 0 ? 'woodDark' : 'bambooDry', cyl(0.022, 0.026, 0.22, 5, waterSideX, 0.18, sz));
+          }
+        }
+        // Bờ đất ngăn 2 ô ruộng phía Đông + bờ đất ngăn sân kho với ô ruộng Tây Nam
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[-0.08, -0.02], [0.64, -0.05], [1.42, 0.01], [2.16, -0.03]],
+            0.16, 0.085, 0.13, 0.10, 15.2
+          )
+        );
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[-2.16, -0.06], [-1.52, -0.08], [-0.80, -0.05]],
+            0.16, 0.085, 0.13, 0.10, 16.4
+          )
+        );
 
         // 2. GUỒNG NƯỚC THỦY LỢI ĐẶT ĐÚNG TRONG LÒNG MƯƠNG (x = -0.42, z = -1.52) + MÁNG TRE DẪN NƯỚC
         const wx = -0.42;
@@ -4079,21 +4121,23 @@ function getBuildingParts(
           }
         }
 
-        // 4. NHÀ KHO ĐIỀN TRANG MÁI NGÓI GỌN GÀNG (GÓC TÂY BẮC: x ∈ [-2.12, -0.84], z ∈ [-2.12, -0.14])
+        // 4. NHÀ KHO ĐIỀN TRANG MÁI NGÓI TRÊN GÒ ĐẤT NỆN KÈ GỖ (GÓC TÂY BẮC: x ∈ [-2.12, -0.84], z ∈ [-2.12, -0.14])
         const gx = -1.48;
         const gz = -1.52;
-        push('stoneDark', rbox(1.30, 0.18, 1.98, 0.015, gx, 0.15, -1.12));
-        push('stoneWarm', rbox(1.24, 0.035, 1.92, 0.01, gx, 0.245, -1.12));
-        // Thân nhà kho tường vôi + khung gỗ lim + cửa 2 cánh
-        push('plaster', rbox(1.06, 0.78, 0.94, 0.014, gx, 0.66, gz));
-        push('stoneDark', rbox(1.10, 0.16, 0.98, 0.01, gx, 0.34, gz));
+        // Gò đất nện khô + viền kè thanh gỗ lim chống sạt (không dùng nền bê tông)
+        push('earth', createPaddyBaseGeo(1.36, 2.02, 0.22, 6.2, 4).translate(gx, 0.02, -1.12));
+        push('woodDark', rbox(1.30, 0.08, 0.08, 0.012, gx, 0.22, -0.14));
+        push('woodDark', rbox(0.08, 0.08, 1.98, 0.012, -0.84, 0.22, -1.12));
+        // Thân nhà kho vách đất-vôi khung gỗ lim + ngưỡng gỗ chống ẩm
+        push('woodDark', rbox(1.14, 0.12, 1.02, 0.014, gx, 0.28, gz));
+        push('plaster', rbox(1.06, 0.76, 0.94, 0.014, gx, 0.68, gz));
         for (const ox of [-0.52, 0.52]) {
           for (const oz of [-0.46, 0.46]) {
             push('woodDark', cyl(0.042, 0.048, 0.82, 7, gx + ox, 0.67, gz + oz));
           }
         }
-        push('woodDark', rbox(0.46, 0.58, 0.06, 0.01, gx, 0.58, gz + 0.47));
-        push('woodWarm', box(0.38, 0.50, 0.07, gx, 0.58, gz + 0.475));
+        push('woodDark', rbox(0.46, 0.58, 0.06, 0.01, gx, 0.60, gz + 0.47));
+        push('woodWarm', box(0.38, 0.50, 0.07, gx, 0.60, gz + 0.475));
         // Cửa sổ song gỗ thoáng gió bên hông nhà kho nhìn ra mương & guồng nước
         for (const sx of [-0.53, 0.53]) {
           push('woodDark', rbox(0.07, 0.34, 0.42, 0.01, gx + sx, 0.72, gz));
@@ -4115,73 +4159,136 @@ function getBuildingParts(
         });
         addVietnameseLantern(gx, 0.96, gz + 0.56, 0.72, 'hanging');
 
-        // Sân gạch trước kho cực sạch: chỉ 2 bao thóc + 1 nong phơi thóc vàng
-        push('sack', rbox(0.24, 0.16, 0.18, 0.04, -1.82, 0.34, -0.56));
-        push('sack', rbox(0.22, 0.15, 0.16, 0.04, -1.66, 0.33, -0.38));
-        push('bambooDry', cyl(0.26, 0.24, 0.04, 12, -1.16, 0.28, -0.46));
-        push('riceRipe', cyl(0.22, 0.23, 0.045, 12, -1.16, 0.305, -0.46));
+        // Sân đất nện trước kho cực sạch: chỉ 2 bao thóc + 1 nong phơi thóc vàng
+        push('sack', rbox(0.24, 0.16, 0.18, 0.04, -1.82, 0.31, -0.56));
+        push('sack', rbox(0.22, 0.15, 0.16, 0.04, -1.66, 0.30, -0.38));
+        push('bambooDry', cyl(0.26, 0.24, 0.04, 12, -1.16, 0.25, -0.46));
+        push('riceRipe', cyl(0.22, 0.23, 0.045, 12, -1.16, 0.275, -0.46));
         // Đèn cột gỗ thấp bên bờ mương chiếu sáng cầu gỗ ban đêm
-        addVietnameseLantern(-0.10, 0.72, 0.74, 0.72, 'pole', 0.24, 0.02);
+        addVietnameseLantern(-0.10, 0.72, 0.74, 0.72, 'pole', 0.22, 0.02);
 
         // 5. BA Ô RUỘNG LÚA SẠCH RỘNG KHÔNG VƯỚNG BẤT KỲ VẬT CẢN NÀO
-        addPaddyPlotRows(0.14, 2.00, [-1.92, -1.54, -1.16, -0.78, -0.40], 13, 120, 0.13, 0.52);
-        addPaddyPlotRows(0.14, 2.00, [0.34, 0.72, 1.10, 1.48, 1.86], 13, 320, 0.13, 0.54);
-        addPaddyPlotRows(-1.98, -0.96, [0.28, 0.68, 1.08, 1.48, 1.88], 7, 520, 0.13, 0.50);
+        addPaddyPlotRows(0.14, 2.00, [-1.92, -1.54, -1.16, -0.78, -0.40], 13, 120, 0.148, 0.52);
+        addPaddyPlotRows(0.14, 2.00, [0.34, 0.72, 1.10, 1.48, 1.86], 13, 320, 0.148, 0.54);
+        addPaddyPlotRows(-1.98, -0.96, [0.28, 0.68, 1.08, 1.48, 1.88], 7, 520, 0.148, 0.50);
 
       } else {
         // =========================================================================
-        // CẤP 4 (KIẾN TRÚC ĐỘC LẬP, SANG TRỌNG): ĐẠI ĐỒN ĐIỀN BẬC THANG QUÂN NHU
-        // 2 tầng ruộng bậc thang bó đá xanh có máng tràn nước + Điền Phủ mái đao 4 mặt + Sân phơi thóc đá phẳng
+        // CẤP 4 (KIẾN TRÚC ĐỘC LẬP, THUẦN ĐẤT & GỖ TRE): ĐẠI ĐỒN ĐIỀN RUỘNG BẬC THANG
+        // 2 tầng ruộng bậc thang bờ đất tự nhiên kè gỗ tre + Điền Phủ mái đao 4 mặt + Sân phơi đất nện kè gỗ
         // =========================================================================
-        // 1. HỆ RUỘNG BẬC THANG 2 CAO ĐỘ BÓ ĐÁ XANH
-        // Nền tầng hạ (toàn bộ 4.74 × 4.74, mặt nước y = 0.145)
-        push('stoneDark', rbox(4.74, 0.14, 4.74, 0.02, 0, 0.07, 0));
-        push('water', box(4.42, 0.04, 4.42, 0, 0.125, 0));
-        // Viền đá bó tầng hạ (mặt trước, trái, phải)
-        push('stone', rbox(4.66, 0.16, 0.14, 0.014, 0, 0.15, 2.24));
-        push('stonePale', rbox(4.68, 0.035, 0.16, 0.008, 0, 0.235, 2.24));
-        for (const sx of [-2.24, 2.24]) {
-          push('stone', rbox(0.14, 0.16, 4.62, 0.014, sx, 0.15, 0));
+        // 1. HỆ RUỘNG BẬC THANG 2 CAO ĐỘ BỜ ĐẤT ĐẮP TỰ NHIÊN & KÈ GỖ TRE (KHÔNG DÙNG BÊ TÔNG / ĐÁ XÁM)
+        // Nền đất tầng hạ (4.78 × 4.78, mặt nước y = 0.145)
+        push('earthDark', createPaddyBaseGeo(4.78, 4.78, 0.14, 5.1, 6));
+        push('water', box(4.36, 0.04, 4.36, 0, 0.125, 0));
+
+        // Bờ đất đắp tự nhiên viền ngoài tầng hạ (mặt trước & 2 cạnh phần hạ)
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[-2.18, 2.18], [-1.06, 2.21], [0.06, 2.16], [1.14, 2.20], [2.18, 2.17]],
+            0.16, 0.09, 0.14, 0.10, 21.3
+          )
+        );
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[-2.18, -0.14], [-2.20, 0.64], [-2.16, 1.42], [-2.18, 2.18]],
+            0.15, 0.085, 0.14, 0.10, 22.4
+          )
+        );
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[2.18, -0.14], [2.20, 0.64], [2.16, 1.42], [2.18, 2.18]],
+            0.15, 0.085, 0.14, 0.10, 23.5
+          )
+        );
+
+        // Khối đất đắp ruộng bậc thang tầng thượng (nửa sau z ∈ [-2.22, -0.14], cao hơn tầng hạ +0.20, mặt nước y = 0.36)
+        push('earthDark', createPaddyBaseGeo(4.62, 2.18, 0.33, 7.3, 5).translate(0, 0.01, -1.18));
+        push('water', box(4.24, 0.04, 1.88, 0, 0.345, -1.18));
+
+        // Bờ đất đắp tự nhiên viền tầng thượng (sau, trái, phải, và bờ chắn bậc thang giữa)
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[-2.18, -2.18], [-1.04, -2.20], [0.08, -2.16], [1.14, -2.20], [2.18, -2.16]],
+            0.16, 0.09, 0.14, 0.30, 24.1
+          )
+        );
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[-2.18, -2.18], [-2.20, -1.16], [-2.16, -0.14]],
+            0.15, 0.085, 0.14, 0.30, 25.2
+          )
+        );
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[2.18, -2.16], [2.20, -1.16], [2.16, -0.14]],
+            0.15, 0.085, 0.14, 0.30, 26.3
+          )
+        );
+        push(
+          'earth',
+          createCurvedBundGeo(
+            [[-2.16, -0.14], [-1.12, -0.16], [0.02, -0.12], [1.10, -0.15], [2.16, -0.13]],
+            0.18, 0.095, 0.14, 0.30, 27.4
+          )
+        );
+
+        // Kè gỗ & cọc tre giữ taluy đất bậc thang dọc mặt đứng giữa (z = -0.06, y: 0.14..0.38)
+        for (const ly of [0.22, 0.32]) {
+          const logEast = cyl(0.036, 0.038, 2.38, 6, 0, 0, 0);
+          logEast.rotateZ(Math.PI / 2);
+          logEast.translate(0.96, ly, -0.07);
+          push(ly > 0.28 ? 'wood' : 'woodDark', logEast);
+          const logWestL = cyl(0.036, 0.038, 0.56, 6, 0, 0, 0);
+          logWestL.rotateZ(Math.PI / 2);
+          logWestL.translate(-1.90, ly, -0.07);
+          push(ly > 0.28 ? 'wood' : 'woodDark', logWestL);
+          const logWestR = cyl(0.036, 0.038, 0.58, 6, 0, 0, 0);
+          logWestR.rotateZ(Math.PI / 2);
+          logWestR.translate(-0.56, ly, -0.07);
+          push(ly > 0.28 ? 'wood' : 'woodDark', logWestR);
+        }
+        for (let i = 0; i <= 14; i++) {
+          const sx = -2.12 + (i / 14) * 4.24;
+          if (sx > -1.62 && sx < -0.86) continue; // chừa khoảng cho cầu thang gỗ đất
+          push(i % 2 === 0 ? 'woodDark' : 'bambooDry', cyl(0.024, 0.028, 0.30, 5, sx, 0.27, -0.04));
         }
 
-        // Khối ruộng bậc thang tầng thượng (nửa sau z ∈ [-2.24, -0.14], cao hơn tầng hạ +0.20, mặt nước y = 0.345)
-        push('stoneDark', rbox(4.56, 0.34, 2.16, 0.018, 0, 0.17, -1.18));
-        push('water', box(4.30, 0.04, 1.92, 0, 0.325, -1.18));
-        // Tường đá chắn bậc thang sắc nét ở giữa (z = -0.12) + viền đá sau & 2 bên tầng thượng
-        push('stone', rbox(4.62, 0.38, 0.16, 0.015, 0, 0.20, -0.12));
-        push('stonePale', rbox(4.66, 0.04, 0.18, 0.01, 0, 0.40, -0.12));
-        push('stone', rbox(4.62, 0.38, 0.14, 0.015, 0, 0.20, -2.22));
-        push('stonePale', rbox(4.66, 0.04, 0.16, 0.01, 0, 0.40, -2.22));
-        for (const sx of [-2.22, 2.22]) {
-          push('stone', rbox(0.14, 0.38, 2.18, 0.015, sx, 0.20, -1.17));
-          push('stonePale', rbox(0.16, 0.04, 2.20, 0.01, sx, 0.40, -1.17));
-        }
         // 2 ống tre máng tràn nước từ bậc ruộng trên đổ xuống bậc ruộng dưới
-        for (const px of [0.56, 1.48]) {
+        for (const spx of [0.56, 1.48]) {
           const sp = createBambooCulmLathe(0.032, 0.42, 2);
           sp.rotateX(Math.PI / 2 + 0.16);
-          sp.translate(px, 0.39, -0.24);
+          sp.translate(spx, 0.39, -0.22);
           push('bamboo', sp);
         }
 
-        // 2. ĐIỀN PHỦ MÁI ĐAO 4 MẶT TRÊN SÂN ĐÁ KHÔ TẦNG THƯỢNG (GÓC TÂY BẮC: x ∈ [-2.18, -0.26], z ∈ [-2.18, -0.16])
+        // 2. ĐIỀN PHỦ MÁI ĐAO 4 MẶT TRÊN GÒ ĐẤT NỆN KHÔ TẦNG THƯỢNG (GÓC TÂY BẮC)
         const px = -1.24;
         const pz = -1.36;
-        // Sân đá khô phẳng ôm trọn góc Tây Bắc tầng thượng (tách biệt hoàn toàn với ô nước ruộng phía Đông)
-        push('stoneDark', rbox(1.96, 0.10, 2.02, 0.015, -1.22, 0.38, -1.18));
-        push('stoneWarm', rbox(1.90, 0.035, 1.96, 0.01, -1.22, 0.435, -1.18));
-        push('stonePale', rbox(0.10, 0.08, 2.02, 0.01, -0.24, 0.43, -1.18));
-        // Bệ móng nổi nâng Điền Phủ
-        push('stoneDark', rbox(1.76, 0.10, 1.48, 0.014, px, 0.48, pz));
-        push('stonePale', rbox(1.82, 0.035, 1.54, 0.01, px, 0.535, pz));
-        // Thân Điền Phủ tường vôi + 4 cột hiên gỗ lim + cửa sơn son + cửa sổ hậu/hông
-        push('plaster', rbox(1.48, 0.74, 1.02, 0.014, px, 0.91, pz - 0.08));
-        push('stoneDark', rbox(1.52, 0.15, 1.06, 0.01, px, 0.61, pz - 0.08));
+        // Gò đất nện khô tầng thượng ôm gọn góc Tây Bắc + kè bờ gỗ lim tách biệt mặt ruộng Đông
+        push('earth', createPaddyBaseGeo(1.98, 2.02, 0.12, 8.4, 4).translate(-1.22, 0.32, -1.18));
+        push('woodDark', rbox(0.09, 0.09, 1.98, 0.012, -0.24, 0.41, -1.18));
+        // Bệ gỗ nền Điền Phủ kê cao chống ẩm (chỉ giữ đá chân tảng mộc dưới 4 cột hiên gỗ)
+        push('woodDark', rbox(1.76, 0.10, 1.48, 0.014, px, 0.46, pz));
+        push('wood', rbox(1.70, 0.04, 1.42, 0.01, px, 0.515, pz));
+        // Thân Điền Phủ tường vôi kem + khung gỗ lim + cửa sơn son + cửa sổ hậu/hông
+        push('plaster', rbox(1.48, 0.74, 1.02, 0.014, px, 0.90, pz - 0.08));
+        push('woodDark', rbox(1.52, 0.13, 1.06, 0.01, px, 0.59, pz - 0.08));
         for (const cx of [px - 0.76, px - 0.28, px + 0.28, px + 0.76]) {
-          push('woodDark', cyl(0.046, 0.054, 0.78, 7, cx, 0.92, pz + 0.64));
+          const pl = createStonePlinthLathe();
+          pl.scale(0.62, 0.42, 0.62);
+          pl.translate(cx, 0.535, pz + 0.64);
+          push('stoneDark', pl);
+          push('woodDark', cyl(0.046, 0.054, 0.74, 7, cx, 0.92, pz + 0.64));
         }
         for (const cx of [px - 0.76, px + 0.76]) {
-          push('woodDark', cyl(0.046, 0.054, 0.78, 7, cx, 0.92, pz - 0.60));
+          push('woodDark', cyl(0.046, 0.054, 0.78, 7, cx, 0.91, pz - 0.60));
         }
         push('woodDark', rbox(1.64, 0.085, 0.09, 0.01, px, 1.27, pz + 0.64));
         // Cửa Điền Phủ sơn son nạm vòng đồng
@@ -4213,39 +4320,45 @@ function getBuildingParts(
           addVietnameseLantern(lx, 1.17, pz + 0.68, 0.74, 'hanging');
         }
 
-        // Bậc thang đá gọn bước từ sân thượng Điền Phủ xuống Sân Phơi Thóc tầng hạ
+        // Bậc thang gỗ chèn đất nện bước từ sân thượng Điền Phủ xuống Sân Phơi Thóc tầng hạ
         for (let st = 0; st < 3; st++) {
-          push('stonePale', rbox(0.76, 0.08, 0.18, 0.01, px, 0.41 - st * 0.075, -0.06 + st * 0.17));
+          const sy = 0.40 - st * 0.075;
+          const sz = -0.06 + st * 0.17;
+          push('woodDark', rbox(0.78, 0.07, 0.06, 0.01, px, sy, sz + 0.07));
+          push('earth', rbox(0.74, 0.065, 0.16, 0.008, px, sy - 0.005, sz));
         }
 
-        // 3. SÂN PHƠI THÓC ĐÁ PHẲNG THOÁNG ĐÃNG (GÓC TÂY NAM TẦNG HẠ: x ∈ [-2.14, -0.34], z ∈ [0.16, 2.12])
-        push('stoneDark', rbox(1.82, 0.14, 1.96, 0.015, -1.24, 0.15, 1.14));
-        push('stoneWarm', rbox(1.74, 0.035, 1.88, 0.01, -1.24, 0.23, 1.14));
-        // Bó viền đá sáng phân ranh giới sân phơi với ruộng lúa tầng hạ
-        push('stonePale', rbox(0.10, 0.09, 1.94, 0.01, -0.34, 0.24, 1.14));
+        // 3. SÂN PHƠI THÓC ĐẤT NỆN KÈ GỖ THOÁNG ĐÃNG (GÓC TÂY NAM TẦNG HẠ: nối khít bờ ngoài, không đọng nước rìa)
+        push('earth', createPaddyBaseGeo(2.04, 2.22, 0.21, 9.2, 4).translate(-1.32, 0.03, 1.12));
+        // Kè thanh gỗ lim & cọc tre phân ranh giới sân đất nện với ruộng nước tầng hạ
+        push('woodDark', rbox(0.09, 0.09, 1.94, 0.012, -0.34, 0.22, 1.14));
+        for (let i = 0; i <= 6; i++) {
+          const sz = 0.22 + (i / 6) * 1.84;
+          push('bambooDry', cyl(0.022, 0.026, 0.20, 5, -0.29, 0.19, sz));
+        }
 
-        // 2 nong tre lớn phơi thóc chín vàng bố trí thoáng mắt trên sân đá (không bị đèn cột che khuất)
+        // 2 nong tre lớn phơi thóc chín vàng bố trí thoáng mắt trên sân đất nện
         for (const [mx, mz] of [[-1.62, 0.92], [-1.18, 1.62]] as const) {
-          push('bambooDry', cyl(0.35, 0.33, 0.045, 14, mx, 0.265, mz));
-          push('bamboo', torus(0.34, 0.016, 5, 14).rotateX(Math.PI / 2).translate(mx, 0.285, mz));
-          push('riceRipe', cone(0.31, 0.075, 12, mx, 0.305, mz));
+          push('bambooDry', cyl(0.35, 0.33, 0.045, 14, mx, 0.255, mz));
+          push('bamboo', torus(0.34, 0.016, 5, 14).rotateX(Math.PI / 2).translate(mx, 0.275, mz));
+          push('riceRipe', cone(0.31, 0.075, 12, mx, 0.295, mz));
         }
         // Chồng 3 bao thóc gọn gàng trên kệ gỗ sát chân cầu thang
-        push('woodDark', rbox(0.56, 0.05, 0.34, 0.01, -0.68, 0.27, 0.56));
-        push('sack', rbox(0.24, 0.16, 0.18, 0.04, -0.78, 0.37, 0.56));
-        push('sack', rbox(0.24, 0.16, 0.18, 0.04, -0.56, 0.37, 0.56));
-        push('sack', rbox(0.23, 0.15, 0.17, 0.04, -0.67, 0.50, 0.56));
+        push('woodDark', rbox(0.56, 0.05, 0.34, 0.01, -0.68, 0.26, 0.56));
+        push('sack', rbox(0.24, 0.16, 0.18, 0.04, -0.78, 0.36, 0.56));
+        push('sack', rbox(0.24, 0.16, 0.18, 0.04, -0.56, 0.36, 0.56));
+        push('sack', rbox(0.23, 0.15, 0.17, 0.04, -0.67, 0.49, 0.56));
 
-        // Cờ hiệu Quân Nhu góc Tây Nam sân phơi + đèn cột góc Đông Nam sân phơi (thoáng tầm nhìn)
-        push('stoneDark', rbox(0.24, 0.14, 0.24, 0.015, -1.96, 0.30, 1.90));
-        push('woodDark', cyl(0.026, 0.032, 1.52, 6, -1.96, 1.10, 1.90));
-        push(bannerMat, box(0.42, 0.26, 0.03, -1.75, 1.66, 1.90));
-        push('gold', sphere(0.048, -1.96, 1.88, 1.90));
-        addVietnameseLantern(-0.50, 0.78, 1.94, 0.78, 'pole', 0.24, 0.02);
+        // Cờ hiệu Quân Nhu góc Tây Nam sân phơi (đế gỗ) + đèn cột góc Đông Nam sân phơi
+        push('woodDark', rbox(0.24, 0.12, 0.24, 0.015, -1.96, 0.28, 1.90));
+        push('woodDark', cyl(0.026, 0.032, 1.52, 6, -1.96, 1.08, 1.90));
+        push(bannerMat, box(0.42, 0.26, 0.03, -1.75, 1.64, 1.90));
+        push('gold', sphere(0.048, -1.96, 1.86, 1.90));
+        addVietnameseLantern(-0.50, 0.78, 1.94, 0.78, 'pole', 0.22, 0.02);
 
         // 4. HAI TẦNG RUỘNG BẬC THANG RỰC SẮC LÚA CHÍN VÀNG (KHÔNG BỊ VƯỚNG VẬT CẢN)
-        // Tầng thượng phía Đông (y = 0.345)
-        addPaddyPlotRows(-0.02, 2.00, [-1.96, -1.58, -1.20, -0.82, -0.44], 13, 140, 0.345, 0.74);
+        // Tầng thượng phía Đông (y = 0.362)
+        addPaddyPlotRows(-0.02, 2.00, [-1.96, -1.58, -1.20, -0.82, -0.44], 13, 140, 0.362, 0.74);
         // Tầng hạ phía Đông (y = 0.145)
         addPaddyPlotRows(-0.06, 2.00, [0.24, 0.64, 1.04, 1.44, 1.84], 14, 340, 0.145, 0.76);
       }
