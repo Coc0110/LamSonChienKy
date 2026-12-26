@@ -2004,6 +2004,17 @@ function getWatchtowerDeckY(tier: number): number {
   return 1.92;
 }
 
+function getMainHallFlagAnchor(tier: number): {
+  poleX: number;
+  poleZ: number;
+  crossbarY: number;
+} {
+  if (tier <= 1) return { poleX: -1.85, poleZ: 1.65, crossbarY: 3.28 };
+  if (tier === 2) return { poleX: -1.92, poleZ: 1.72, crossbarY: 3.22 };
+  if (tier === 3) return { poleX: -1.96, poleZ: 1.84, crossbarY: 3.36 };
+  return { poleX: -0.84, poleZ: 2.04, crossbarY: 3.44 };
+}
+
 function getBuildingParts(
   type: BaseBuildingType,
   level: number,
@@ -2202,6 +2213,226 @@ function getBuildingParts(
       placeRoofGeo('gold', sphere(0.055, 0, rise + 0.175, 0));
     }
   };
+
+  // Helper: Thanh nối chính xác giữa 2 điểm 3D (dùng cho bờ quyết, sống ngói mái 4 mặt & đầu đao)
+  const addRodBetween = (
+    m: MaterialKey,
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    rTop: number,
+    rBot = rTop,
+    seg = 6
+  ) => {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.005) return;
+    const g = new THREE.CylinderGeometry(rTop, rBot, len, seg);
+    const dir = new THREE.Vector3(dx / len, dy / len, dz / len);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    g.applyQuaternion(q);
+    g.translate((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5);
+    push(m, g);
+  };
+
+  // Helper: Mái Ngói 4 Mặt Cổ Truyền Việt Nam (mái đao cong kín khối, sống ngói 3D, bờ quyết, đầu đao & bờ nóc)
+  const addVietnameseHippedRoof = (
+    baseW: number,
+    baseD: number,
+    ridgeW: number,
+    rise: number,
+    cx: number,
+    eaveY: number,
+    cz: number,
+    opts?: {
+      ribSpacing?: number;
+      ridgeMat?: MaterialKey;
+      goldFinials?: boolean;
+      upturnedCorners?: boolean;
+      dragonRidge?: boolean;
+      eaveSkirtOnly?: { topW: number; topD: number };
+    }
+  ) => {
+    const bw2 = baseW * 0.5;
+    const bd2 = baseD * 0.5;
+    const skirt = opts?.eaveSkirtOnly;
+    const rw2 = skirt ? skirt.topW * 0.5 : Math.min(ridgeW * 0.5, bw2 - 0.12);
+    const td2 = skirt ? skirt.topD * 0.5 : 0;
+    const ribSpacing = opts?.ribSpacing ?? 0.21;
+    const ridgeMat: MaterialKey = opts?.ridgeMat ?? 'stonePale';
+    const upturned = opts?.upturnedCorners ?? true;
+
+    const posArr: number[] = [];
+    const uvArr: number[] = [];
+    const pushTri = (
+      a: [number, number, number],
+      b: [number, number, number],
+      c: [number, number, number],
+      ua: [number, number],
+      ub: [number, number],
+      uc: [number, number]
+    ) => {
+      posArr.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      uvArr.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
+    };
+    const pushQuad = (
+      bl: [number, number, number],
+      br: [number, number, number],
+      tr: [number, number, number],
+      tl: [number, number, number],
+      slopeLen: number,
+      spanU: number,
+      topSpanU: number
+    ) => {
+      const offU = (spanU - topSpanU) * 0.5;
+      pushTri(bl, br, tr, [0, 0], [spanU, 0], [spanU - offU, slopeLen]);
+      pushTri(bl, tr, tl, [0, 0], [spanU - offU, slopeLen], [offU, slopeLen]);
+    };
+
+    const frontSlopeLen = Math.hypot(bd2 - td2, rise);
+    const sideSlopeLen = Math.hypot(bw2 - rw2, rise);
+
+    pushQuad(
+      [-bw2, 0, bd2],
+      [bw2, 0, bd2],
+      [rw2, rise, td2],
+      [-rw2, rise, td2],
+      frontSlopeLen * 0.9,
+      baseW * 0.85,
+      rw2 * 2 * 0.85
+    );
+    pushQuad(
+      [bw2, 0, -bd2],
+      [-bw2, 0, -bd2],
+      [-rw2, rise, -td2],
+      [rw2, rise, -td2],
+      frontSlopeLen * 0.9,
+      baseW * 0.85,
+      rw2 * 2 * 0.85
+    );
+    pushQuad(
+      [bw2, 0, bd2],
+      [bw2, 0, -bd2],
+      [rw2, rise, -td2],
+      [rw2, rise, td2],
+      sideSlopeLen * 0.9,
+      baseD * 0.85,
+      td2 * 2 * 0.85
+    );
+    pushQuad(
+      [-bw2, 0, -bd2],
+      [-bw2, 0, bd2],
+      [-rw2, rise, td2],
+      [-rw2, rise, -td2],
+      sideSlopeLen * 0.9,
+      baseD * 0.85,
+      td2 * 2 * 0.85
+    );
+
+    const roofBody = new THREE.BufferGeometry();
+    roofBody.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+    roofBody.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+    roofBody.computeVertexNormals();
+    roofBody.translate(cx, eaveY, cz);
+    push(tileRoofMat, roofBody);
+
+    // Tấm ván lót gầm mái kín (không lộ khoảng hở khi nhìn từ dưới góc thấp)
+    push('woodDark', box(baseW - 0.08, 0.045, baseD - 0.08, cx, eaveY - 0.022, cz));
+
+    const fbRibs = Math.max(4, Math.round((baseW - 0.18) / ribSpacing));
+    for (let i = 0; i <= fbRibs; i++) {
+      const rx = -bw2 + 0.09 + (i / fbRibs) * (baseW - 0.18);
+      const ax = Math.abs(rx);
+      const tTop = ax <= rw2 ? 0 : Math.min(0.92, (ax - rw2) / Math.max(0.05, bw2 - rw2));
+      const yTop = rise * (1 - tTop);
+      const zTop = td2 + (bd2 - td2) * tTop;
+      if (1 - tTop > 0.12) {
+        addRodBetween(tileRoofMat, cx + rx, eaveY + yTop + 0.022, cz + zTop, cx + rx, eaveY + 0.018, cz + bd2, 0.019, 0.023, 5);
+        addRodBetween(tileRoofMat, cx + rx, eaveY + yTop + 0.022, cz - zTop, cx + rx, eaveY + 0.018, cz - bd2, 0.019, 0.023, 5);
+      }
+      push(ridgeMat, box(0.048, 0.036, 0.04, cx + rx, eaveY + 0.008, cz + bd2 + 0.01));
+      push(ridgeMat, box(0.048, 0.036, 0.04, cx + rx, eaveY + 0.008, cz - bd2 - 0.01));
+    }
+
+    const lrRibs = Math.max(3, Math.round((baseD - 0.18) / ribSpacing));
+    for (let i = 0; i <= lrRibs; i++) {
+      const rz = -bd2 + 0.09 + (i / lrRibs) * (baseD - 0.18);
+      const az = Math.abs(rz);
+      const tTop = az <= td2 ? 0 : Math.min(0.92, (az - td2) / Math.max(0.05, bd2 - td2));
+      const yTop = rise * (1 - tTop);
+      const xTop = rw2 + (bw2 - rw2) * tTop;
+      if (1 - tTop > 0.12) {
+        addRodBetween(tileRoofMat, cx + xTop, eaveY + yTop + 0.022, cz + rz, cx + bw2, eaveY + 0.018, cz + rz, 0.019, 0.023, 5);
+        addRodBetween(tileRoofMat, cx - xTop, eaveY + yTop + 0.022, cz + rz, cx - bw2, eaveY + 0.018, cz + rz, 0.019, 0.023, 5);
+      }
+      push(ridgeMat, box(0.04, 0.036, 0.048, cx + bw2 + 0.01, eaveY + 0.008, cz + rz));
+      push(ridgeMat, box(0.04, 0.036, 0.048, cx - bw2 - 0.01, eaveY + 0.008, cz + rz));
+    }
+
+    for (const sx of [-1, 1] as const) {
+      for (const sz of [-1, 1] as const) {
+        const x1 = cx + sx * rw2;
+        const y1 = eaveY + rise + 0.025;
+        const z1 = cz + sz * td2;
+        const x2 = cx + sx * bw2;
+        const y2 = eaveY + 0.028;
+        const z2 = cz + sz * bd2;
+        addRodBetween(ridgeMat, x1, y1, z1, x2, y2, z2, 0.032, 0.036, 6);
+
+        if (upturned) {
+          const outLen = Math.hypot(bw2 - rw2, bd2 - td2) || 1;
+          const ox = (sx * (bw2 - rw2)) / outLen;
+          const oz = (sz * (bd2 - td2)) / outLen;
+          const tipX = x2 + ox * 0.20;
+          const tipY = eaveY + 0.15;
+          const tipZ = z2 + oz * 0.20;
+          addRodBetween(tileRoofMat, x2 - ox * 0.04, eaveY + 0.02, z2 - oz * 0.04, tipX, tipY, tipZ, 0.016, 0.046, 5);
+          addRodBetween(ridgeMat, x2, eaveY + 0.04, z2, tipX, tipY + 0.03, tipZ, 0.014, 0.028, 5);
+          if (opts?.goldFinials) {
+            push('gold', sphere(0.026, tipX, tipY + 0.035, tipZ));
+          }
+        }
+      }
+    }
+
+    if (!skirt) {
+      if (rw2 > 0.04) {
+        push('stoneWarm', rbox(rw2 * 2 + 0.08, 0.08, 0.11, 0.015, cx, eaveY + rise + 0.03, cz));
+        push(ridgeMat, rbox(rw2 * 2 - 0.04, 0.048, 0.075, 0.012, cx, eaveY + rise + 0.072, cz));
+        for (const sx of [-1, 1] as const) {
+          const k = rbox(0.07, 0.11, 0.09, 0.014, 0, 0, 0);
+          k.rotateZ(sx * -0.28);
+          k.translate(cx + sx * (rw2 + 0.01), eaveY + rise + 0.095, cz);
+          push('stoneWarm', k);
+          if (opts?.goldFinials || opts?.dragonRidge) {
+            push('gold', sphere(0.036, cx + sx * (rw2 + 0.03), eaveY + rise + 0.165, cz));
+          }
+        }
+        if (opts?.dragonRidge) {
+          push('gold', cyl(0.028, 0.056, 0.09, 8, cx, eaveY + rise + 0.125, cz));
+          push('gold', sphere(0.068, cx, eaveY + rise + 0.215, cz));
+          push('gold', torus(0.092, 0.016, 6, 14).translate(cx, eaveY + rise + 0.215, cz));
+          for (const sx of [-1, 1] as const) {
+            addRodBetween('gold', cx + sx * 0.14, eaveY + rise + 0.11, cz, cx + sx * 0.34, eaveY + rise + 0.19, cz, 0.022, 0.03, 6);
+            addRodBetween('gold', cx + sx * 0.34, eaveY + rise + 0.19, cz, cx + sx * 0.56, eaveY + rise + 0.11, cz, 0.018, 0.024, 6);
+          }
+        } else if (opts?.goldFinials) {
+          push('gold', cyl(0.022, 0.042, 0.075, 7, cx, eaveY + rise + 0.115, cz));
+          push('gold', sphere(0.048, cx, eaveY + rise + 0.175, cz));
+        }
+      } else {
+        push(ridgeMat, cyl(0.05, 0.10, 0.08, 8, cx, eaveY + rise + 0.02, cz));
+        push('gold', cyl(0.018, 0.044, 0.12, 8, cx, eaveY + rise + 0.10, cz));
+        push('gold', sphere(0.052, cx, eaveY + rise + 0.18, cz));
+        push('gold', cone(0.028, 0.085, 6, cx, eaveY + rise + 0.245, cz));
+      }
+    }
+  };
   const buckets = new Map<MaterialKey, THREE.BufferGeometry[]>();
   const push = (m: MaterialKey, g: THREE.BufferGeometry) => {
     if (m === 'earth' || m === 'earthDark') {
@@ -2225,6 +2456,103 @@ function getBuildingParts(
 
   switch (type) {
     case 'main_hall': {
+      // Helper nội bộ dùng chung cho Trống Trận & Cột Đại Kỳ ở các cấp Nhà Chính độc lập
+      const addWarDrumProp = (dx: number, baseY: number, dz: number, s = 1, rotY = -0.35) => {
+        const halfSpan = 0.17 * s;
+        for (const off of [-halfSpan, halfSpan]) {
+          const sx = dx + Math.sin(rotY) * off;
+          const sz = dz + Math.cos(rotY) * off;
+          const l1 = rbox(0.062 * s, 0.66 * s, 0.062 * s, 0.012 * s, 0, 0, 0);
+          l1.rotateZ(0.52);
+          l1.rotateY(rotY);
+          l1.translate(sx, baseY + 0.27 * s, sz);
+          const l2 = rbox(0.062 * s, 0.66 * s, 0.062 * s, 0.012 * s, 0, 0, 0);
+          l2.rotateZ(-0.52);
+          l2.rotateY(rotY);
+          l2.translate(sx, baseY + 0.27 * s, sz);
+          push('woodDark', l1);
+          push('woodDark', l2);
+        }
+        const barrel = createDrumBarrelLathe();
+        barrel.scale(s, s, s);
+        barrel.rotateZ(Math.PI / 2);
+        barrel.rotateY(rotY);
+        barrel.translate(dx, baseY + 0.54 * s, dz);
+        push(bannerMat, barrel);
+
+        const skin = cyl(0.274 * s, 0.274 * s, 0.65 * s, 14, 0, 0, 0);
+        skin.rotateZ(Math.PI / 2);
+        skin.rotateY(rotY);
+        skin.translate(dx, baseY + 0.54 * s, dz);
+        push('plaster', skin);
+
+        for (const rimOff of [-0.25 * s, 0.25 * s]) {
+          const ring = torus(0.29 * s, 0.02 * s, 6, 14);
+          ring.rotateY(Math.PI / 2 + rotY);
+          ring.translate(dx + Math.cos(rotY) * rimOff, baseY + 0.54 * s, dz - Math.sin(rotY) * rimOff);
+          push('gold', ring);
+        }
+      };
+
+      const addCommandFlagpole = (
+        px: number,
+        baseY: number,
+        pz: number,
+        crossbarY: number,
+        pedestalMat: MaterialKey = 'stoneDark'
+      ) => {
+        push(pedestalMat, rbox(0.42, 0.14, 0.42, 0.025, px, baseY + 0.07, pz));
+        push('stonePale', rbox(0.28, 0.14, 0.28, 0.02, px, baseY + 0.21, pz));
+        const poleStartY = baseY + 0.26;
+        const poleTopY = crossbarY + 0.16;
+        const poleH = poleTopY - poleStartY;
+        push('woodDark', cyl(0.048, 0.064, poleH, 8, px, poleStartY + poleH * 0.5, pz));
+        push('gold', torus(0.062, 0.014, 6, 10).rotateX(Math.PI / 2).translate(px, poleStartY + 0.16, pz));
+        push('gold', torus(0.052, 0.012, 6, 10).rotateX(Math.PI / 2).translate(px, crossbarY - 0.04, pz));
+        push('gold', sphere(0.09, px, poleTopY + 0.05, pz));
+        const bar = cyl(0.024, 0.028, 1.28, 6, 0, 0, 0);
+        bar.rotateZ(Math.PI / 2);
+        bar.translate(px + 0.61, crossbarY, pz);
+        push('woodWarm', bar);
+        push('gold', sphere(0.036, px + 1.25, crossbarY, pz));
+      };
+
+      const addCompactWeaponRack = (wx: number, baseY: number, wz: number, rotY = 0) => {
+        const placeLocal = (m: MaterialKey, g: THREE.BufferGeometry) => {
+          if (rotY !== 0) g.rotateY(rotY);
+          g.translate(wx, baseY, wz);
+          push(m, g);
+        };
+        placeLocal('woodDark', rbox(1.02, 0.055, 0.075, 0.012, 0, 0.52, 0));
+        placeLocal('woodDark', rbox(1.02, 0.055, 0.075, 0.012, 0, 0.24, 0));
+        for (const lx of [-0.46, 0.46]) {
+          const lf = rbox(0.055, 0.62, 0.055, 0.01, 0, 0, 0);
+          lf.rotateX(-0.22);
+          lf.translate(lx, 0.31, 0.07);
+          const lb = rbox(0.055, 0.62, 0.055, 0.01, 0, 0, 0);
+          lb.rotateX(0.22);
+          lb.translate(lx, 0.31, -0.07);
+          placeLocal('woodDark', lf);
+          placeLocal('woodDark', lb);
+        }
+        for (const [ox, isHalberd] of [[-0.32, false], [-0.11, true], [0.11, true], [0.32, false]] as const) {
+          placeLocal('woodWarm', cyl(0.016, 0.022, 1.08, 6, ox, 0.58, 0));
+          placeLocal('gold', cyl(0.026, 0.026, 0.045, 7, ox, 1.12, 0));
+          placeLocal(bannerMat, cone(0.04, 0.12, 6, ox, 1.05, 0));
+          if (isHalberd) {
+            const blade = extrudeDetailedHalberd();
+            blade.rotateY(Math.PI / 2);
+            blade.translate(ox, 1.26, 0.02);
+            placeLocal('steel', blade);
+          } else {
+            const spear = extrudeSpearHead();
+            spear.translate(ox, 1.25, 0);
+            placeLocal('steel', spear);
+          }
+        }
+      };
+
+      if (tier === 1) {
       const addBambooPole = (
         r: number,
         h: number,
@@ -2607,85 +2935,75 @@ function getBuildingParts(
         const gable = extrudeGableTriangle(1.9, 1.08, 0.08);
         gable.rotateY(Math.PI / 2);
         gable.translate(gx, 2.78, -0.58);
-        push(tier >= 2 ? 'plaster' : 'woodWarm', gable);
+        push('woodWarm', gable);
       }
 
-      if (tier === 1) {
-        // Cấp 1: Lợp từng tán tranh dày dặn (5 hàng x 15 tán mỗi mặt mái) + sống nóc bện rơm & sừng trâu gỗ
-        for (let layer = 0; layer < 5; layer++) {
-          const t = layer / 4;
-          const yPos = 2.32 + t * 0.92;
-          const zOff = 0.98 - t * 0.74;
-          const cols = 15;
-          const totalW = 3.76 - t * 0.12;
-          const bundleW = totalW / cols + 0.04;
+      // Cấp 1: Lợp từng tán tranh dày dặn (5 hàng x 15 tán mỗi mặt mái) + sống nóc bện rơm & sừng trâu gỗ
+      for (let layer = 0; layer < 5; layer++) {
+        const t = layer / 4;
+        const yPos = 2.32 + t * 0.92;
+        const zOff = 0.98 - t * 0.74;
+        const cols = 15;
+        const totalW = 3.76 - t * 0.12;
+        const bundleW = totalW / cols + 0.04;
 
-          for (let c = 0; c < cols; c++) {
-            const seedF = layer * 101 + c * 17.3;
-            const seedB = layer * 137 + c * 23.1;
-            const bx = -totalW / 2 + (c + 0.5) * (totalW / cols) + (hash01(seedF) - 0.5) * 0.03;
-            const staggerY = (hash01(seedF + 1) - 0.5) * 0.025;
-            const tiltZ = (hash01(seedF + 2) - 0.5) * 0.07;
-            const lenScale = 0.92 + hash01(seedF + 3) * 0.18;
+        for (let c = 0; c < cols; c++) {
+          const seedF = layer * 101 + c * 17.3;
+          const seedB = layer * 137 + c * 23.1;
+          const bx = -totalW / 2 + (c + 0.5) * (totalW / cols) + (hash01(seedF) - 0.5) * 0.03;
+          const staggerY = (hash01(seedF + 1) - 0.5) * 0.025;
+          const tiltZ = (hash01(seedF + 2) - 0.5) * 0.07;
+          const lenScale = 0.92 + hash01(seedF + 3) * 0.18;
 
-            const bundleF = createThatchBundle(bundleW, 0.48 * lenScale, 0.07);
-            bundleF.rotateZ(tiltZ);
-            bundleF.rotateX(roofSlope);
-            bundleF.translate(bx, yPos + staggerY, -0.58 + zOff);
-            push(pickThatch(seedF + 5), bundleF);
+          const bundleF = createThatchBundle(bundleW, 0.48 * lenScale, 0.07);
+          bundleF.rotateZ(tiltZ);
+          bundleF.rotateX(roofSlope);
+          bundleF.translate(bx, yPos + staggerY, -0.58 + zOff);
+          push(pickThatch(seedF + 5), bundleF);
 
-            const bundleB = createThatchBundle(bundleW, 0.48 * lenScale, 0.07);
-            bundleB.rotateY(Math.PI);
-            bundleB.rotateZ(-tiltZ);
-            bundleB.rotateX(-roofSlope);
-            bundleB.translate(bx, yPos + staggerY, -0.58 - zOff);
-            push(pickThatch(seedB + 7), bundleB);
+          const bundleB = createThatchBundle(bundleW, 0.48 * lenScale, 0.07);
+          bundleB.rotateY(Math.PI);
+          bundleB.rotateZ(-tiltZ);
+          bundleB.rotateX(-roofSlope);
+          bundleB.translate(bx, yPos + staggerY, -0.58 - zOff);
+          push(pickThatch(seedB + 7), bundleB);
 
-            for (let f = 0; f < 3; f++) {
-              const fiberOff = -0.09 + f * 0.09 + (hash01(seedF + f * 9) - 0.5) * 0.03;
-              const fLen = 0.18 + hash01(seedF + f * 13) * 0.1;
-              const fF = cyl(0.006, 0.012, fLen, 4, 0, 0, 0);
-              fF.rotateX(roofSlope + Math.PI / 2 - 0.12);
-              fF.rotateZ(fiberOff * 1.6);
-              fF.translate(bx + fiberOff, yPos - 0.12, -0.58 + zOff + 0.21);
-              push(pickThatch(seedF + f * 3), fF);
+          for (let f = 0; f < 3; f++) {
+            const fiberOff = -0.09 + f * 0.09 + (hash01(seedF + f * 9) - 0.5) * 0.03;
+            const fLen = 0.18 + hash01(seedF + f * 13) * 0.1;
+            const fF = cyl(0.006, 0.012, fLen, 4, 0, 0, 0);
+            fF.rotateX(roofSlope + Math.PI / 2 - 0.12);
+            fF.rotateZ(fiberOff * 1.6);
+            fF.translate(bx + fiberOff, yPos - 0.12, -0.58 + zOff + 0.21);
+            push(pickThatch(seedF + f * 3), fF);
 
-              const fB = cyl(0.006, 0.012, fLen, 4, 0, 0, 0);
-              fB.rotateX(-roofSlope - Math.PI / 2 + 0.12);
-              fB.rotateZ(-fiberOff * 1.6);
-              fB.translate(bx + fiberOff, yPos - 0.12, -0.58 - zOff - 0.21);
-              push(pickThatch(seedB + f * 3), fB);
-            }
+            const fB = cyl(0.006, 0.012, fLen, 4, 0, 0, 0);
+            fB.rotateX(-roofSlope - Math.PI / 2 + 0.12);
+            fB.rotateZ(-fiberOff * 1.6);
+            fB.translate(bx + fiberOff, yPos - 0.12, -0.58 - zOff - 0.21);
+            push(pickThatch(seedB + f * 3), fB);
           }
         }
+      }
 
-        const braidA = createBraidedRidgeTube(3.3, 0);
-        braidA.translate(0, 3.36, -0.58);
-        const braidB = createBraidedRidgeTube(3.3, Math.PI);
-        braidB.translate(0, 3.36, -0.58);
-        push('thatchDark', braidA);
-        push('thatch', braidB);
+      const braidA = createBraidedRidgeTube(3.3, 0);
+      braidA.translate(0, 3.36, -0.58);
+      const braidB = createBraidedRidgeTube(3.3, Math.PI);
+      braidB.translate(0, 3.36, -0.58);
+      push('thatchDark', braidA);
+      push('thatch', braidB);
 
-        for (const hx of [-1.62, 1.62]) {
-          const h1 = extrudeCurvedHorn();
-          h1.rotateY(Math.PI / 2);
-          h1.rotateX(0.55);
-          h1.translate(hx, 3.56, -0.58);
-          const h2 = extrudeCurvedHorn();
-          h2.rotateY(-Math.PI / 2);
-          h2.rotateX(-0.55);
-          h2.translate(hx, 3.56, -0.58);
-          push('woodDark', h1);
-          push('woodDark', h2);
-        }
-      } else {
-        // Cấp 2+: Mái ngói cổ truyền 3D nhiều lớp, sống ngói ống, ngói diềm & đầu đao uốn lượn
-        addVietnameseTiledRoof(3.86, 1.48, 1.44, 1.12, 0, 2.24, -0.58, {
-          courses: 4,
-          ribSpacing: 0.22,
-          upturnedCorners: true,
-          goldFinials: tier >= 3,
-        });
+      for (const hx of [-1.62, 1.62]) {
+        const h1 = extrudeCurvedHorn();
+        h1.rotateY(Math.PI / 2);
+        h1.rotateX(0.55);
+        h1.translate(hx, 3.56, -0.58);
+        const h2 = extrudeCurvedHorn();
+        h2.rotateY(-Math.PI / 2);
+        h2.rotateX(-0.55);
+        h2.translate(hx, 3.56, -0.58);
+        push('woodDark', h1);
+        push('woodDark', h2);
       }
 
       // === 5. TRỐNG TRẬN ĐỎ BO CONG (LatheGeometry + Torus đồng vàng) ===
@@ -2772,103 +3090,469 @@ function getBuildingParts(
       crossbar.translate(-1.25, 3.28, 1.65);
       push('bambooDry', crossbar);
 
-      // === 8. NÂNG CẤP KIẾN TRÚC CẤP 2, CẤP 3 & CẤP 4 CHO NHÀ CHÍNH (MỞ RỘNG BỀ THẾ NGANG, KHÔNG MỌC TẦNG TRÊN NÓC) ===
-      if (tier >= 2) {
-        // CẤP 2: Tam cấp đá rộng, đèn lồng treo hiên, cờ hiệu sân & cổng trụ đá có xà ngang gỗ lim
-        push('stoneWarm', rbox(1.18, 0.12, 0.34, 0.02, 0, 0.32, 0.54));
-        push('stonePale', rbox(1.28, 0.09, 0.30, 0.02, 0, 0.21, 0.72));
-        for (const lx of [-0.72, 0.72]) {
-          addVietnameseLantern(lx, 2.06, 0.88, 1.05, 'hanging');
-        }
-        for (const [fx, fz] of [[-1.76, 0.85], [1.76, 0.85]] as const) {
-          push('woodDark', cyl(0.026, 0.032, 1.65, 6, fx, 1.15, fz));
-          push(bannerMat, box(0.36, 0.24, 0.03, fx, 1.78, fz));
-          push('gold', sphere(0.048, fx, 2.02, fz));
-        }
-        // Cổng trụ đá xanh hai bên lối vào + xà ngang gỗ lim
-        for (const px of [-0.66, 0.66]) {
-          push('stoneDark', rbox(0.24, 1.18, 0.24, 0.02, px, 0.64, 2.22));
-          push('stonePale', rbox(0.28, 0.08, 0.28, 0.015, px, 1.24, 2.22));
-        }
-        push('woodDark', rbox(1.56, 0.12, 0.16, 0.015, 0, 1.18, 2.22));
-      }
-      if (tier >= 3) {
-        // CẤP 3: PHỦ ĐƯỜNG TẢ HỮU HÀNH LANG — xây kín tầng đế đá xanh + 2 gian cánh Tả Vu & Hữu Vu lợp ngói + hỏa đài sân
-        push('stoneDark', rbox(3.38, 0.78, 2.38, 0.02, 0, 0.72, -0.42));
-        push('stone', rbox(3.30, 0.72, 2.32, 0.02, 0, 0.72, -0.42));
-        for (const sx of [-1.18, 1.18]) {
-          push('stonePale', rbox(1.16, 0.12, 0.12, 0.015, sx, 1.22, 0.72));
-        }
-        // Hai dãy nhà cánh Tả Vu & Hữu Vu đối xứng hai bên sân trước
-        for (const sgn of [-1, 1] as const) {
-          const wx = sgn * 1.78;
-          const wz = 0.56;
-          push('stoneDark', rbox(0.84, 0.20, 1.44, 0.02, wx, 0.36, wz));
-          push('plaster', rbox(0.68, 0.72, 1.28, 0.015, wx, 0.80, wz));
-          for (const px of [wx - 0.33, wx + 0.33]) {
-            for (const pz of [wz - 0.62, wz, wz + 0.62]) {
-              push('woodDark', cyl(0.036, 0.042, 0.76, 6, px, 0.82, pz));
-            }
+      } else if (tier === 2) {
+        // =========================================================================
+        // CẤP 2 (KIẾN TRÚC ĐỘC LẬP): ĐÌNH NGHỊ SỰ BA GIAN HAI CHÁI — MÁI ĐAO CONG 4 MẶT
+        // Bỏ hẳn nhà sàn & hàng rào tre; chuyển sang đình gỗ trệt ngang rộng trên bệ đá 2 bậc + sân lát đá thoáng đãng
+        // =========================================================================
+        const yardStones: MaterialKey[] = ['stone', 'stoneWarm', 'stonePale', 'stoneMoss'];
+
+        // 1. Nền đất gọn + sân lát đá phiến chữ nhật thoáng trước đình
+        const baseMound = createOrganicEarthMound(4.68, 4.68, 0.055, 22.4);
+        baseMound.translate(0, 0.025, 0);
+        push('earth', baseMound);
+
+        // Sân lát đá phẳng phía trước (x: -2.08..2.08, z: 0.62..2.18)
+        for (let rz = 0; rz < 4; rz++) {
+          const pz = 0.80 + rz * 0.42;
+          for (let cx = 0; cx < 9; cx++) {
+            const px = -1.84 + cx * 0.46;
+            const isCenterPath = cx >= 3 && cx <= 5;
+            const mat: MaterialKey = isCenterPath
+              ? (rz + cx) % 2 === 0 ? 'stonePale' : 'stoneWarm'
+              : yardStones[(rz * 5 + cx * 3) % yardStones.length];
+            const slab = rbox(0.43, 0.06, 0.39, 0.01, px, 0.095, pz);
+            push(mat, slab);
           }
-          // Gác hồi trước/sau cho 2 dãy nhà cánh & mái ngói 3D xoay dọc theo chiều Z
-          for (const gz of [wz - 0.62, wz + 0.62]) {
-            const wg = extrudeGableTriangle(0.74, 0.34, 0.05);
-            wg.translate(wx, 1.35, gz);
+        }
+        // Bó vỉa đá thấp 2 mép sân + 4 cột đá mốc góc tạo ranh giới gọn gàng không bí bách
+        for (const sx of [-1, 1] as const) {
+          push('stoneDark', rbox(0.14, 0.10, 4.24, 0.015, sx * 2.16, 0.11, -0.02));
+          push('stonePale', rbox(0.22, 0.28, 0.22, 0.02, sx * 2.14, 0.20, 2.10));
+          push('stoneDark', rbox(0.22, 0.28, 0.22, 0.02, sx * 2.14, 0.20, -2.08));
+        }
+        push('stoneDark', rbox(4.42, 0.10, 0.14, 0.015, 0, 0.11, -2.10));
+
+        // 2. Bệ móng đá xanh 2 bậc nâng toàn khối Đình Nghị Sự
+        push('stoneDark', rbox(4.24, 0.14, 2.28, 0.02, 0, 0.12, -0.58));
+        push('stone', rbox(4.02, 0.13, 2.04, 0.02, 0, 0.245, -0.58));
+        push('stonePale', rbox(4.06, 0.035, 2.08, 0.01, 0, 0.31, -0.58));
+
+        // Tam cấp đá rộng chính giữa dẫn lên hiên đình + 2 tay vịn đá thấp
+        for (let st = 0; st < 3; st++) {
+          const sy = 0.255 - st * 0.075;
+          const sz = 0.56 + st * 0.22;
+          push(st === 0 ? 'stonePale' : 'stoneWarm', rbox(1.38, 0.08, 0.24, 0.014, 0, sy, sz));
+        }
+        for (const cx of [-0.74, 0.74]) {
+          push('stoneDark', rbox(0.13, 0.26, 0.68, 0.015, cx, 0.21, 0.74));
+          push('stonePale', rbox(0.16, 0.05, 0.70, 0.012, cx, 0.35, 0.74));
+        }
+
+        // 3. Hàng 6 cột gỗ lim mặt hiên + cột hồi & thân Đình 3 gian 2 chái (hiên sâu 0.48)
+        const frontColXs = [-1.78, -1.06, -0.44, 0.44, 1.06, 1.78];
+        for (const cx of frontColXs) {
+          const plinth = createStonePlinthLathe();
+          plinth.scale(0.82, 0.65, 0.82);
+          plinth.translate(cx, 0.325, 0.30);
+          push('stoneDark', plinth);
+          push('woodDark', cyl(0.068, 0.08, 1.20, 8, cx, 0.96, 0.30));
+          // Đầu kẻ hiên gỗ đỡ tàu mái
+          push('woodWarm', rbox(0.075, 0.09, 0.36, 0.012, cx, 1.48, 0.16));
+        }
+        // Cột sau & cột 2 hồi
+        for (const cx of [-1.78, -0.62, 0.62, 1.78]) {
+          push('woodDark', cyl(0.068, 0.078, 1.22, 8, cx, 0.94, -1.46));
+        }
+        for (const sx of [-1.78, 1.78]) {
+          push('woodDark', cyl(0.068, 0.078, 1.22, 8, sx, 0.94, -0.58));
+        }
+        // Hệ xà ngang & câu đầu đỡ mái quanh 4 mặt
+        push('woodDark', rbox(3.72, 0.11, 0.12, 0.015, 0, 1.50, 0.30));
+        push('woodDark', rbox(3.72, 0.11, 0.12, 0.015, 0, 1.50, -1.46));
+        push('woodDark', rbox(0.12, 0.11, 1.88, 0.015, -1.78, 1.50, -0.58));
+        push('woodDark', rbox(0.12, 0.11, 1.88, 0.015, 1.78, 1.50, -0.58));
+
+        // Thân tường Đình thụt lùi tạo hiên sâu (z: -1.44..-0.16): vôi kem phối khung gỗ lim
+        push('plaster', rbox(3.48, 1.18, 1.26, 0.015, 0, 0.92, -0.80));
+        // Chân tường gạch/đá tối chống ẩm
+        push('stoneDark', rbox(3.52, 0.24, 1.30, 0.012, 0, 0.44, -0.80));
+        // Nẹp khung gỗ mặt trước chia rõ 3 gian
+        for (const px of [-1.68, -0.52, 0.52, 1.68]) {
+          push('woodDark', rbox(0.095, 1.20, 0.08, 0.012, px, 0.92, -0.16));
+        }
+        push('woodDark', rbox(3.52, 0.09, 0.08, 0.012, 0, 1.46, -0.16));
+
+        // Gian giữa: Cửa bức bàn 4 cánh sơn son khung gỗ lim + vòng đồng vàng
+        for (const dx of [-0.34, -0.12, 0.12, 0.34]) {
+          push('woodDark', rbox(0.20, 0.96, 0.075, 0.01, dx, 0.84, -0.15));
+          push(bannerMat, box(0.14, 0.78, 0.085, dx, 0.86, -0.148));
+        }
+        push('gold', torus(0.036, 0.011, 6, 10).translate(-0.08, 0.84, -0.10));
+        push('gold', torus(0.036, 0.011, 6, 10).translate(0.08, 0.84, -0.10));
+
+        // Hoành phi sơn son thếp vàng treo trang trọng giữa hiên trước
+        push('gold', rbox(0.88, 0.24, 0.055, 0.01, 0, 1.38, 0.31));
+        push(bannerMat, box(0.78, 0.16, 0.065, 0, 1.38, 0.312));
+
+        // 2 gian bên: Cửa sổ song con tiện gỗ ấm
+        for (const wx of [-1.10, 1.10]) {
+          push('woodDark', rbox(0.76, 0.52, 0.075, 0.012, wx, 0.98, -0.15));
+          push('earthDark', box(0.66, 0.42, 0.08, wx, 0.98, -0.15));
+          for (const sx of [-0.22, -0.07, 0.07, 0.22]) {
+            push('woodWarm', cyl(0.015, 0.015, 0.42, 6, wx + sx, 0.98, -0.12));
+          }
+        }
+        // Cửa sổ hông 2 bên
+        for (const sx of [-1.74, 1.74]) {
+          push('woodDark', rbox(0.075, 0.48, 0.64, 0.012, sx, 0.98, -0.80));
+          push('earthDark', box(0.08, 0.38, 0.54, sx, 0.98, -0.80));
+        }
+
+        // 4. Mái Đình 4 Mặt Đao Cong rộng và thấp (đậm dáng đình làng Đại Việt)
+        addVietnameseHippedRoof(4.44, 2.74, 2.08, 1.12, 0, 1.54, -0.58, {
+          ribSpacing: 0.21,
+          upturnedCorners: true,
+          goldFinials: false,
+        });
+
+        // 5. Tiểu cảnh sân trước tinh gọn, cân đối & không chồng lấn
+        addWarDrumProp(-1.32, 0.12, 1.48, 0.96, -0.58);
+        addCompactWeaponRack(1.36, 0.12, 1.46, 0.24);
+        const flag2 = getMainHallFlagAnchor(2);
+        addCommandFlagpole(flag2.poleX, 0.10, flag2.poleZ, flag2.crossbarY, 'stoneDark');
+
+        // Đèn lồng treo hiên chính & 2 cột đèn đầu sân
+        for (const lx of [-0.62, 0.62]) {
+          addVietnameseLantern(lx, 1.30, 0.36, 0.92, 'hanging');
+        }
+        for (const lx of [-1.05, 1.05]) {
+          addVietnameseLantern(lx, 0.92, 2.08, 0.95, 'pole', 0.10, lx < 0 ? -0.16 : 0.16);
+        }
+
+      } else if (tier === 3) {
+        // =========================================================================
+        // CẤP 3 (KIẾN TRÚC ĐỘC LẬP): PHỦ ĐƯỜNG CHỮ MÔN (⊔) ÔM SÂN DUYỆT BINH
+        // Quần thể gồm Chính Đường mái cổ diêm 2 tầng mái + 2 cánh hành lang Tả/Hữu Vu + Nghi Môn Trụ Biểu
+        // =========================================================================
+        // 1. Nền Phủ Đường lát đá vuông vức + trục thần đạo sáng màu chính giữa
+        push('stoneDark', rbox(4.64, 0.14, 4.64, 0.02, 0, 0.07, 0));
+        push('stone', rbox(4.42, 0.04, 4.42, 0.01, 0, 0.145, 0));
+        // Trục lát đá sáng dẫn từ Nghi Môn thẳng tới bậc tam cấp Chính Đường
+        for (let i = 0; i < 6; i++) {
+          push(i % 2 === 0 ? 'stonePale' : 'stoneWarm', rbox(1.16, 0.03, 0.36, 0.008, 0, 0.165, 2.06 - i * 0.40));
+        }
+        // Bậc thềm cửa Nghi Môn
+        push('stoneWarm', rbox(1.66, 0.09, 0.24, 0.012, 0, 0.06, 2.38));
+
+        // 2. CHÍNH ĐƯỜNG (PHÍA SAU: z ∈ [-2.08, -0.46]) — BỆ ĐÁ CAO + MÁI CỔ DIÊM 2 TẦNG
+        push('stoneDark', rbox(3.64, 0.30, 1.72, 0.02, 0, 0.30, -1.26));
+        push('stonePale', rbox(3.70, 0.045, 1.78, 0.01, 0, 0.455, -1.26));
+
+        // Tam cấp đá dẫn từ sân duyệt binh lên Chính Đường
+        for (let st = 0; st < 3; st++) {
+          push(st === 0 ? 'stonePale' : 'stoneWarm', rbox(1.16, 0.10, 0.18, 0.012, 0, 0.39 - st * 0.10, -0.34 + st * 0.16));
+        }
+        for (const cx of [-0.65, 0.65]) {
+          push('stoneDark', rbox(0.13, 0.30, 0.52, 0.015, cx, 0.31, -0.20));
+          push('stonePale', rbox(0.16, 0.05, 0.54, 0.01, cx, 0.46, -0.20));
+        }
+
+        // Thân tầng trệt Chính Đường (tường vôi kem + hệ cột gỗ lim + hiên trước)
+        push('plaster', rbox(3.16, 1.06, 1.18, 0.015, 0, 1.00, -1.32));
+        push('stoneDark', rbox(3.20, 0.20, 1.22, 0.01, 0, 0.56, -1.32));
+        for (const cx of [-1.58, -0.78, 0.78, 1.58]) {
+          push('woodDark', cyl(0.062, 0.072, 1.08, 8, cx, 1.00, -0.52));
+          push('woodDark', cyl(0.062, 0.072, 1.08, 8, cx, 1.00, -1.92));
+        }
+        push('woodDark', rbox(3.32, 0.095, 0.11, 0.012, 0, 1.50, -0.52));
+
+        // Cửa sơn son thếp vàng Chính Đường + cửa sổ hông
+        push('woodDark', rbox(1.06, 0.88, 0.08, 0.012, 0, 0.92, -0.72));
+        for (const dx of [-0.25, 0.25]) {
+          push(bannerMat, box(0.42, 0.76, 0.09, dx, 0.92, -0.715));
+        }
+        push('gold', torus(0.036, 0.011, 6, 10).translate(-0.08, 0.90, -0.66));
+        push('gold', torus(0.036, 0.011, 6, 10).translate(0.08, 0.90, -0.66));
+        for (const wx of [-1.14, 1.14]) {
+          push('woodDark', rbox(0.54, 0.44, 0.075, 0.01, wx, 1.02, -0.72));
+          push('earthDark', box(0.44, 0.34, 0.08, wx, 1.02, -0.72));
+          // Cửa sổ hậu đối xứng mặt sau Chính Đường
+          push('woodDark', rbox(0.58, 0.44, 0.075, 0.01, wx, 1.02, -1.91));
+          push('earthDark', box(0.48, 0.34, 0.08, wx, 1.02, -1.91));
+          for (const bx of [-0.14, 0, 0.14]) {
+            push('woodWarm', cyl(0.014, 0.014, 0.34, 5, wx + bx, 1.02, -1.94));
+          }
+        }
+        // Trụ gỗ chia gian mặt sau Chính Đường
+        for (const bx of [-0.54, 0.54]) {
+          push('woodDark', rbox(0.09, 1.06, 0.08, 0.01, bx, 1.00, -1.92));
+        }
+
+        // Tầng mái dưới (Mái Hiên Cổ Diêm chạy quanh 4 mặt)
+        addVietnameseHippedRoof(3.84, 1.92, 2.74, 0.36, 0, 1.50, -1.26, {
+          ribSpacing: 0.21,
+          upturnedCorners: true,
+          eaveSkirtOnly: { topW: 2.76, topD: 1.00 },
+        });
+        // Cổ diêm gỗ tối kín khối giữa 2 tầng mái (hoàn toàn không hở sáng)
+        push('woodDark', rbox(2.74, 0.34, 0.98, 0.012, 0, 1.99, -1.26));
+        for (const vx of [-0.95, -0.48, 0, 0.48, 0.95]) {
+          push('woodWarm', box(0.28, 0.16, 1.01, vx, 1.99, -1.26));
+        }
+        // Hoành phi trung tâm trên cổ diêm
+        push('gold', rbox(0.76, 0.22, 0.06, 0.01, 0, 1.99, -0.75));
+        push(bannerMat, box(0.68, 0.14, 0.07, 0, 1.99, -0.746));
+
+        // Tầng mái trên Chính Đường (4 mái đao cong + chóp vàng)
+        addVietnameseHippedRoof(3.32, 1.54, 1.66, 0.90, 0, 2.14, -1.26, {
+          ribSpacing: 0.21,
+          upturnedCorners: true,
+          goldFinials: true,
+        });
+
+        // 3. HAI DÃY HÀNH LANG TẢ VU & HỮU VU ĐỐI XỨNG (z ∈ [-0.18, 1.54], x = ±1.76)
+        for (const sgn of [-1, 1] as const) {
+          const wx = sgn * 1.76;
+          const wz = 0.69;
+          // Nền đá cánh nhà
+          push('stoneDark', rbox(0.96, 0.16, 1.78, 0.015, wx, 0.22, wz));
+          push('stonePale', rbox(1.00, 0.035, 1.82, 0.01, wx, 0.305, wz));
+          // Tường hậu quay ra ngoài + khung cột gỗ, cửa sổ song con tiện + tường đầu hồi khép kín
+          push('plaster', rbox(0.14, 0.94, 1.66, 0.012, sgn * 2.12, 0.78, wz));
+          push('stoneDark', rbox(0.16, 0.20, 1.68, 0.01, sgn * 2.12, 0.41, wz));
+          for (const pz of [wz - 0.78, wz - 0.28, wz + 0.28, wz + 0.78]) {
+            push('woodDark', rbox(0.17, 0.94, 0.075, 0.01, sgn * 2.12, 0.78, pz));
+          }
+          push('woodDark', rbox(0.17, 0.075, 1.68, 0.01, sgn * 2.12, 1.22, wz));
+          // Cửa sổ song gỗ trên vách ngoài hành lang
+          push('woodDark', rbox(0.18, 0.40, 0.56, 0.01, sgn * 2.13, 0.86, wz));
+          push('earthDark', box(0.19, 0.30, 0.46, sgn * 2.13, 0.86, wz));
+          for (const oz of [-0.14, 0, 0.14]) {
+            push('woodWarm', cyl(0.013, 0.013, 0.30, 5, sgn * 2.21, 0.86, wz + oz));
+          }
+          for (const ez of [wz - 0.80, wz + 0.80]) {
+            push('plaster', rbox(0.76, 0.94, 0.12, 0.012, wx + sgn * 0.02, 0.78, ez));
+            push('woodDark', rbox(0.78, 0.07, 0.14, 0.01, wx + sgn * 0.02, 1.22, ez));
+            const wg = extrudeGableTriangle(0.84, 0.42, 0.07);
+            wg.translate(wx, 1.47, ez);
             push('plaster', wg);
           }
-          addVietnameseTiledRoof(1.48, 0.46, 0.46, 0.36, wx, 1.18, wz, {
+          // Hành lang cột gỗ mở hướng vào sân duyệt binh
+          for (const pz of [wz - 0.78, wz - 0.26, wz + 0.26, wz + 0.78]) {
+            push('woodDark', cyl(0.044, 0.052, 0.96, 7, sgn * 1.38, 0.79, pz));
+          }
+          push('woodDark', rbox(0.09, 0.09, 1.72, 0.01, sgn * 1.38, 1.24, wz));
+
+          // Mái ngói 3D dốc vào sân (xoay dọc theo trục Z)
+          addVietnameseTiledRoof(1.82, 0.56, 0.56, 0.44, wx, 1.26, wz, {
             courses: 3,
             ribSpacing: 0.20,
             rotY: Math.PI / 2,
-            goldFinials: tier >= 4,
+            upturnedCorners: true,
           });
-          addVietnameseLantern(wx - sgn * 0.42, 1.06, wz, 0.74, 'hanging');
+          // Đèn lồng treo hành lang hướng vào sân giữa
+          addVietnameseLantern(sgn * 1.30, 1.08, wz, 0.82, 'hanging');
         }
-        // Cặp hỏa đài đồng rèn trước sân uy nghi (đặt rộng ra ngoài tay vịn cầu thang)
-        for (const sx of [-0.88, 0.88]) {
-          addFireBrazier(sx, 0.28, 1.24, 0.96);
-        }
-      }
-      if (tier >= 4) {
-        // CẤP 4: ĐẠI BẢN DOANH HOÀNG THÀNH — tường đá lợp ngói bao quanh thành lũy + Cổng Tam Quan mái ngói 3D + Tứ Trụ Đại Kỳ
-        for (const sgn of [-1, 1] as const) {
-          // Tường thành trước trái & phải nối cổng Tam Quan
-          const fwX = sgn * 1.48;
-          push('stoneDark', rbox(1.48, 0.48, 0.18, 0.015, fwX, 0.32, 2.20));
-          push(tileRoofMat, rbox(1.52, 0.08, 0.26, 0.01, fwX, 0.58, 2.20));
-          // Tường thành 2 bên hông nối từ trước ra sau
-          push('stoneDark', rbox(0.18, 0.48, 4.38, 0.015, sgn * 2.22, 0.32, 0));
-          push(tileRoofMat, rbox(0.26, 0.08, 4.44, 0.01, sgn * 2.22, 0.58, 0));
-        }
-        push('stoneDark', rbox(4.48, 0.52, 0.18, 0.015, 0, 0.34, -2.22));
-        push(tileRoofMat, rbox(4.54, 0.08, 0.26, 0.01, 0, 0.62, -2.22));
+        // Đặt Trống Trận & Giá Binh Khí gọn gàng dưới mái hiên Tả Vu / Hữu Vu (giữ sân giữa tuyệt đối thoáng)
+        addWarDrumProp(-1.72, 0.32, 0.68, 0.78, Math.PI / 2);
+        addCompactWeaponRack(1.74, 0.32, 0.68, -Math.PI / 2);
 
-        // Cổng Tam Quan mái ngói 3D phía trước đại bản doanh
-        for (const gx of [-0.66, 0.66]) {
-          push('stone', rbox(0.28, 1.38, 0.28, 0.02, gx, 0.74, 2.20));
+        // 4. NGHI MÔN TRỤ BIỂU + TƯỜNG THẤP LỢP NGÓI + HỎA ĐÀI SÂN
+        for (const sgn of [-1, 1] as const) {
+          // Cột đồng trụ đá Trụ Biểu uy nghiêm 2 bên lối vào
+          const px = sgn * 0.88;
+          push('stoneDark', rbox(0.32, 0.22, 0.32, 0.02, px, 0.25, 2.12));
+          push('stonePale', rbox(0.22, 1.02, 0.22, 0.015, px, 0.86, 2.12));
+          push('stoneDark', rbox(0.28, 0.10, 0.28, 0.015, px, 1.40, 2.12));
+          push('gold', sphere(0.075, px, 1.52, 2.12));
+          // Tường lửng lợp ngói nối ra 2 góc trước
+          push('stoneDark', rbox(1.18, 0.42, 0.16, 0.012, sgn * 1.58, 0.35, 2.12));
+          push(tileRoofMat, rbox(1.24, 0.09, 0.26, 0.012, sgn * 1.58, 0.60, 2.12));
+          push('stonePale', rbox(0.24, 0.56, 0.24, 0.015, sgn * 2.18, 0.42, 2.12));
+          // Cặp hỏa đài đồng rèn trước lối vào sân
+          addFireBrazier(sgn * 0.88, 0.14, 1.62, 0.96);
         }
-        const gateGableL = extrudeGableTriangle(0.68, 0.32, 0.05);
-        gateGableL.rotateY(Math.PI / 2);
-        gateGableL.translate(-0.74, 1.60, 2.20);
-        const gateGableR = extrudeGableTriangle(0.68, 0.32, 0.05);
-        gateGableR.rotateY(Math.PI / 2);
-        gateGableR.translate(0.74, 1.60, 2.20);
-        push('plaster', gateGableL);
-        push('plaster', gateGableR);
-        addVietnameseTiledRoof(1.76, 0.46, 0.46, 0.34, 0, 1.44, 2.20, {
-          courses: 3,
+        // 2 đèn lồng treo hiên Chính Đường
+        for (const lx of [-0.62, 0.62]) {
+          addVietnameseLantern(lx, 1.32, -0.46, 0.88, 'hanging');
+        }
+        // Cột Đại Kỳ đứng hiên ngang góc trước trái
+        const flag3 = getMainHallFlagAnchor(3);
+        addCommandFlagpole(flag3.poleX, 0.14, flag3.poleZ, flag3.crossbarY, 'stoneDark');
+
+      } else {
+        // =========================================================================
+        // CẤP 4 (KIẾN TRÚC ĐỘC LẬP): ĐIỆN LAM KINH — TRÙNG THIỀM ĐIỆP ỐC & SONG LẦU
+        // Bố cục Hoàng Thành Lê Sơ: Đài đá 2 tầng lan can trắng + Thềm Rồng chính diện
+        // + Tiền Đường & Chính Điện song mái 4 mặt đao cong Lưỡng Long Chầu Nguyệt + Lầu Trống & Lầu Lệnh 2 góc trước
+        // =========================================================================
+
+        // 1. ĐÀI ĐÁ HOÀNG THÀNH 2 TẦNG CÓ LAN CAN ĐÁ TRẮNG & THỀM RỒNG CHÍNH DIỆN
+        // Đài hạ (4.64 × 4.64, cao 0.28)
+        push('stoneDark', rbox(4.64, 0.24, 4.64, 0.02, 0, 0.12, 0));
+        push('stonePale', rbox(4.70, 0.05, 4.70, 0.012, 0, 0.265, 0));
+
+        // Lan can đá chạm bao quanh Đài hạ (mở rộng chính diện cho Thềm Rồng x ∈ [-0.74, 0.74])
+        const addStoneBalustrade = (x1: number, z1: number, x2: number, z2: number, posts: number, baseY: number) => {
+          const len = Math.hypot(x2 - x1, z2 - z1);
+          const mx = (x1 + x2) * 0.5;
+          const mz = (z1 + z2) * 0.5;
+          const isHoriz = Math.abs(x2 - x1) >= Math.abs(z2 - z1);
+          push('stonePale', box(isHoriz ? len : 0.08, 0.055, isHoriz ? 0.08 : len, mx, baseY + 0.22, mz));
+          push('stone', box(isHoriz ? len : 0.07, 0.10, isHoriz ? 0.07 : len, mx, baseY + 0.10, mz));
+          for (let i = 0; i < posts; i++) {
+            const t = posts === 1 ? 0.5 : i / (posts - 1);
+            const px = x1 + (x2 - x1) * t;
+            const pz = z1 + (z2 - z1) * t;
+            push('stonePale', rbox(0.11, 0.28, 0.11, 0.012, px, baseY + 0.14, pz));
+            push('stoneWarm', sphere(0.042, px, baseY + 0.30, pz));
+          }
+        };
+        addStoneBalustrade(-2.24, 2.24, -0.74, 2.24, 4, 0.28);
+        addStoneBalustrade(0.74, 2.24, 2.24, 2.24, 4, 0.28);
+        addStoneBalustrade(-2.24, -2.24, 2.24, -2.24, 9, 0.28);
+        addStoneBalustrade(-2.24, -2.24, -2.24, 2.24, 9, 0.28);
+        addStoneBalustrade(2.24, -2.24, 2.24, 2.24, 9, 0.28);
+
+        // Đài thượng nâng khối Điện Chính (z ∈ [-2.12, 0.56], y: 0.28 → 0.58)
+        push('stoneDark', rbox(4.06, 0.26, 2.66, 0.02, 0, 0.41, -0.78));
+        push('stonePale', rbox(4.14, 0.05, 2.74, 0.012, 0, 0.56, -0.78));
+
+        // Thềm Rồng 2 đợt (đợt dưới nối mặt đất lên Đài hạ; đợt trên nối Đài hạ lên Đài thượng)
+        const addDragonStairs = (zTop: number, zBot: number, yTop: number, yBot: number, width: number, steps: number) => {
+          const run = zBot - zTop;
+          const rise = yTop - yBot;
+          const halfW = width * 0.5;
+          for (let s = 0; s < steps; s++) {
+            const t = (s + 0.5) / steps;
+            const sy = yTop - t * rise;
+            const sz = zTop + t * run;
+            push('stonePale', rbox(width, rise / steps + 0.04, run / steps + 0.04, 0.01, 0, sy, sz));
+          }
+          // Thành bậc 2 bên + phiến đá Rồng nghiêng ở giữa chia đôi lối đi
+          for (const sx of [-halfW - 0.07, halfW + 0.07]) {
+            push('stoneDark', rbox(0.14, rise + 0.08, run + 0.06, 0.014, sx, yBot + rise * 0.5, zTop + run * 0.5));
+            push('stonePale', rbox(0.16, 0.05, run + 0.08, 0.01, sx, yTop + 0.04, zTop + run * 0.5));
+          }
+          const slabLen = Math.hypot(run, rise);
+          const pitch = Math.atan2(rise, run);
+          const dragonSlab = rbox(0.36, 0.075, slabLen, 0.012, 0, 0, 0);
+          dragonSlab.rotateX(pitch);
+          dragonSlab.translate(0, (yTop + yBot) * 0.5 + 0.068, (zTop + zBot) * 0.5);
+          push('stoneWarm', dragonSlab);
+          const dragonSpine = box(0.12, 0.042, slabLen * 0.88, 0, 0, 0);
+          dragonSpine.rotateX(pitch);
+          dragonSpine.translate(0, (yTop + yBot) * 0.5 + 0.115, (zTop + zBot) * 0.5);
+          push('gold', dragonSpine);
+        };
+        addDragonStairs(2.22, 2.52, 0.28, 0.0, 1.32, 3);
+        addDragonStairs(0.54, 1.12, 0.58, 0.28, 1.24, 4);
+
+        // Đường thần đạo lát đá vàng-trắng nối 2 đợt Thềm Rồng
+        push('stonePale', rbox(1.24, 0.03, 1.12, 0.01, 0, 0.295, 1.66));
+
+        // 2. KHỐI TIỀN ĐƯỜNG (PHÍA TRƯỚC: z ∈ [-0.42, 0.36]) — HÀNG CỘT SON & CỬA HOÀNG THÀNH
+        push('plaster', rbox(3.26, 1.08, 0.72, 0.015, 0, 1.12, -0.06));
+        push('stoneDark', rbox(3.32, 0.18, 0.78, 0.01, 0, 0.67, -0.06));
+        // 6 cột son tròn trên chân tảng đá trắng dọc mặt tiền Tiền Đường
+        for (const cx of [-1.62, -1.04, -0.46, 0.46, 1.04, 1.62]) {
+          const pl = createStonePlinthLathe();
+          pl.scale(0.84, 0.6, 0.84);
+          pl.translate(cx, 0.585, 0.36);
+          push('stonePale', pl);
+          push(bannerMat, cyl(0.068, 0.078, 1.10, 8, cx, 1.16, 0.36));
+          push('gold', torus(0.074, 0.014, 6, 10).rotateX(Math.PI / 2).translate(cx, 1.60, 0.36));
+        }
+        push('woodDark', rbox(3.48, 0.11, 0.12, 0.015, 0, 1.66, 0.36));
+        // Cửa Ngự Triều sơn son nạm đinh đồng + Hoành phi đại tự vàng
+        push('woodDark', rbox(1.18, 0.94, 0.08, 0.012, 0, 1.05, 0.29));
+        for (const dx of [-0.39, -0.13, 0.13, 0.39]) {
+          push(bannerMat, box(0.22, 0.82, 0.09, dx, 1.05, 0.295));
+        }
+        push('gold', rbox(0.96, 0.25, 0.06, 0.01, 0, 1.54, 0.38));
+        push(bannerMat, box(0.86, 0.17, 0.07, 0, 1.54, 0.384));
+
+        // Mái Tiền Đường (4 mái đao cong nạm vàng)
+        addVietnameseHippedRoof(3.84, 1.36, 2.46, 0.72, 0, 1.68, -0.02, {
           ribSpacing: 0.20,
           upturnedCorners: true,
           goldFinials: true,
         });
 
-        // 4 Vọng trụ đá & cờ đại kỳ 4 góc thành
-        for (const [cx, cz] of [[-2.14, 2.14], [2.14, 2.14], [-2.14, -2.14], [2.14, -2.14]] as const) {
-          push('stoneDark', rbox(0.28, 0.68, 0.28, 0.02, cx, 0.40, cz));
-          push('woodDark', cyl(0.032, 0.038, 1.85, 6, cx, 1.56, cz));
-          push(bannerMat, box(0.42, 0.28, 0.035, cx, 2.26, cz));
-          push('gold', sphere(0.058, cx, 2.52, cz));
+        // 3. KHỐI CHÍNH ĐIỆN (PHÍA SAU: z ∈ [-1.96, -0.44]) — TÒA ĐIỆN LỚN NỐI LIỀN (TRÙNG THIỀM ĐIỆP ỐC)
+        push('plaster', rbox(3.68, 1.44, 1.48, 0.015, 0, 1.30, -1.22));
+        push('stoneDark', rbox(3.74, 0.22, 1.54, 0.012, 0, 0.69, -1.22));
+        // Cột sơn son 4 góc & 2 mặt hông Chính Điện
+        for (const sx of [-1.84, 1.84]) {
+          for (const cz of [-1.92, -1.22, -0.52]) {
+            push(bannerMat, cyl(0.072, 0.082, 1.42, 8, sx, 1.30, cz));
+          }
+          // Cửa sổ hông khung gỗ tối + hoa văn vàng
+          push('woodDark', rbox(0.08, 0.56, 0.82, 0.012, sx, 1.24, -1.22));
+          push('earthDark', box(0.085, 0.44, 0.70, sx, 1.24, -1.22));
+          for (const oz of [-0.22, 0, 0.22]) {
+            push('woodWarm', cyl(0.015, 0.015, 0.44, 5, sx + (sx > 0 ? 0.038 : -0.038), 1.24, -1.22 + oz));
+          }
         }
+        // Mặt hậu Chính Điện: 2 cột son giữa + xà gỗ tối + 3 ô cửa sổ hậu đăng đối
+        for (const bx of [-0.66, 0.66]) {
+          push(bannerMat, cyl(0.068, 0.078, 1.42, 8, bx, 1.30, -1.96));
+        }
+        push('woodDark', rbox(3.72, 0.09, 0.09, 0.01, 0, 1.84, -1.96));
+        for (const wx of [-1.24, 0, 1.24]) {
+          push('woodDark', rbox(0.68, 0.54, 0.08, 0.012, wx, 1.26, -1.96));
+          push('earthDark', box(0.56, 0.42, 0.085, wx, 1.26, -1.96));
+          for (const ox of [-0.18, 0, 0.18]) {
+            push('woodWarm', cyl(0.015, 0.015, 0.42, 5, wx + ox, 1.26, -2.00));
+          }
+        }
+        // Dải xà mái gỗ tối nâng tầng mái Chính Điện
+        push('woodDark', rbox(3.86, 0.13, 1.64, 0.015, 0, 1.97, -1.22));
+
+        // Đại Mái Chính Điện (4 mái đao cong vút + Lưỡng Long Chầu Nguyệt đồng vàng trên đỉnh nóc)
+        addVietnameseHippedRoof(4.26, 1.98, 2.30, 1.22, 0, 2.00, -1.24, {
+          ribSpacing: 0.20,
+          upturnedCorners: true,
+          goldFinials: true,
+          dragonRidge: true,
+        });
+
+        // 4. SONG LẦU ĐỐI XỨNG HAI GÓC TRƯỚC: LẦU TRỐNG (TRÁI) & LẦU LỆNH (PHẢI)
+        for (const sgn of [-1, 1] as const) {
+          const lx = sgn * 1.74;
+          const lz = 1.34;
+          // Nền đá vuông của Lầu
+          push('stoneDark', rbox(0.92, 0.09, 0.92, 0.015, lx, 0.325, lz));
+          push('stonePale', rbox(0.96, 0.03, 0.96, 0.01, lx, 0.375, lz));
+          // 4 cột sơn son chống mái lầu + xà ngang gỗ tối
+          for (const ox of [-0.36, 0.36]) {
+            for (const oz of [-0.36, 0.36]) {
+              push(bannerMat, cyl(0.044, 0.052, 0.90, 7, lx + ox, 0.83, lz + oz));
+            }
+          }
+          push('woodDark', rbox(0.84, 0.08, 0.84, 0.012, lx, 1.24, lz));
+          // Mái vuông 4 mặt nhọn chóp sen đồng vàng (ridgeW = 0)
+          addVietnameseHippedRoof(1.14, 1.14, 0, 0.58, lx, 1.26, lz, {
+            ribSpacing: 0.19,
+            upturnedCorners: true,
+            goldFinials: true,
+          });
+          // Đèn lồng treo trong lòng mỗi Lầu
+          addVietnameseLantern(lx, 1.10, lz, 0.72, 'hanging');
+        }
+        // Lầu Trống (trái): Trống Trận Đại đặt trang trọng bên trong
+        addWarDrumProp(-1.74, 0.39, 1.34, 0.72, -0.55);
+        // Lầu Lệnh (phải): Chiêng Đồng Lệnh Hoàng Thành treo giữa khung gỗ
+        push('woodDark', rbox(0.54, 0.055, 0.06, 0.01, 1.74, 0.98, 1.34));
+        for (const ox of [-0.24, 0.24]) {
+          push('woodDark', cyl(0.026, 0.032, 0.62, 6, 1.74 + ox, 0.69, 1.34));
+        }
+        const gong = cyl(0.20, 0.20, 0.045, 16, 0, 0, 0);
+        gong.rotateX(Math.PI / 2);
+        gong.translate(1.74, 0.74, 1.34);
+        push('gold', gong);
+        push('gold', sphere(0.065, 1.74, 0.74, 1.37));
+
+        // 5. HỎA ĐÀI ĐỒNG, ĐÈN LỒNG TIỀN ĐƯỜNG & CỘT ĐẠI KỲ HOÀNG THÀNH
+        for (const sx of [-0.92, 0.92]) {
+          addFireBrazier(sx, 0.28, 1.44, 0.98);
+        }
+        for (const lx of [-0.76, 0.76]) {
+          addVietnameseLantern(lx, 1.46, 0.42, 0.90, 'hanging');
+        }
+        const flag4 = getMainHallFlagAnchor(4);
+        addCommandFlagpole(flag4.poleX, 0.28, flag4.poleZ, flag4.crossbarY, 'stoneDark');
       }
       break;
     }
@@ -5862,19 +6546,38 @@ function getBuildingLightAnchors(type: BaseBuildingType, level: number): Buildin
   const tier = Math.min(5, Math.max(1, level));
   switch (type) {
     case 'main_hall': {
-      const anchors: BuildingLightAnchor[] = [
-        { x: -0.54, y: 1.06, z: 2.24, size: 1.2, color: 0xffb34d, intensity: 2.3 },
-        { x: 0.54, y: 1.06, z: 2.24, size: 1.2, color: 0xffb34d, intensity: 2.3 },
+      if (tier <= 1) {
+        return [
+          { x: -0.54, y: 1.06, z: 2.24, size: 1.2, color: 0xffb34d, intensity: 2.3 },
+          { x: 0.54, y: 1.06, z: 2.24, size: 1.2, color: 0xffb34d, intensity: 2.3 },
+        ];
+      }
+      if (tier === 2) {
+        return [
+          { x: -0.62, y: 1.30, z: 0.36, size: 1.05, color: 0xffbc58, intensity: 1.9 },
+          { x: 0.62, y: 1.30, z: 0.36, size: 1.05, color: 0xffbc58, intensity: 1.9 },
+          { x: -1.05, y: 0.92, z: 2.08, size: 1.15, color: 0xffb34d, intensity: 2.2 },
+          { x: 1.05, y: 0.92, z: 2.08, size: 1.15, color: 0xffb34d, intensity: 2.2 },
+        ];
+      }
+      if (tier === 3) {
+        return [
+          { x: -0.88, y: 0.46, z: 1.62, size: 1.25, color: 0xff9230, intensity: 2.4 },
+          { x: 0.88, y: 0.46, z: 1.62, size: 1.25, color: 0xff9230, intensity: 2.4 },
+          { x: -0.62, y: 1.32, z: -0.46, size: 1.0, color: 0xffbc58, intensity: 1.9 },
+          { x: 0.62, y: 1.32, z: -0.46, size: 1.0, color: 0xffbc58, intensity: 1.9 },
+          { x: -1.30, y: 1.08, z: 0.69, size: 0.92, color: 0xffb854, intensity: 1.7 },
+          { x: 1.30, y: 1.08, z: 0.69, size: 0.92, color: 0xffb854, intensity: 1.7 },
+        ];
+      }
+      return [
+        { x: -0.92, y: 0.60, z: 1.44, size: 1.3, color: 0xff9230, intensity: 2.5 },
+        { x: 0.92, y: 0.60, z: 1.44, size: 1.3, color: 0xff9230, intensity: 2.5 },
+        { x: -0.76, y: 1.46, z: 0.42, size: 1.05, color: 0xffbc58, intensity: 2.0 },
+        { x: 0.76, y: 1.46, z: 0.42, size: 1.05, color: 0xffbc58, intensity: 2.0 },
+        { x: -1.74, y: 1.10, z: 1.34, size: 0.95, color: 0xffb854, intensity: 1.8 },
+        { x: 1.74, y: 1.10, z: 1.34, size: 0.95, color: 0xffb854, intensity: 1.8 },
       ];
-      if (tier >= 2) {
-        anchors.push({ x: -0.72, y: 2.06, z: 0.88, size: 1.05, color: 0xffbc58, intensity: 1.8 });
-        anchors.push({ x: 0.72, y: 2.06, z: 0.88, size: 1.05, color: 0xffbc58, intensity: 1.8 });
-      }
-      if (tier >= 3) {
-        anchors.push({ x: -1.36, y: 1.06, z: 0.56, size: 0.9, color: 0xffb854, intensity: 1.7 });
-        anchors.push({ x: 1.36, y: 1.06, z: 0.56, size: 0.9, color: 0xffb854, intensity: 1.7 });
-      }
-      return anchors;
     }
     case 'house': {
       if (tier === 1) return [{ x: -0.28, y: 0.54, z: 0.44, size: 0.85, color: 0xffb34d, intensity: 1.5 }];
@@ -5983,8 +6686,9 @@ export function createBuildingGroup(
     group.add(mesh);
   }
 
-  // Gắn lá cờ lệnh khởi nghĩa uốn lượn nhẹ trong gió thêu chữ "Lê" (hoặc "明")
+  // Gắn lá cờ lệnh khởi nghĩa uốn lượn nhẹ trong gió thêu chữ "Lê" (hoặc "明") đồng bộ theo cột cờ từng cấp
   if (type === 'main_hall') {
+    const flagAnchor = getMainHallFlagAnchor(Math.min(5, Math.max(1, level)));
     const flagGeo = new THREE.PlaneGeometry(1.22, 0.84, 12, 4);
     const pos = flagGeo.getAttribute('position');
     for (let i = 0; i < pos.count; i++) {
@@ -5997,7 +6701,7 @@ export function createBuildingGroup(
     const flagMat = getFlagBannerMaterial(isEnemy);
     const flagMesh = new THREE.Mesh(flagGeo, flagMat);
     flagMesh.name = 'animated_flag';
-    flagMesh.position.set(-1.24, 2.86, 1.65);
+    flagMesh.position.set(flagAnchor.poleX + 0.61, flagAnchor.crossbarY - 0.42, flagAnchor.poleZ);
     flagMesh.castShadow = true;
     group.add(flagMesh);
   }
