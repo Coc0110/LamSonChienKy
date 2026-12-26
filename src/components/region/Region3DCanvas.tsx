@@ -1667,11 +1667,9 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         }
         pos.needsUpdate = true;
       }
-      for (const rice of animatedRices) {
-        const phase = (rice.userData.phaseOffset as number | undefined) ?? 0;
-        rice.rotation.z = Math.sin(t * 1.15 + phase) * 0.022;
-        rice.rotation.x = Math.cos(t * 0.9 + phase) * 0.014;
-      }
+      // Lúa đung đưa tự nhiên bằng vertex shader (applyRiceWindShader) thông qua updateNightLighting(nightFactor, t),
+      // không xoay cả khối mesh làm trồi sụt gốc lúa hay thúng phơi thóc.
+      void animatedRices;
 
       for (const bb of animatedBillboards) {
         if (typeof bb.userData.baseY === 'number') {

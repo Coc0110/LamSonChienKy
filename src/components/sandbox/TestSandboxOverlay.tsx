@@ -343,9 +343,6 @@ export const TestSandboxOverlay: React.FC = () => {
               pos.setZ(i, Math.sin(u * Math.PI * 2.2 - t * 4.2) * 0.065 * u);
             }
             pos.needsUpdate = true;
-          } else if (obj.name === 'animated_rice') {
-            const offset = (obj.userData.phaseOffset as number) || 0;
-            obj.rotation.z = Math.sin(t * 2.1 + offset) * 0.03;
           } else if (obj.name === 'gate_door_left') {
             const targetY = cfg.gateOpen ? -Math.PI * 0.44 : 0;
             obj.rotation.y += (targetY - obj.rotation.y) * 0.14;
