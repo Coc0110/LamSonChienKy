@@ -66,6 +66,13 @@ interface UIState {
   isWarRoomOpen: boolean;
   warRoomTool: SketchTool;
   isTestSandboxOpen: boolean;
+  testSandboxTab: 'models' | 'combat' | 'mechanics' | 'demo';
+  activeDemoScenario: {
+    id: string;
+    badge: string;
+    title: string;
+    returnTab: 'demo' | 'combat';
+  } | null;
   terrainEditMode: boolean;
   brushTerrain: TerrainType;
   brushSize: 1 | 3 | 5 | 9;
@@ -119,6 +126,15 @@ interface UIState {
   toggleWarRoom: () => void;
   setWarRoomTool: (tool: SketchTool) => void;
   setTestSandboxOpen: (open: boolean) => void;
+  setTestSandboxTab: (tab: 'models' | 'combat' | 'mechanics' | 'demo') => void;
+  setActiveDemoScenario: (
+    scenario: {
+      id: string;
+      badge: string;
+      title: string;
+      returnTab: 'demo' | 'combat';
+    } | null
+  ) => void;
   setTerrainEditMode: (active: boolean) => void;
   setBrushTerrain: (type: TerrainType) => void;
   setBrushSize: (size: 1 | 3 | 5 | 9) => void;
@@ -159,6 +175,8 @@ export const useUIStore = create<UIState>((set) => ({
   isWarRoomOpen: false,       // Chế độ Sa Bàn Chiến Sự 2D (Dòng mực chảy & Tình báo sống)
   warRoomTool: 'select',      // Công cụ đang chọn trong Sa bàn Chiến sự
   isTestSandboxOpen: false,   // Khu vực Test Sandbox (Models 3D, Chiến đấu 3D, Cơ chế game)
+  testSandboxTab: 'models',
+  activeDemoScenario: null,
   terrainEditMode: false,
   brushTerrain: 'forest',
   brushSize: 1,
@@ -332,6 +350,8 @@ export const useUIStore = create<UIState>((set) => ({
   }),
   setWarRoomTool: (tool) => set({ warRoomTool: tool }),
   setTestSandboxOpen: (open) => set({ isTestSandboxOpen: open }),
+  setTestSandboxTab: (tab) => set({ testSandboxTab: tab }),
+  setActiveDemoScenario: (scenario) => set({ activeDemoScenario: scenario }),
   setTerrainEditMode: (active) => set({ terrainEditMode: active }),
   setBrushTerrain: (type) => set({ brushTerrain: type }),
   setBrushSize: (size) => set({ brushSize: size }),

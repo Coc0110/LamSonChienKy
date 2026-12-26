@@ -57,7 +57,6 @@ import {
 } from '../../utils/region3DModels';
 import { animateRiggedSoldierWalk, onSoldierBaseLoaded, preloadSoldierBaseModel } from '../../utils/soldierRigLoader';
 
-type SandboxTab = 'models' | 'combat' | 'mechanics' | 'demo';
 type ModelCategory = 'buildings' | 'units' | 'nature' | 'gallery';
 
 interface UnitCatalogEntry {
@@ -181,6 +180,9 @@ export const TestSandboxOverlay: React.FC = () => {
   const setActiveRegion3D = useUIStore((s) => s.setActiveRegion3D);
 
   const setWarRoomOpen = useUIStore((s) => s.setWarRoomOpen);
+  const activeTab = useUIStore((s) => s.testSandboxTab);
+  const setActiveTab = useUIStore((s) => s.setTestSandboxTab);
+  const setActiveDemoScenario = useUIStore((s) => s.setActiveDemoScenario);
 
   const day = useGameStore((s) => s.day);
   const month = useGameStore((s) => s.month);
@@ -193,8 +195,6 @@ export const TestSandboxOverlay: React.FC = () => {
   const inkStreams = useGameStore((s) => s.inkStreams);
   const intelClues = useGameStore((s) => s.intelClues);
   const tick = useGameStore((s) => s.tick);
-
-  const [activeTab, setActiveTab] = useState<SandboxTab>('models');
 
   // === Tab 1: Model 3D State ===
   const [category, setCategory] = useState<ModelCategory>('buildings');
@@ -618,11 +618,15 @@ export const TestSandboxOverlay: React.FC = () => {
   };
 
   // === Tab 2: Ink-Flow War Room Scenario Launchers ===
-  const openWarRoomFromSandbox = () => {
+  const openWarRoomFromSandbox = (demoInfo?: { id: string; badge: string; title: string }) => {
     setShowMainMenu(false);
     setShowIntroCinematic(false);
     setTutorialDismissed(true);
+    setActiveRegion3D(null);
     setTestSandboxOpen(false);
+    if (demoInfo) {
+      setActiveDemoScenario({ ...demoInfo, returnTab: 'combat' });
+    }
     setWarRoomOpen(true);
   };
 
@@ -696,7 +700,7 @@ export const TestSandboxOverlay: React.FC = () => {
       selectedInkStreamId: 'ink_test_ls_main',
       warRoomRealtime: false,
     });
-    openWarRoomFromSandbox();
+    openWarRoomFromSandbox({ id: 'combat_std', badge: 'Chiến Sự 01', title: 'Sa Bàn Tiêu Chuẩn' });
   };
 
   const launchFlankAmbushScenario = () => {
@@ -786,7 +790,7 @@ export const TestSandboxOverlay: React.FC = () => {
       selectedInkStreamId: 'ink_test_ls_ambush',
       warRoomRealtime: false,
     });
-    openWarRoomFromSandbox();
+    openWarRoomFromSandbox({ id: 'combat_flank', badge: 'Chiến Sự 02', title: 'Tập Kích Mạn Sườn & Gọng Kìm' });
   };
 
   const launchSupplyCutScenario = () => {
@@ -870,11 +874,12 @@ export const TestSandboxOverlay: React.FC = () => {
       selectedInkStreamId: 'ink_test_ls_raider',
       warRoomRealtime: false,
     });
-    openWarRoomFromSandbox();
+    openWarRoomFromSandbox({ id: 'combat_supply', badge: 'Chiến Sự 03', title: 'Cắt Mạch Lương Thảo' });
   };
 
   const launchIntelPuzzleScenario = () => {
     launchStandardInkWar();
+    setActiveDemoScenario({ id: 'combat_intel', badge: 'Chiến Sự 04', title: 'Giải Đố Tình Báo Sống', returnTab: 'combat' });
     const dateLabel = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
     const extraClues: IntelClue[] = [
       {
@@ -1132,6 +1137,9 @@ export const TestSandboxOverlay: React.FC = () => {
   };
 
   const applyDemoBaseState = (opts: {
+    demoId: string;
+    demoBadge: string;
+    demoTitle: string;
     day: number;
     month: number;
     year: number;
@@ -1153,6 +1161,12 @@ export const TestSandboxOverlay: React.FC = () => {
     ui.setShowMainMenu(false);
     ui.setShowIntroCinematic(false);
     ui.setTutorialDismissed(!opts.tutorialOn);
+    ui.setActiveDemoScenario({
+      id: opts.demoId,
+      badge: opts.demoBadge,
+      title: opts.demoTitle,
+      returnTab: 'demo',
+    });
 
     useGameStore.setState((s) => ({
       day: opts.day,
@@ -1224,6 +1238,9 @@ export const TestSandboxOverlay: React.FC = () => {
 
   const demoScenarioTutorialStart = () => {
     applyDemoBaseState({
+      demoId: 'm1',
+      demoBadge: 'Mốc 01',
+      demoTitle: 'Khởi Đầu & Hướng Dẫn Tân Thủ',
       day: 1,
       month: 2,
       year: 1416,
@@ -1256,6 +1273,9 @@ export const TestSandboxOverlay: React.FC = () => {
 
   const demoScenarioHarvestAndProduction = () => {
     applyDemoBaseState({
+      demoId: 'm2',
+      demoBadge: 'Mốc 02',
+      demoTitle: 'Vụ Mùa Chiêm (15/5) & Lò Rèn',
       day: 14,
       month: 5,
       year: 1416,
@@ -1280,6 +1300,9 @@ export const TestSandboxOverlay: React.FC = () => {
 
   const demoScenarioRefugeesAndAuction = () => {
     applyDemoBaseState({
+      demoId: 'm3',
+      demoBadge: 'Mốc 03',
+      demoTitle: 'Cổng Thành, Lưu Dân & Đấu Giá',
       day: 10,
       month: 8,
       year: 1416,
@@ -1339,6 +1362,9 @@ export const TestSandboxOverlay: React.FC = () => {
       scouted[d.id] = 100;
     }
     applyDemoBaseState({
+      demoId: 'm4',
+      demoBadge: 'Mốc 04',
+      demoTitle: 'Do Thám, Săn Cấp 4 & Tuần Tra',
       day: 2,
       month: 11,
       year: 1416,
@@ -1367,6 +1393,9 @@ export const TestSandboxOverlay: React.FC = () => {
 
   const demoScenarioMingRaidModal = () => {
     applyDemoBaseState({
+      demoId: 'm5',
+      demoBadge: 'Mốc 05',
+      demoTitle: 'Giặc Minh Càn Quét (3 Đối Sách)',
       day: 18,
       month: 4,
       year: 1417,
@@ -1399,6 +1428,9 @@ export const TestSandboxOverlay: React.FC = () => {
 
   const demoScenarioAmbush3D = () => {
     applyDemoBaseState({
+      demoId: 'm6',
+      demoBadge: 'Mốc 06',
+      demoTitle: 'Trận Phục Kích 3D',
       day: 20,
       month: 4,
       year: 1417,
@@ -1414,6 +1446,9 @@ export const TestSandboxOverlay: React.FC = () => {
 
   const demoScenarioDefense3D = () => {
     applyDemoBaseState({
+      demoId: 'm7',
+      demoBadge: 'Mốc 07',
+      demoTitle: 'Trận Phòng Thủ Căn Cứ 3D',
       day: 22,
       month: 4,
       year: 1417,
@@ -1432,6 +1467,9 @@ export const TestSandboxOverlay: React.FC = () => {
       hp: Math.max(40, Math.round(b.maxHp * 0.35)),
     }));
     applyDemoBaseState({
+      demoId: 'm8',
+      demoBadge: 'Mốc 08',
+      demoTitle: 'Sơ Tán Chí Linh (10 Ngày)',
       day: 8,
       month: 9,
       year: 1417,
@@ -1450,6 +1488,9 @@ export const TestSandboxOverlay: React.FC = () => {
     const scouted: Record<string, number> = {};
     for (const d of ALL_DISTRICTS) scouted[d.id] = 1;
     applyDemoBaseState({
+      demoId: 'm9',
+      demoBadge: 'Mốc 09',
+      demoTitle: 'Điện Lam Kinh Lv.4 & Phất Cờ Hạng S',
       day: 2,
       month: 1,
       year: 1418,
@@ -1483,8 +1524,22 @@ export const TestSandboxOverlay: React.FC = () => {
     });
   };
 
+  const demoScenarioUprisingCinematicNow = () => {
+    demoScenarioUprisingVictoryReady();
+    useUIStore.getState().setActiveDemoScenario({
+      id: 'm11',
+      badge: 'Mốc 11',
+      title: 'Hoạt Ảnh Phất Cờ Khởi Nghĩa (Hạng S)',
+      returnTab: 'demo',
+    });
+    useGameStore.getState().triggerPreUprisingVictory();
+  };
+
   const demoScenarioDefeatAndCheckpoint = () => {
     applyDemoBaseState({
+      demoId: 'm10',
+      demoBadge: 'Mốc 10',
+      demoTitle: 'Thất Bại & Phục Hồi Checkpoint',
       day: 1,
       month: 8,
       year: 1417,
@@ -1492,6 +1547,15 @@ export const TestSandboxOverlay: React.FC = () => {
       resourcesPatch: { gold: 650, food: 3200, wood: 260, ironOre: 120, weapons: 220, morale: 82, eliteTroops: 20 },
       troops: 210,
       suspicion: 40,
+      extraState: {
+        campaignStats: {
+          raidsRepelled: 2,
+          siegesAttempted: 0,
+          citiesCaptured: 0,
+          buildingsConstructed: 12,
+          questsClaimed: 5,
+        },
+      },
     });
     // Tạo sẵn mốc Auto-Checkpoint hợp lệ trước khi mô phỏng trạng thái Thất Bại
     useGameStore.getState().createAutoCheckpoint('Đầu Quý (1/8/1417)');
@@ -1502,11 +1566,11 @@ export const TestSandboxOverlay: React.FC = () => {
       resources: {
         ...useGameStore.getState().resources,
         food: 0,
-        morale: 12,
+        morale: 10,
       },
       zeroFoodDays: 7,
       gameStatus: 'defeat',
-      defeatReason: 'Kho lương Lam Sơn cạn kiệt 7 ngày liên tiếp, nghĩa quân tan rã (Bấm "Quay Lại Mốc Tự Động" để phục hồi!).',
+      defeatReason: 'Bản doanh Lam Sơn bị giặc Minh san phẳng, Chúa công chiến tử giữa vòng vây trùng điệp...',
     });
   };
 
@@ -2300,10 +2364,18 @@ export const TestSandboxOverlay: React.FC = () => {
                 {
                   badge: 'Mốc 10 · Thất Bại & Checkpoint',
                   title: 'Xử Thua & Phục Hồi Auto-Checkpoint',
-                  desc: 'Tạo sẵn mốc lưu tự động Đầu Quý (1/8/1417) rồi kích hoạt màn hình Thất Bại do cạn lương 7 ngày, chứng minh cơ chế phục hồi Checkpoint an toàn trên EndgameModal.',
-                  btn: 'Chạy Mốc 10 (Thua & Phục Hồi)',
+                  desc: 'Mô phỏng Bản doanh bị san phẳng & Chúa công chiến tử (hoạt ảnh vỡ đôi thẻ Lê Lợi + đóng dấu Thất Bại + đếm chỉ số), kèm mốc Auto-Checkpoint để phục hồi.',
+                  btn: 'Chạy Mốc 10 (Hoạt Ảnh Thất Bại)',
                   tone: 'bg-stone-700 hover:bg-stone-600 text-[#f4ead5]',
                   onClick: demoScenarioDefeatAndCheckpoint,
+                },
+                {
+                  badge: 'Mốc 11 · Kết Cục Hạng S',
+                  title: 'Hoạt Ảnh Phất Cờ Khởi Nghĩa Ngay',
+                  desc: 'Chạy thẳng màn kết cục Phất Cờ Khởi Nghĩa: cờ chữ LÊ phất vòng cung, 5 thang đo phá mốc điểm, đóng dấu Bậc S & lời nhận xét.',
+                  btn: 'Chạy Mốc 11 (Hoạt Ảnh Phất Cờ)',
+                  tone: 'bg-[#8c2d19] hover:bg-[#b91c1c] text-[#fef08a]',
+                  onClick: demoScenarioUprisingCinematicNow,
                 },
               ].map((card) => (
                 <div

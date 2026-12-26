@@ -16,6 +16,7 @@ import { ArmyRosterModal } from './components/army/ArmyRosterModal';
 import { MainMenuOverlay } from './components/common/MainMenuOverlay';
 import { IntroCinematicOverlay } from './components/common/IntroCinematicOverlay';
 import { NewPlayerTutorialOverlay } from './components/common/NewPlayerTutorialOverlay';
+import { DemoSessionFrame } from './components/sandbox/DemoSessionFrame';
 import { QuestTrackerHUD } from './components/common/QuestTrackerHUD';
 import { Region3DOverlay } from './components/region/Region3DOverlay';
 import { Ambush3DModal } from './components/region/Ambush3DModal';
@@ -272,6 +273,7 @@ function App() {
           <TestSandboxOverlay />
         </Suspense>
       )}
+      <DemoSessionFrame />
       <Region3DOverlay />
       <NewPlayerTutorialOverlay />
       {evacuationDaysRemaining > 0 && (

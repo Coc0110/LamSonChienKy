@@ -17,7 +17,7 @@ export const le_hoi: General = {
   id: 'le_hoi',
   name: 'Lê Hồi',
   hanzi: '黎回',
-  portraitUrl: '/generals/le_hoi.png',
+  portraitUrl: '/generals/le_hoi.png?v=2',
   title: 'ĐẠI TƯỚNG QUÂN',
   epithet: 'Thiết Giáp Binh',
   group: 'lung_nhai_1416',

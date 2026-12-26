@@ -17,7 +17,7 @@ export const le_ninh: General = {
   id: 'le_ninh',
   name: 'Lê Ninh',
   hanzi: '黎寧',
-  portraitUrl: '/generals/le_ninh.png',
+  portraitUrl: '/generals/le_ninh.png?v=2',
   title: 'THIẾU ÚY',
   epithet: 'Sơn Lâm Du Kích',
   group: 'lung_nhai_1416',

@@ -445,3 +445,208 @@ button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], 
 .animate-tutorial-hand {
   animation: tutorialHandBob 0.95s ease-in-out infinite;
 }
+
+/* ============================================================================
+   HOẠT ẢNH KẾT CỤC CHIẾN DỊCH (THẤT BẠI & PHẤT CỜ KHỞI NGHĨA)
+   ============================================================================ */
+@keyframes endgameScreenShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(-6px, 4px, 0); }
+  36% { transform: translate3d(6px, -4px, 0); }
+  54% { transform: translate3d(-4px, -3px, 0); }
+  72% { transform: translate3d(4px, 3px, 0); }
+}
+
+.animate-endgame-shake {
+  animation: endgameScreenShake 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes plaqueSlamDown {
+  0% {
+    transform: translate3d(0, -180px, 0) scale(1.68) rotate(-4deg);
+    opacity: 0;
+  }
+  70% {
+    transform: translate3d(0, 8px, 0) scale(0.96) rotate(1deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.animate-plaque-slam {
+  animation: plaqueSlamDown 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes plaqueSplitTopLeft {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    filter: brightness(1);
+  }
+  25% {
+    transform: translate3d(-4px, -3px, 0) rotate(-2deg);
+    filter: brightness(1.25);
+  }
+  100% {
+    transform: translate3d(-16px, -10px, 0) rotate(-8deg);
+    filter: brightness(0.72) grayscale(0.35);
+  }
+}
+
+@keyframes plaqueSplitBottomRight {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    filter: brightness(1);
+  }
+  25% {
+    transform: translate3d(5px, 4px, 0) rotate(2.5deg);
+    filter: brightness(1.2);
+  }
+  100% {
+    transform: translate3d(18px, 14px, 0) rotate(9.5deg);
+    filter: brightness(0.68) grayscale(0.4);
+  }
+}
+
+.animate-plaque-split-tl {
+  animation: plaqueSplitTopLeft 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-plaque-split-br {
+  animation: plaqueSplitBottomRight 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes crackFlashGlow {
+  0% { opacity: 0; transform: scale(0.85); }
+  22% { opacity: 1; transform: scale(1.04); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+
+.animate-crack-flash {
+  animation: crackFlashGlow 520ms ease-out forwards;
+}
+
+@keyframes sealStampSlam {
+  0% {
+    transform: scale(2.85) rotate(-22deg);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(0.93) rotate(-5deg);
+    opacity: 1;
+  }
+  82% {
+    transform: scale(1.04) rotate(-8deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-7deg);
+    opacity: 1;
+  }
+}
+
+.animate-seal-stamp {
+  animation: sealStampSlam 460ms cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
+}
+
+/* Cờ khởi nghĩa phất theo vòng cung lớn (tâm xoay dưới-trái như người đứng phất cờ) */
+@keyframes uprisingFlagArcSweep {
+  0% {
+    transform: rotate(-64deg) scale(0.92);
+    opacity: 0;
+  }
+  12% {
+    transform: rotate(-48deg) scale(1);
+    opacity: 1;
+  }
+  48% {
+    transform: rotate(2deg) scale(1.06);
+    opacity: 1;
+  }
+  80% {
+    transform: rotate(46deg) scale(1.01);
+    opacity: 0.95;
+  }
+  100% {
+    transform: rotate(70deg) scale(0.92);
+    opacity: 0;
+  }
+}
+
+@keyframes flagClothRipple {
+  0%, 100% {
+    transform: skewY(-2deg) scaleX(1);
+  }
+  50% {
+    transform: skewY(3.5deg) scaleX(0.95);
+  }
+}
+
+@keyframes windArcTrailDraw {
+  0% {
+    stroke-dashoffset: 1400;
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  70% {
+    stroke-dashoffset: 0;
+    opacity: 0.7;
+  }
+  100% {
+    stroke-dashoffset: -380;
+    opacity: 0;
+  }
+}
+
+.animate-flag-arc-sweep {
+  transform-origin: 10% 124%;
+  animation: uprisingFlagArcSweep 1550ms cubic-bezier(0.32, 0.05, 0.22, 1) forwards;
+}
+
+.animate-flag-cloth {
+  transform-origin: left center;
+  animation: flagClothRipple 380ms ease-in-out infinite;
+}
+
+.animate-wind-arc {
+  stroke-dasharray: 1400;
+  animation: windArcTrailDraw 1500ms cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+
+@keyframes milestoneShatterPop {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.95);
+  }
+  45% {
+    transform: scale(1.85) rotate(14deg);
+    box-shadow: 0 0 18px 8px rgba(250, 204, 21, 0.75);
+  }
+  100% {
+    transform: scale(1.15) rotate(0deg);
+    box-shadow: 0 0 10px 2px rgba(250, 204, 21, 0.45);
+  }
+}
+
+.animate-milestone-break {
+  animation: milestoneShatterPop 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes endgameRevealUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-endgame-reveal {
+  animation: endgameRevealUp 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

@@ -17,7 +17,7 @@ export const vu_uy: General = {
   id: 'vu_uy',
   name: 'Vũ Uy',
   hanzi: '武威',
-  portraitUrl: '/generals/vu_uy.png',
+  portraitUrl: '/generals/vu_uy.png?v=2',
   title: 'THIẾU ÚY',
   epithet: 'Cung Tiễn Xạ Đội',
   group: 'lung_nhai_1416',
