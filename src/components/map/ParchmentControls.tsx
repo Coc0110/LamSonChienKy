@@ -51,68 +51,6 @@ export const ParchmentControls: React.FC<ParchmentControlsProps> = ({
           draggable={false}
         />
 
-        <span className="relative z-10 px-2 py-1 text-[#6e380e] font-black tracking-wider uppercase">
-          Bản đồ Da Cừu:
-        </span>
-        <button
-          onClick={() => onChangeMode('cutout')}
-          className={`relative z-10 px-2.5 py-1 rounded transition-colors cursor-pointer ${
-            parchmentMode === 'cutout'
-              ? 'text-[#fcf4e4] font-bold'
-              : 'text-[#3a220f] hover:bg-[#8c6b44]/15 font-semibold'
-          }`}
-        >
-          {parchmentMode === 'cutout' && (
-            <img src="/ink_stroke_1.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
-          )}
-          <span className="relative z-10">Cắt gọt Thanh - Nghệ</span>
-        </button>
-        <button
-          onClick={() => onChangeMode('sheet')}
-          className={`relative z-10 px-2.5 py-1 rounded transition-colors cursor-pointer ${
-            parchmentMode === 'sheet'
-              ? 'text-[#fcf4e4] font-bold'
-              : 'text-[#3a220f] hover:bg-[#8c6b44]/15 font-semibold'
-          }`}
-        >
-          {parchmentMode === 'sheet' && (
-            <img src="/ink_stroke_1.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
-          )}
-          <span className="relative z-10">Nguyên tấm Da Cừu</span>
-        </button>
-        <button
-          onClick={() => onChangeMode('off')}
-          className={`relative z-10 px-2.5 py-1 rounded transition-colors cursor-pointer ${
-            parchmentMode === 'off'
-              ? 'text-[#fcf4e4] font-bold'
-              : 'text-[#3a220f] hover:bg-[#8c6b44]/15 font-semibold'
-          }`}
-        >
-          {parchmentMode === 'off' && (
-            <img src="/ink_stroke_1.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
-          )}
-          <span className="relative z-10">Vệ tinh gốc</span>
-        </button>
-
-        <div className="relative z-10 h-4 w-px bg-[#8c6b44]/40 mx-1" />
-
-        <button
-          onClick={onToggleDistricts}
-          className={`relative z-10 px-2.5 py-1 rounded transition-colors cursor-pointer ${
-            showDistricts && parchmentMode !== 'off'
-              ? 'text-[#fcf4e4] font-bold'
-              : 'text-[#3a220f] hover:bg-[#8c6b44]/15 font-semibold'
-          }`}
-          title="Bật/tắt ranh giới và vùng tương tác huyện thành"
-        >
-          {showDistricts && parchmentMode !== 'off' && (
-            <img src="/ink_stroke_brown.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
-          )}
-          <span className="relative z-10">Địa bàn Huyện: {showDistricts ? 'Bật' : 'Tắt'}</span>
-        </button>
-
-        <div className="relative z-10 h-4 w-px bg-[#8c6b44]/40 mx-1" />
-
         {/* Nút Vào Căn Cứ 3D trực tiếp */}
         <button
           onClick={handleEnter3DBase}
@@ -156,7 +94,7 @@ export const ParchmentControls: React.FC<ParchmentControlsProps> = ({
               className={`relative z-10 px-2 py-1 rounded transition-colors cursor-pointer flex items-center gap-1 font-semibold ${
                 showDevTools ? 'bg-[#8c6b44]/25 text-[#261304]' : 'text-[#6e4927] hover:bg-[#8c6b44]/15'
               }`}
-              title="Mở/Đóng công cụ phát triển (Lưới, Địa hình, Sửa map, Test)"
+              title="Mở/Đóng công cụ phát triển (Bản đồ Da Cừu, Lưới, Địa hình, Sửa map, Thời gian)"
             >
               <Wrench size={12} />
               <span>Dev</span>
@@ -166,6 +104,65 @@ export const ParchmentControls: React.FC<ParchmentControlsProps> = ({
 
         {import.meta.env.DEV && showDevTools && (
           <>
+            <div className="relative z-10 h-4 w-px bg-[#8c6b44]/40 mx-1" />
+
+            <span className="relative z-10 px-1.5 py-1 text-[#6e380e] font-black tracking-wider uppercase">
+              Da Cừu:
+            </span>
+            <button
+              onClick={() => onChangeMode('cutout')}
+              className={`relative z-10 px-2 py-1 rounded transition-colors cursor-pointer ${
+                parchmentMode === 'cutout'
+                  ? 'text-[#fcf4e4] font-bold'
+                  : 'text-[#3a220f] hover:bg-[#8c6b44]/15 font-semibold'
+              }`}
+            >
+              {parchmentMode === 'cutout' && (
+                <img src="/ink_stroke_1.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
+              )}
+              <span className="relative z-10">Thanh - Nghệ</span>
+            </button>
+            <button
+              onClick={() => onChangeMode('sheet')}
+              className={`relative z-10 px-2 py-1 rounded transition-colors cursor-pointer ${
+                parchmentMode === 'sheet'
+                  ? 'text-[#fcf4e4] font-bold'
+                  : 'text-[#3a220f] hover:bg-[#8c6b44]/15 font-semibold'
+              }`}
+            >
+              {parchmentMode === 'sheet' && (
+                <img src="/ink_stroke_1.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
+              )}
+              <span className="relative z-10">Nguyên tấm</span>
+            </button>
+            <button
+              onClick={() => onChangeMode('off')}
+              className={`relative z-10 px-2 py-1 rounded transition-colors cursor-pointer ${
+                parchmentMode === 'off'
+                  ? 'text-[#fcf4e4] font-bold'
+                  : 'text-[#3a220f] hover:bg-[#8c6b44]/15 font-semibold'
+              }`}
+            >
+              {parchmentMode === 'off' && (
+                <img src="/ink_stroke_1.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
+              )}
+              <span className="relative z-10">Vệ tinh</span>
+            </button>
+            <button
+              onClick={onToggleDistricts}
+              className={`relative z-10 px-2 py-1 rounded transition-colors cursor-pointer ${
+                showDistricts && parchmentMode !== 'off'
+                  ? 'text-[#fcf4e4] font-bold'
+                  : 'text-[#3a220f] hover:bg-[#8c6b44]/15 font-semibold'
+              }`}
+              title="Bật/tắt ranh giới và vùng tương tác huyện thành"
+            >
+              {showDistricts && parchmentMode !== 'off' && (
+                <img src="/ink_stroke_brown.png" alt="" className="absolute inset-0 w-full h-full object-fill pointer-events-none" />
+              )}
+              <span className="relative z-10">Huyện: {showDistricts ? 'Bật' : 'Tắt'}</span>
+            </button>
+
             <div className="relative z-10 h-4 w-px bg-[#8c6b44]/40 mx-1" />
 
             {/* Nút Bật/Tắt Lưới ô vuông (250m) */}

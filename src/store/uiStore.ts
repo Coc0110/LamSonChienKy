@@ -45,6 +45,14 @@ interface UIState {
   marketDistrictId: string | null;
   isMilitaryBookOpen: boolean;
   is3DBuildPaletteOpen: boolean;
+  active3DBuildTab: 'production' | 'facility' | 'road';
+  active3DBuildType: BaseBuildingType | null;
+  active3DSelectedBuildingType: BaseBuildingType | null;
+  isGeneralPickerOpen: boolean;
+  tutorialAcks: {
+    farmExplained: boolean;
+    gateExplained: boolean;
+  };
   isTimelineWheelOpen: boolean;
   showMainMenu: boolean;
   showIntroCinematic: boolean;
@@ -76,6 +84,12 @@ interface UIState {
   setTutorialCameraFocus: (focus: TutorialCameraFocus | null) => void;
   setTutorialTargetAnchor: (pos: { x: number; y: number } | null) => void;
   set3DBuildPaletteOpen: (open: boolean) => void;
+  setActive3DBuildTab: (tab: 'production' | 'facility' | 'road') => void;
+  setActive3DBuildType: (type: BaseBuildingType | null) => void;
+  setActive3DSelectedBuildingType: (type: BaseBuildingType | null) => void;
+  setGeneralPickerOpen: (open: boolean) => void;
+  markTutorialAck: (key: 'farmExplained' | 'gateExplained') => void;
+  resetTutorialAcks: () => void;
   openDistrictMarket: (districtId: string) => void;
   setFlyToTarget: (target: { x: number; y: number } | null) => void;
   toggleEditMode: () => void;
@@ -125,6 +139,14 @@ export const useUIStore = create<UIState>((set) => ({
   marketDistrictId: null,
   isMilitaryBookOpen: false,
   is3DBuildPaletteOpen: false,
+  active3DBuildTab: 'facility',
+  active3DBuildType: null,
+  active3DSelectedBuildingType: null,
+  isGeneralPickerOpen: false,
+  tutorialAcks: {
+    farmExplained: false,
+    gateExplained: false,
+  },
   isTimelineWheelOpen: false,
   showMainMenu: true,
   showIntroCinematic: false,
@@ -210,6 +232,18 @@ export const useUIStore = create<UIState>((set) => ({
     return { tutorialTargetAnchor: pos };
   }),
   set3DBuildPaletteOpen: (open) => set({ is3DBuildPaletteOpen: open }),
+  setActive3DBuildTab: (tab) => set({ active3DBuildTab: tab }),
+  setActive3DBuildType: (type) => set({ active3DBuildType: type }),
+  setActive3DSelectedBuildingType: (type) => set({ active3DSelectedBuildingType: type }),
+  setGeneralPickerOpen: (open) => set({ isGeneralPickerOpen: open }),
+  markTutorialAck: (key) =>
+    set((state) => ({
+      tutorialAcks: { ...state.tutorialAcks, [key]: true },
+    })),
+  resetTutorialAcks: () =>
+    set({
+      tutorialAcks: { farmExplained: false, gateExplained: false },
+    }),
   toggleEditMode: () => set((state) => ({ 
     isEditMode: !state.isEditMode, 
     terrainEditMode: false,

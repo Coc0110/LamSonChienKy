@@ -3,10 +3,7 @@ import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { UI_TEXT } from '../../data/uiText';
 
-type DockTarget = 'training' | 'build';
-
 export const LeftCommandDock: React.FC = React.memo(() => {
-  const activeModal = useUIStore(state => state.activeModal);
   const setActiveModal = useUIStore(state => state.setActiveModal);
   const activeRegion3D = useUIStore(state => state.activeRegion3D);
   const setActiveRegion3D = useUIStore(state => state.setActiveRegion3D);
@@ -16,31 +13,25 @@ export const LeftCommandDock: React.FC = React.memo(() => {
   const selectCity = useUIStore(state => state.selectCity);
   const cities = useGameStore(state => state.cities);
 
-  const handleDockClick = (target: DockTarget) => {
-    const isTargetOpen = 
-      (target === 'training' && activeModal === 'training') ||
-      (target === 'build' && is3DBuildPaletteOpen && activeRegion3D?.mode === 'base_build');
+  const handleToggleBuild = () => {
+    const isBuildOpen = is3DBuildPaletteOpen && activeRegion3D?.mode === 'base_build';
 
     setActiveModal(null);
     set3DBuildPaletteOpen(false);
     selectCity(null);
 
-    if (!isTargetOpen) {
-      if (target === 'build') {
-        if (!activeRegion3D || activeRegion3D.mode !== 'base_build') {
-          const baseCity = cities.find(c => c.faction === 'lam_son' && c.hasBase) || cities.find(c => c.id === 'lam_son');
-          setActiveRegion3D({ cityId: baseCity?.id || 'lam_son', mode: 'base_build' });
-        }
-        set3DBuildPaletteOpen(true);
-      } else {
-        setActiveModal(target);
+    if (!isBuildOpen) {
+      if (!activeRegion3D || activeRegion3D.mode !== 'base_build') {
+        const baseCity = cities.find(c => c.faction === 'lam_son' && c.hasBase) || cities.find(c => c.id === 'lam_son');
+        setActiveRegion3D({ cityId: baseCity?.id || 'lam_son', mode: 'base_build' });
       }
+      set3DBuildPaletteOpen(true);
     }
   };
 
   return (
     <nav
-      aria-label="Thanh lệnh điều hành quân vụ"
+      aria-label="Thanh lệnh xây dựng căn cứ"
       className="fixed left-2 top-[80px] z-[2500] w-[82px] md:w-[86px] pointer-events-auto select-none filter drop-shadow-[0_12px_24px_rgba(0,0,0,0.65)] drop-shadow-[0_2px_5px_rgba(0,0,0,0.4)]"
     >
       {/* Nền Giấy Dó sứt mẻ tự nhiên giống TopBar & LeftPanel */}
@@ -51,62 +42,16 @@ export const LeftCommandDock: React.FC = React.memo(() => {
         draggable={false}
       />
 
-      {/* Nội dung danh sách nút điều hành 9 mục */}
       <div className="relative z-10 py-3.5 px-1.5 flex flex-col items-center gap-1 font-serif select-none max-h-[calc(100vh-92px)] overflow-y-auto no-scrollbar">
-
-        {/* ========================================================================= */}
-        {/* NHÓM 1: QUÂN VỤ (BINH LỰC & TÁC CHIẾN)                                     */}
-        {/* ========================================================================= */}
-        <span className="text-[9px] font-serif font-black uppercase tracking-widest text-[#8c5828]/80 pb-0.5">
-          {UI_TEXT.leftDock.groups.military}
-        </span>
-
-        {/* 1.2. THAO LUYỆN */}
-        <button
-          type="button"
-          data-tutorial-target="dock-training-btn"
-          onClick={() => handleDockClick('training')}
-          className={`relative w-[74px] py-1 px-1 rounded flex flex-col items-center justify-center transition-all cursor-pointer ${
-            activeModal === 'training' ? 'scale-105' : 'hover:bg-black/[0.05] active:scale-95'
-          }`}
-          title={UI_TEXT.leftDock.buttons.training.tooltip}
-        >
-          {activeModal === 'training' && (
-            <img
-              src="/ink_stroke_red.png"
-              alt="Vết mực đỏ"
-              className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
-            />
-          )}
-          <img
-            src="/icons/war_mode_sword_spear.png"
-            alt={UI_TEXT.leftDock.buttons.training.label}
-            className="relative z-10 w-6 h-6 object-contain filter drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
-          />
-          <span className={`relative z-10 font-serif font-black text-[11px] mt-0.5 leading-tight ${
-            activeModal === 'training'
-              ? 'text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]'
-              : 'text-[#2a1708]'
-          }`}>
-            {UI_TEXT.leftDock.buttons.training.label}
-          </span>
-        </button>
-
-        {/* Phân cách */}
-        <div className="w-12 h-px bg-[#8c6b44]/40 my-0.5 shrink-0" />
-
-        {/* ========================================================================= */}
-        {/* NHÓM 2: NỘI CHÍNH (XÂY DỰNG 3D)                                            */}
-        {/* ========================================================================= */}
         <span className="text-[9px] font-serif font-black uppercase tracking-widest text-[#8c5828]/80 pb-0.5">
           {UI_TEXT.leftDock.groups.domestic}
         </span>
 
-        {/* 2.1. XÂY DỰNG 3D */}
+        {/* XÂY DỰNG 3D (Thao luyện đã chuyển hoàn toàn vào Trại Luyện Binh 3D) */}
         <button
           type="button"
           data-tutorial-target="dock-build-btn"
-          onClick={() => handleDockClick('build')}
+          onClick={handleToggleBuild}
           className={`relative w-[74px] py-1 px-1 rounded flex flex-col items-center justify-center transition-all cursor-pointer ${
             is3DBuildPaletteOpen ? 'scale-105' : 'hover:bg-black/[0.05] active:scale-95'
           }`}
@@ -132,8 +77,6 @@ export const LeftCommandDock: React.FC = React.memo(() => {
             {UI_TEXT.leftDock.buttons.build.label}
           </span>
         </button>
-
-        {/* Đã chuyển Lưu dân ra cổng 3D và Thẻ tướng vào Nhà Chính */}
       </div>
     </nav>
   );

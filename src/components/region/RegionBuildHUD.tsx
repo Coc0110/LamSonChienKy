@@ -274,7 +274,11 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   onZoomOut,
 }) => {
   const isScout = mode === 'scout_view';
-  const [activeTab, setActiveTab] = useState<BuildTabKey>('facility');
+  const activeTab = useUIStore((s) => s.active3DBuildTab);
+  const setActiveTab = useUIStore((s) => s.setActive3DBuildTab);
+  const setActive3DBuildType = useUIStore((s) => s.setActive3DBuildType);
+  const setActive3DSelectedBuildingType = useUIStore((s) => s.setActive3DSelectedBuildingType);
+  const setGeneralPickerOpen = useUIStore((s) => s.setGeneralPickerOpen);
   const [mainHallTab, setMainHallTab] = useState<'info' | 'commands' | 'military' | 'generals'>('info');
   const [leLoiFlipped, setLeLoiFlipped] = useState(false);
   const [generalPickerMode, setGeneralPickerMode] = useState<'supervisor' | 'rare_hunt' | null>(null);
@@ -312,6 +316,21 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   const mainLevel = mainHall?.level ?? 1;
   const buildSpan = getBuildableHalfRadius(mainLevel) * 2;
   const currentTabItems = BUILD_TABS.find((t) => t.key === activeTab)?.items ?? [];
+
+  useEffect(() => {
+    setActive3DBuildType(activeBuildType);
+    return () => setActive3DBuildType(null);
+  }, [activeBuildType, setActive3DBuildType]);
+
+  useEffect(() => {
+    setActive3DSelectedBuildingType(selectedBuilding && !isMovingBuilding ? selectedBuilding.type : null);
+    return () => setActive3DSelectedBuildingType(null);
+  }, [selectedBuilding, isMovingBuilding, setActive3DSelectedBuildingType]);
+
+  useEffect(() => {
+    setGeneralPickerOpen(generalPickerMode !== null);
+    return () => setGeneralPickerOpen(false);
+  }, [generalPickerMode, setGeneralPickerOpen]);
 
   useEffect(() => {
     if (!selectedBuilding || isMovingBuilding) return;
@@ -2277,6 +2296,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                 return (
                   <button
                     key={tab.key}
+                    data-tutorial-target={`palette-tab-${tab.key}`}
                     onClick={() => {
                       if (isDemolishMode) onToggleDemolishMode();
                       setActiveTab(tab.key);
@@ -2328,7 +2348,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
               return (
                 <div
                   key={type}
-                  data-tutorial-target={type === 'farm' ? 'palette-farm-btn' : undefined}
+                  data-tutorial-target={`palette-${type}-btn`}
                   onClick={() => {
                     if (!disabled) onSelectBuildType(isSelected ? null : type);
                   }}

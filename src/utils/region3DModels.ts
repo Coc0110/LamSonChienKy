@@ -751,109 +751,17 @@ function fbm2D(x: number, y: number): number {
 }
 
 function buildRoadGrid(gridSize: number, buildings: BaseBuilding[]): Uint8Array {
-  const solid = new Uint8Array(gridSize * gridSize);
   const road = new Uint8Array(gridSize * gridSize);
 
+  // Chỉ vẽ đường tại các ô công trình 'road' do người chơi chủ động xây dựng (không tự vẽ đường nối công trình mới)
   for (const b of buildings) {
-    if (b.status === 'destroyed' || b.type === 'spike_trap' || b.type === 'gate' || b.type === 'road') {
-      if (b.type === 'road' && b.status !== 'destroyed') {
-        for (let r = b.row; r < b.row + b.spanRows; r++) {
-          for (let c = b.col; c < b.col + b.spanCols; c++) {
-            if (r >= 0 && r < gridSize && c >= 0 && c < gridSize) {
-              road[r * gridSize + c] = 1;
-            }
+    if (b.type === 'road' && b.status !== 'destroyed') {
+      for (let r = b.row; r < b.row + b.spanRows; r++) {
+        for (let c = b.col; c < b.col + b.spanCols; c++) {
+          if (r >= 0 && r < gridSize && c >= 0 && c < gridSize) {
+            road[r * gridSize + c] = 1;
           }
         }
-      }
-      continue;
-    }
-    for (let r = b.row; r < b.row + b.spanRows; r++) {
-      for (let c = b.col; c < b.col + b.spanCols; c++) {
-        if (r >= 0 && r < gridSize && c >= 0 && c < gridSize) {
-          solid[r * gridSize + c] = 1;
-        }
-      }
-    }
-  }
-
-  const isFree = (c: number, r: number) =>
-    c >= 0 && c < gridSize && r >= 0 && r < gridSize && solid[r * gridSize + c] === 0;
-
-  const nearestFree = (col: number, row: number): { c: number; r: number } | null => {
-    const sc = Math.max(0, Math.min(gridSize - 1, Math.round(col)));
-    const sr = Math.max(0, Math.min(gridSize - 1, Math.round(row)));
-    if (isFree(sc, sr)) return { c: sc, r: sr };
-    for (let rad = 1; rad <= 5; rad++) {
-      for (let dr = -rad; dr <= rad; dr++) {
-        for (let dc = -rad; dc <= rad; dc++) {
-          if (Math.abs(dr) !== rad && Math.abs(dc) !== rad) continue;
-          if (isFree(sc + dc, sr + dr)) return { c: sc + dc, r: sr + dr };
-        }
-      }
-    }
-    return null;
-  };
-
-  const mainHall = buildings.find((b) => b.type === 'main_hall' && b.status !== 'destroyed');
-  if (!mainHall) return road;
-
-  const hub = nearestFree(mainHall.col + Math.floor(mainHall.spanCols / 2), mainHall.row + mainHall.spanRows);
-  if (!hub) return road;
-  road[hub.r * gridSize + hub.c] = 1;
-
-  // Nối cửa từng công trình về sân trước Nhà Chính bằng BFS 4 hướng theo ô lưới (không cắt xuyên công trình)
-  const dirs = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ];
-  const total = gridSize * gridSize;
-
-  for (const b of buildings) {
-    if (b.id === mainHall.id || b.type === 'wall' || b.type === 'spike_trap' || b.status === 'destroyed') {
-      continue;
-    }
-    const target =
-      b.type === 'gate'
-        ? nearestFree(b.col + Math.floor(b.spanCols / 2), b.row)
-        : nearestFree(b.col + Math.floor(b.spanCols / 2), b.row + b.spanRows);
-    if (!target) continue;
-
-    const startIdx = hub.r * gridSize + hub.c;
-    const goalIdx = target.r * gridSize + target.c;
-    const parent = new Int32Array(total).fill(-1);
-    const visited = new Uint8Array(total);
-    const queue: number[] = [startIdx];
-    visited[startIdx] = 1;
-
-    let head = 0;
-    let found = false;
-    while (head < queue.length) {
-      const cur = queue[head++];
-      if (cur === goalIdx) {
-        found = true;
-        break;
-      }
-      const cr = Math.floor(cur / gridSize);
-      const cc = cur % gridSize;
-      for (const [dc, dr] of dirs) {
-        const nc = cc + dc;
-        const nr = cr + dr;
-        if (!isFree(nc, nr)) continue;
-        const nIdx = nr * gridSize + nc;
-        if (visited[nIdx]) continue;
-        visited[nIdx] = 1;
-        parent[nIdx] = cur;
-        queue.push(nIdx);
-      }
-    }
-
-    if (found) {
-      let cur = goalIdx;
-      while (cur !== -1) {
-        road[cur] = 1;
-        cur = parent[cur];
       }
     }
   }

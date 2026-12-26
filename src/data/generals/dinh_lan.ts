@@ -17,7 +17,7 @@ export const dinh_lan: General = {
   id: 'dinh_lan',
   name: 'Đinh Lan',
   hanzi: '丁蘭',
-  portraitUrl: undefined,
+  portraitUrl: '/generals/dinh_lan.png',
   title: 'THÁI BẢO',
   epithet: 'Hộ Giá Công Thần',
   group: 'lung_nhai_1416',

@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
+  Award,
   Box,
   Castle,
+  Clock,
   Compass,
   Coins,
   Eye,
@@ -15,8 +17,10 @@ import {
   Map as MapIcon,
   Moon,
   Package,
+  Presentation,
   RotateCcw,
   RotateCw,
+  ShieldAlert,
   Sun,
   Sunset,
   Swords,
@@ -36,7 +40,7 @@ import type {
 } from '../../types/region';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
-import { canPlaceOnRegionGrid } from '../../utils/regionLayoutGenerator';
+import { canPlaceOnRegionGrid, generateLamSonStarterLayout } from '../../utils/regionLayoutGenerator';
 import { generateDynamicMingCampaign } from '../../utils/inkFlowEngine';
 import {
   animateSoldierChop,
@@ -53,7 +57,7 @@ import {
 } from '../../utils/region3DModels';
 import { animateRiggedSoldierWalk, onSoldierBaseLoaded, preloadSoldierBaseModel } from '../../utils/soldierRigLoader';
 
-type SandboxTab = 'models' | 'combat' | 'mechanics';
+type SandboxTab = 'models' | 'combat' | 'mechanics' | 'demo';
 type ModelCategory = 'buildings' | 'units' | 'nature' | 'gallery';
 
 interface UnitCatalogEntry {
@@ -181,6 +185,8 @@ export const TestSandboxOverlay: React.FC = () => {
   const day = useGameStore((s) => s.day);
   const month = useGameStore((s) => s.month);
   const year = useGameStore((s) => s.year);
+  const timeMode = useGameStore((s) => s.timeMode);
+  const setTimeMode = useGameStore((s) => s.setTimeMode);
   const resources = useGameStore((s) => s.resources);
   const suspicion = useGameStore((s) => s.suspicion);
   const generals = useGameStore((s) => s.generals);
@@ -1028,6 +1034,482 @@ export const TestSandboxOverlay: React.FC = () => {
     setTestSandboxOpen(false);
   };
 
+  // === Tab 4: Kịch bản Demo từng tiến độ cho Hội Đồng Bảo Vệ Đồ Án ===
+  const buildProgressionLayout = (stage: 'early' | 'mid' | 'late' | 'max'): RegionLayout => {
+    const buildings: BaseBuilding[] = [];
+    let idx = 1;
+    const place = (
+      type: BaseBuildingType,
+      col: number,
+      row: number,
+      level = 1,
+      extra?: Partial<BaseBuilding>
+    ) => {
+      const spec = BASE_BUILDING_CATALOG[type];
+      if (!canPlaceOnRegionGrid(buildings, col, row, spec.spanCols, spec.spanRows)) return;
+      const clampedLv = Math.min(spec.maxLevel, level);
+      const maxHp = getBuildingMaxHp(type, clampedLv);
+      buildings.push({
+        id: `lam_son_demo_${type}_${idx++}`,
+        type,
+        level: clampedLv,
+        col,
+        row,
+        spanCols: spec.spanCols,
+        spanRows: spec.spanRows,
+        hp: maxHp,
+        maxHp,
+        status: 'active',
+        ...extra,
+      });
+    };
+
+    const mhLv = stage === 'early' ? 1 : stage === 'mid' ? 2 : stage === 'late' ? 3 : 4;
+    place('main_hall', 13, 13, mhLv);
+    place('food_storage', 19, 13, Math.min(3, mhLv));
+    place('armory', 19, 17, Math.min(3, mhLv));
+    place('house', 10, 9, Math.min(3, mhLv));
+    place('house', 16, 9, Math.min(3, mhLv));
+    place('farm', 7, 13, Math.min(4, mhLv), {
+      supervisorGeneralId: 'le_van_linh',
+      assignedWorkers: 15,
+      farmProgressDays: 100,
+    });
+    place('forge', 9, 19, Math.min(4, mhLv), {
+      supervisorGeneralId: 'bui_quoc_hung',
+      activeForgeOrder:
+        stage === 'early'
+          ? {
+              weaponType: 'sword',
+              quantity: 12,
+              totalDays: 3,
+              daysRemaining: 1,
+              assignedSmiths: 4,
+              oreCost: 10,
+              goldCost: 15,
+            }
+          : undefined,
+    });
+    place('barracks', 13, 7, Math.min(4, mhLv), { supervisorGeneralId: 'le_lai' });
+
+    if (stage !== 'early') {
+      place('gate', 14, 24, Math.min(3, mhLv), { supervisorGeneralId: 'dinh_le' });
+      place('market', 19, 8, Math.min(3, mhLv), { supervisorGeneralId: 'le_van_an' });
+      place('watchtower', 6, 8, stage === 'late' || stage === 'max' ? 4 : 2, {
+        supervisorGeneralId: 'luu_nhan_chu',
+      });
+      place('house', 10, 21, Math.min(3, mhLv));
+      for (let r = 18; r <= 23; r++) place('road', 15, r, 1);
+    }
+    if (stage === 'late' || stage === 'max') {
+      place('barracks', 20, 21, Math.min(4, mhLv), { supervisorGeneralId: 'le_sat' });
+      place('house', 16, 21, Math.min(3, mhLv));
+      place('watchtower', 24, 8, 4, { supervisorGeneralId: 'trinh_kha' });
+      place('watchtower', 6, 23, 3);
+      place('watchtower', 24, 23, 3);
+      place('farm', 7, 18, Math.min(4, mhLv), { supervisorGeneralId: 'le_than', assignedWorkers: 25 });
+      for (let c = 5; c <= 26; c++) {
+        if (c >= 14 && c <= 16) continue;
+        place('wall', c, 5, stage === 'max' ? 3 : 2);
+        place('wall', c, 24, stage === 'max' ? 3 : 2);
+      }
+      place('gate', 14, 5, stage === 'max' ? 3 : 2);
+      for (let r = 6; r <= 23; r++) {
+        place('wall', 5, r, stage === 'max' ? 3 : 2);
+        place('wall', 26, r, stage === 'max' ? 3 : 2);
+      }
+      place('spike_trap', 14, 25, stage === 'max' ? 3 : 2);
+      place('spike_trap', 15, 25, stage === 'max' ? 3 : 2);
+      place('spike_trap', 16, 25, stage === 'max' ? 3 : 2);
+    }
+
+    return {
+      cityId: 'lam_son',
+      gridSize: REGION_GRID_SIZE,
+      terrainSeed: 1418,
+      buildings,
+    };
+  };
+
+  const applyDemoBaseState = (opts: {
+    day: number;
+    month: number;
+    year: number;
+    layout: RegionLayout;
+    resourcesPatch: Partial<typeof resources>;
+    troops: number;
+    idleLaborers?: number;
+    suspicion?: number;
+    tutorialOn?: boolean;
+    extraState?: Record<string, unknown>;
+    openRegion3D?: boolean;
+  }) => {
+    const ui = useUIStore.getState();
+    ui.resetTutorialAcks();
+    ui.setActiveModal(null);
+    ui.setMilitaryBookOpen(false);
+    ui.set3DBuildPaletteOpen(false);
+    ui.setWarRoomOpen(false);
+    ui.setShowMainMenu(false);
+    ui.setShowIntroCinematic(false);
+    ui.setTutorialDismissed(!opts.tutorialOn);
+
+    useGameStore.setState((s) => ({
+      day: opts.day,
+      month: opts.month,
+      year: opts.year,
+      canhHour: 4,
+      timeMode: 'hour',
+      previousActiveTimeMode: 'hour',
+      isPaused: false,
+      isWarMode: true,
+      gameStatus: 'playing',
+      defeatReason: null,
+      uprisingResult: null,
+      pendingMingRaid: null,
+      activeAmbushBattle: null,
+      activeDefenseBattle: null,
+      activeSiegeBattle: null,
+      evacuationDaysRemaining: 0,
+      suspicion: opts.suspicion ?? 12,
+      resources: {
+        ...s.resources,
+        troops: opts.troops,
+        ...opts.resourcesPatch,
+      },
+      regionLayouts: {
+        ...s.regionLayouts,
+        lam_son: opts.layout,
+      },
+      cities: s.cities.map((c) => {
+        if (c.id !== 'lam_son') return c;
+        const basePop = c.population ?? {
+          combatTroops: opts.troops,
+          trainedRoster: { swordsman: opts.troops, spearman: 0, archer: 0, cavalry: 0, elephant: 0, scout: 0 },
+          idleLaborers: opts.idleLaborers ?? 120,
+          farmLaborers: 20,
+          forgeLaborers: 8,
+          swappedCombatants: 0,
+          unfitPopulation: 40,
+        };
+        return {
+          ...c,
+          troops: opts.troops,
+          training: null,
+          population: {
+            ...basePop,
+            combatTroops: opts.troops,
+            idleLaborers: opts.idleLaborers ?? basePop.idleLaborers,
+            trainedRoster: {
+              swordsman: Math.round(opts.troops * 0.45),
+              spearman: Math.round(opts.troops * 0.3),
+              archer: Math.max(0, opts.troops - Math.round(opts.troops * 0.45) - Math.round(opts.troops * 0.3)),
+              cavalry: 0,
+              elephant: 0,
+              scout: 0,
+            },
+          },
+        };
+      }),
+      ...(opts.extraState ?? {}),
+    }));
+
+    setTestSandboxOpen(false);
+    if (opts.openRegion3D !== false) {
+      setActiveRegion3D({ cityId: 'lam_son', mode: 'base_build' });
+    } else {
+      setActiveRegion3D(null);
+    }
+  };
+
+  const demoScenarioTutorialStart = () => {
+    applyDemoBaseState({
+      day: 1,
+      month: 2,
+      year: 1416,
+      layout: generateLamSonStarterLayout('lam_son'),
+      resourcesPatch: {
+        gold: 600,
+        food: 3500,
+        wood: 220,
+        ironOre: 80,
+        weapons: 150,
+        swords: 60,
+        spears: 50,
+        bows: 40,
+        clothes: 60,
+        morale: 85,
+        eliteTroops: 0,
+      },
+      troops: 70,
+      idleLaborers: 160,
+      suspicion: 8,
+      tutorialOn: true,
+      extraState: {
+        pendingRefugees: [],
+        activeWatchtowerScouts: {},
+        activeNormalHunt: {},
+        scoutedRegionIds: {},
+      },
+    });
+  };
+
+  const demoScenarioHarvestAndProduction = () => {
+    applyDemoBaseState({
+      day: 14,
+      month: 5,
+      year: 1416,
+      layout: buildProgressionLayout('early'),
+      resourcesPatch: {
+        gold: 520,
+        food: 2400,
+        wood: 180,
+        ironOre: 95,
+        weapons: 160,
+        swords: 70,
+        spears: 50,
+        bows: 40,
+        morale: 86,
+        eliteTroops: 0,
+      },
+      troops: 110,
+      idleLaborers: 140,
+      suspicion: 22,
+    });
+  };
+
+  const demoScenarioRefugeesAndAuction = () => {
+    applyDemoBaseState({
+      day: 10,
+      month: 8,
+      year: 1416,
+      layout: buildProgressionLayout('mid'),
+      resourcesPatch: {
+        gold: 740,
+        food: 3800,
+        wood: 280,
+        ironOre: 130,
+        weapons: 210,
+        swords: 90,
+        spears: 60,
+        bows: 60,
+        morale: 88,
+        eliteTroops: 0,
+      },
+      troops: 165,
+      idleLaborers: 150,
+      suspicion: 34,
+      extraState: {
+        lastAuctionMonthKey: null,
+        foragedInventory: [
+          { uid: 'demo_item_1', itemId: 'nhan_sam', name: 'Nhân Sâm Núi', rare: true, basePrice: 120 },
+          { uid: 'demo_item_2', itemId: 'nhung_huou', name: 'Nhung Hươu Lam Sơn', rare: true, basePrice: 95 },
+          { uid: 'demo_item_3', itemId: 'mat_ong_rung', name: 'Mật Ong Rừng', rare: false, basePrice: 28 },
+          { uid: 'demo_item_4', itemId: 'thao_duoc', name: 'Thảo Dược Cổ Truyền', rare: false, basePrice: 22 },
+        ],
+        pendingRefugees: [
+          {
+            id: 'demo_ref_1',
+            originName: 'huyện Lôi Dương',
+            idleCount: 12,
+            unfitCount: 4,
+            totalCount: 16,
+            foodCost: 24,
+            daysRemaining: 28,
+            arrivalDate: '10/8/1416',
+          },
+          {
+            id: 'demo_ref_2',
+            originName: 'huyện Nông Cống',
+            idleCount: 9,
+            unfitCount: 3,
+            totalCount: 12,
+            foodCost: 18,
+            daysRemaining: 25,
+            arrivalDate: '10/8/1416',
+          },
+        ],
+      },
+    });
+  };
+
+  const demoScenarioScoutAndRareHunt = () => {
+    const scouted: Record<string, number> = {};
+    for (const d of ALL_DISTRICTS.slice(0, 4)) {
+      scouted[d.id] = 100;
+    }
+    applyDemoBaseState({
+      day: 2,
+      month: 11,
+      year: 1416,
+      layout: buildProgressionLayout('late'),
+      resourcesPatch: {
+        gold: 1350,
+        food: 5200,
+        wood: 460,
+        ironOre: 240,
+        weapons: 340,
+        swords: 140,
+        spears: 110,
+        bows: 90,
+        morale: 90,
+        eliteTroops: 35,
+      },
+      troops: 260,
+      idleLaborers: 180,
+      suspicion: 58,
+      extraState: {
+        scoutedRegionIds: scouted,
+        watchtowerLastRareHuntDay: {},
+      },
+    });
+  };
+
+  const demoScenarioMingRaidModal = () => {
+    applyDemoBaseState({
+      day: 18,
+      month: 4,
+      year: 1417,
+      layout: buildProgressionLayout('late'),
+      resourcesPatch: {
+        gold: 1100,
+        food: 4600,
+        wood: 350,
+        ironOre: 180,
+        weapons: 320,
+        swords: 130,
+        spears: 100,
+        bows: 90,
+        morale: 84,
+        eliteTroops: 30,
+      },
+      troops: 280,
+      suspicion: 100,
+      extraState: {
+        pendingMingRaid: {
+          cityId: 'lam_son',
+          cityName: 'Lam Sơn',
+          sourceName: 'Thành Tây Đô',
+          sourceCityId: 'tay_do',
+          enemyTroops: 420,
+        },
+      },
+    });
+  };
+
+  const demoScenarioAmbush3D = () => {
+    applyDemoBaseState({
+      day: 20,
+      month: 4,
+      year: 1417,
+      layout: buildProgressionLayout('late'),
+      resourcesPatch: { gold: 1100, food: 4600, wood: 350, ironOre: 180, weapons: 320, morale: 88, eliteTroops: 30 },
+      troops: 280,
+      suspicion: 75,
+    });
+    const st = useGameStore.getState();
+    const fid = st.formations[0]?.id || 'demo_form_ambush';
+    st.startAmbush3D(fid, 'Ải Quan Du (Thanh Hóa)', 320, undefined, false, 'tay_do');
+  };
+
+  const demoScenarioDefense3D = () => {
+    applyDemoBaseState({
+      day: 22,
+      month: 4,
+      year: 1417,
+      layout: buildProgressionLayout('late'),
+      resourcesPatch: { gold: 1100, food: 4600, wood: 350, ironOre: 180, weapons: 320, morale: 85, eliteTroops: 40 },
+      troops: 310,
+      suspicion: 85,
+    });
+    useGameStore.getState().startDefense3D('lam_son', 360, 'tay_do');
+  };
+
+  const demoScenarioChiLinhEvacuation = () => {
+    const damagedLayout = buildProgressionLayout('mid');
+    damagedLayout.buildings = damagedLayout.buildings.map((b) => ({
+      ...b,
+      hp: Math.max(40, Math.round(b.maxHp * 0.35)),
+    }));
+    applyDemoBaseState({
+      day: 8,
+      month: 9,
+      year: 1417,
+      layout: damagedLayout,
+      resourcesPatch: { gold: 420, food: 1250, wood: 140, ironOre: 60, weapons: 180, morale: 64, eliteTroops: 15 },
+      troops: 170,
+      suspicion: 35,
+      extraState: {
+        evacuationDaysRemaining: 8,
+        evacuationLastActionDay: -1,
+      },
+    });
+  };
+
+  const demoScenarioUprisingVictoryReady = () => {
+    const scouted: Record<string, number> = {};
+    for (const d of ALL_DISTRICTS) scouted[d.id] = 1;
+    applyDemoBaseState({
+      day: 2,
+      month: 1,
+      year: 1418,
+      layout: buildProgressionLayout('max'),
+      resourcesPatch: {
+        gold: 3800,
+        food: 8500,
+        wood: 920,
+        ironOre: 460,
+        weapons: 680,
+        swords: 260,
+        spears: 220,
+        bows: 200,
+        clothes: 320,
+        morale: 94,
+        eliteTroops: 90,
+      },
+      troops: 480,
+      idleLaborers: 210,
+      suspicion: 42,
+      extraState: {
+        scoutedRegionIds: scouted,
+        campaignStats: {
+          raidsRepelled: 3,
+          siegesAttempted: 1,
+          citiesCaptured: 1,
+          buildingsConstructed: 24,
+          questsClaimed: 8,
+        },
+      },
+    });
+  };
+
+  const demoScenarioDefeatAndCheckpoint = () => {
+    applyDemoBaseState({
+      day: 1,
+      month: 8,
+      year: 1417,
+      layout: buildProgressionLayout('mid'),
+      resourcesPatch: { gold: 650, food: 3200, wood: 260, ironOre: 120, weapons: 220, morale: 82, eliteTroops: 20 },
+      troops: 210,
+      suspicion: 40,
+    });
+    // Tạo sẵn mốc Auto-Checkpoint hợp lệ trước khi mô phỏng trạng thái Thất Bại
+    useGameStore.getState().createAutoCheckpoint('Đầu Quý (1/8/1417)');
+    useGameStore.setState({
+      day: 19,
+      month: 9,
+      year: 1417,
+      resources: {
+        ...useGameStore.getState().resources,
+        food: 0,
+        morale: 12,
+      },
+      zeroFoodDays: 7,
+      gameStatus: 'defeat',
+      defeatReason: 'Kho lương Lam Sơn cạn kiệt 7 ngày liên tiếp, nghĩa quân tan rã (Bấm "Quay Lại Mốc Tự Động" để phục hồi!).',
+    });
+  };
+
   const selectedBuildingSpec = useMemo(() => BASE_BUILDING_CATALOG[selectedBuilding], [selectedBuilding]);
   const unlockedGeneralsCount = useMemo(() => generals.filter((g) => g.unlocked).length, [generals]);
 
@@ -1078,6 +1560,16 @@ export const TestSandboxOverlay: React.FC = () => {
           >
             <Hammer size={14} />
             <span>Cơ Chế Game</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('demo')}
+            className={`px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              activeTab === 'demo' ? 'bg-[#8c2d19] text-[#fef08a]' : 'text-[#d6c6ac] hover:bg-white/5'
+            }`}
+          >
+            <Presentation size={14} />
+            <span>Kịch Bản Demo</span>
           </button>
         </div>
 
@@ -1603,6 +2095,36 @@ export const TestSandboxOverlay: React.FC = () => {
                 <div className="flex items-center gap-2 font-black text-sm text-[#fde68a]">
                   <FastForward size={16} /> <span>Thời Gian, Do Thám &amp; Chiến Sự</span>
                 </div>
+                <div className="p-2 rounded bg-black/30 border border-[#8c6b44]/30 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#c2b299]">
+                    <Clock size={12} className="text-[#f59e0b]" />
+                    <span>Chế độ dòng thời gian (Chỉ Dev):</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setTimeMode('hour')}
+                      className={`py-1.5 rounded text-xs font-bold cursor-pointer border ${
+                        timeMode === 'hour'
+                          ? 'bg-[#8c2d19] text-[#fef08a] border-[#f59e0b]/50'
+                          : 'bg-black/35 text-[#d6c6ac] border-[#8c6b44]/30 hover:bg-white/10'
+                      }`}
+                    >
+                      Canh Giờ (Chuẩn)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTimeMode('day')}
+                      className={`py-1.5 rounded text-xs font-bold cursor-pointer border ${
+                        timeMode === 'day'
+                          ? 'bg-[#0f766e] text-[#fefce8] border-[#2dd4bf]/50'
+                          : 'bg-black/35 text-[#d6c6ac] border-[#8c6b44]/30 hover:bg-white/10'
+                      }`}
+                    >
+                      Theo Ngày (Test)
+                    </button>
+                  </div>
+                </div>
                 <div className="grid grid-cols-3 gap-2">
                   {[1, 10, 30].map((d) => (
                     <button
@@ -1674,6 +2196,143 @@ export const TestSandboxOverlay: React.FC = () => {
                   Vào Bản Đồ 2D (Tài Nguyên &amp; Tướng Đầy Đủ)
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'demo' && (
+        <div className="flex-1 overflow-y-auto p-6">
+          <div className="max-w-6xl mx-auto space-y-5">
+            <div className="p-4 rounded-xl bg-[#1f1a15] border border-[#f59e0b]/40 text-xs text-[#e2d4bc] flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="font-black text-sm text-[#fde68a] flex items-center gap-2">
+                  <Presentation className="w-4 h-4 text-[#f59e0b]" />
+                  <span>Bộ Kịch Bản Trình Diễn Hội Đồng Bảo Vệ Đồ Án (10 Mốc Toàn Diện)</span>
+                </div>
+                <p className="text-[#c2b299]">
+                  Mỗi nút nạp sẵn dữ liệu chuẩn xác cho từng giai đoạn phát triển, sự kiện chiến đấu và kết cục Thắng/Thua để bạn chuyển cảnh ngay trong buổi bảo vệ mà không cần chờ thời gian chơi thật.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={enterWarRoomSandbox}
+                className="px-3.5 py-2 rounded-lg bg-[#1e3a8a] hover:bg-[#1d4ed8] text-[#dbeafe] font-bold text-xs cursor-pointer flex items-center gap-1.5 shrink-0"
+              >
+                <Compass size={14} /> Mở nhanh Sa Bàn Chiến Sự 2D
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[
+                {
+                  badge: 'Mốc 01 · 01/02/1416',
+                  title: 'Khởi Đầu & Hướng Dẫn Tân Thủ',
+                  desc: 'Nhà Chính Lv.0, 2 Kho hư hại 45%, 2 Nhà Dân, chưa có Cổng Thành. Mở đầy đủ chuỗi chỉ dẫn 13 bước (gồm chuyển thẻ Sản xuất, cắt cử tướng, tự do tương tác lúc đang xây).',
+                  btn: 'Chạy Mốc 1 (Tân Thủ)',
+                  tone: 'bg-[#8c2d19] hover:bg-[#a6361f] text-[#fef08a]',
+                  onClick: demoScenarioTutorialStart,
+                },
+                {
+                  badge: 'Mốc 02 · 14/05/1416',
+                  title: 'Vụ Mùa Chiêm (15/5) & Lò Rèn',
+                  desc: 'Đại Bản Doanh Lv.1, Đồn Điền sát ngày gặt Vụ Chiêm (1 ngày nữa thu hoạch), Lò Rèn đang đúc mẻ Kiếm, Trại Luyện Binh (1 đoàn tuần tra) & 2 Nhà Dân (4 dân đi lại).',
+                  btn: 'Chạy Mốc 2 (Sản Xuất)',
+                  tone: 'bg-emerald-800 hover:bg-emerald-700 text-white',
+                  onClick: demoScenarioHarvestAndProduction,
+                },
+                {
+                  badge: 'Mốc 03 · 10/08/1416',
+                  title: 'Cổng Thành, Lưu Dân & Đấu Giá',
+                  desc: 'Căn cứ Lv.2 có Cổng Thành với 2 đoàn Lưu Dân chờ trực tiếp ngoài cổng 3D, Chợ Phiên Lv.2 và kho bảo vật quý (Nhân Sâm, Nhung Hươu) sẵn sàng mở phiên Đấu Giá.',
+                  btn: 'Chạy Mốc 3 (Lưu Dân & Chợ)',
+                  tone: 'bg-[#a16207] hover:bg-[#ca8a04] text-[#fefce8]',
+                  onClick: demoScenarioRefugeesAndAuction,
+                },
+                {
+                  badge: 'Mốc 04 · 02/11/1416',
+                  title: 'Do Thám, Săn Cấp 4 & Tuần Tra',
+                  desc: 'Căn cứ Lv.3 có Chòi Canh Lv.4 sẵn sàng Săn Bảo Vật Hiếm, đã mở 4 huyện lân cận để vào Chợ Huyện mua gỗ/quặng, 2 Trại Luyện Binh (2 đoàn tuần tra) & 4 Nhà Dân (8 dân).',
+                  btn: 'Chạy Mốc 4 (Do Thám & Săn)',
+                  tone: 'bg-[#0f766e] hover:bg-[#0d9488] text-[#fefce8]',
+                  onClick: demoScenarioScoutAndRareHunt,
+                },
+                {
+                  badge: 'Mốc 05 · Nghi Ngờ 100%',
+                  title: 'Giặc Minh Càn Quét (3 Đối Sách)',
+                  desc: 'Kích hoạt ngay cảnh báo quân Minh từ Thành Tây Đô kéo tới, hiện bảng chọn 3 phương án: Nghênh Chiến Phục Kích 3D, Cố Thủ Căn Cứ 3D, hoặc Sơ Tán Chí Linh.',
+                  btn: 'Mở Bảng 3 Đối Sách',
+                  tone: 'bg-red-800 hover:bg-red-700 text-white',
+                  onClick: demoScenarioMingRaidModal,
+                },
+                {
+                  badge: 'Mốc 06 · Chiến Đấu 3D',
+                  title: 'Trận Phục Kích 3D (Đường Rừng)',
+                  desc: 'Vào thẳng chiến trường Phục Kích 3D ngoài đường núi Thanh Hóa với bộ binh/cung thủ Lam Sơn mai phục quân Minh (có nút Rút về Cố thủ).',
+                  btn: 'Vào Trận Phục Kích 3D',
+                  tone: 'bg-[#7c2d12] hover:bg-[#9a3412] text-[#fef08a]',
+                  onClick: demoScenarioAmbush3D,
+                },
+                {
+                  badge: 'Mốc 07 · Chiến Đấu 3D',
+                  title: 'Trận Phòng Thủ Căn Cứ 3D',
+                  desc: 'Vào thẳng trận Thủ Thành 3D trên chính bản doanh Lam Sơn có Tường Thành, Cổng Thành, Chòi Canh và Bẫy Chông chặn giặc Minh công phá.',
+                  btn: 'Vào Trận Thủ Thành 3D',
+                  tone: 'bg-[#7f1d1d] hover:bg-[#991b1b] text-[#fee2e2]',
+                  onClick: demoScenarioDefense3D,
+                },
+                {
+                  badge: 'Mốc 08 · Sinh Tồn Chí Linh',
+                  title: 'Sơ Tán Lên Núi Chí Linh (10 Ngày)',
+                  desc: 'Căn cứ bị tàn phá còn 35% HP, mở thanh Trại Dã Chiến Chí Linh với 3 hành động Săn bắt / Tập kích / Chỉnh đốn trong 8 ngày còn lại trước khi hồi phục.',
+                  btn: 'Chạy Mốc 8 (Sơ Tán)',
+                  tone: 'bg-[#5c3e23] hover:bg-[#6e4927] text-[#fef08a]',
+                  onClick: demoScenarioChiLinhEvacuation,
+                },
+                {
+                  badge: 'Mốc 09 · 02/01/1418 · Hạng S',
+                  title: 'Điện Lam Kinh Lv.4 & Phất Cờ Thắng',
+                  desc: 'Đầy đủ 13 công trình nâng cấp tối đa, 18 thẻ đồng danh tướng hoàn chỉnh, 480 quân (90 Tinh Nhuệ), 8.500 lương, 680 binh khí — bấm "Phất Cờ Khởi Nghĩa" để xem Tổng Kết Hạng S!',
+                  btn: 'Chạy Mốc 9 (Sẵn Sàng Phất Cờ)',
+                  tone: 'bg-amber-600 hover:bg-amber-500 text-[#1a1209]',
+                  onClick: demoScenarioUprisingVictoryReady,
+                },
+                {
+                  badge: 'Mốc 10 · Thất Bại & Checkpoint',
+                  title: 'Xử Thua & Phục Hồi Auto-Checkpoint',
+                  desc: 'Tạo sẵn mốc lưu tự động Đầu Quý (1/8/1417) rồi kích hoạt màn hình Thất Bại do cạn lương 7 ngày, chứng minh cơ chế phục hồi Checkpoint an toàn trên EndgameModal.',
+                  btn: 'Chạy Mốc 10 (Thua & Phục Hồi)',
+                  tone: 'bg-stone-700 hover:bg-stone-600 text-[#f4ead5]',
+                  onClick: demoScenarioDefeatAndCheckpoint,
+                },
+              ].map((card) => (
+                <div
+                  key={card.badge}
+                  className="p-4 rounded-xl bg-[#1f1a15] border border-[#8c6b44]/40 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-2 py-0.5 rounded bg-black/40 border border-[#8c6b44]/35 text-[10px] font-bold text-[#fde68a]">
+                        {card.badge}
+                      </span>
+                      {card.badge.includes('Hạng S') ? (
+                        <Award size={15} className="text-[#f59e0b]" />
+                      ) : card.badge.includes('100%') || card.badge.includes('Thất Bại') ? (
+                        <ShieldAlert size={15} className="text-[#f87171]" />
+                      ) : null}
+                    </div>
+                    <h3 className="text-sm font-black text-[#f4ead5]">{card.title}</h3>
+                    <p className="text-[11px] text-[#c2b299] leading-relaxed">{card.desc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={card.onClick}
+                    className={`w-full py-2 px-3 rounded-lg font-bold text-xs cursor-pointer transition ${card.tone}`}
+                  >
+                    {card.btn}
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         </div>

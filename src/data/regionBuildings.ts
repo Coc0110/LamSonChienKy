@@ -234,7 +234,7 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     goldCost: 35,
     woodCost: 25,
     foodCost: 0,
-    buildDays: 3,
+    buildDays: 1,
     maxPerBase: 5,
     requiredMainHallLevel: 1,
     description: 'Ruộng lúa nước bậc thang sử dụng nông đinh & binh sĩ canh tác theo mùa vụ 15/5 & 15/10 ("Ngụ binh ư nông").',
@@ -255,7 +255,7 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     goldCost: 45,
     woodCost: 30,
     foodCost: 0,
-    buildDays: 4,
+    buildDays: 1,
     maxPerBase: 3,
     requiredMainHallLevel: 1,
     description: 'Lò rèn bí mật đúc kiếm, cung, giáo từ quặng thô và vàng.',
@@ -276,7 +276,7 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     goldCost: 30,
     woodCost: 30,
     foodCost: 0,
-    buildDays: 2,
+    buildDays: 1,
     maxPerBase: 4,
     requiredMainHallLevel: 1,
     description: 'Nhà kho sàn cao chống ẩm, bảo quản lương thực tránh hư hao.',
@@ -297,7 +297,7 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     goldCost: 40,
     woodCost: 35,
     foodCost: 0,
-    buildDays: 2,
+    buildDays: 1,
     maxPerBase: 3,
     requiredMainHallLevel: 1,
     description: 'Kho chứa gỗ, quặng thô và binh khí dự phòng.',
@@ -318,7 +318,7 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     goldCost: 25,
     woodCost: 25,
     foodCost: 0,
-    buildDays: 2,
+    buildDays: 1,
     maxPerBase: 8,
     requiredMainHallLevel: 1,
     description: 'Mở rộng chỗ ở để tiếp nhận lưu dân và tăng trần quân số.',
@@ -339,7 +339,7 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     goldCost: 60,
     woodCost: 40,
     foodCost: 15,
-    buildDays: 4,
+    buildDays: 1,
     maxPerBase: 2,
     requiredMainHallLevel: 1,
     description: 'Huấn luyện Binh sĩ và nâng cấp thành quân Tinh nhuệ (từ Cấp 3).',
@@ -398,7 +398,7 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     goldCost: 50,
     woodCost: 35,
     foodCost: 0,
-    buildDays: 3,
+    buildDays: 1,
     maxPerBase: 4,
     requiredMainHallLevel: 1,
     description: 'Do thám huyện thành và điều phối các đội đi săn cấp 1–4.',
@@ -457,7 +457,7 @@ export const BASE_BUILDING_CATALOG: Record<BaseBuildingType, BaseBuildingSpec> =
     goldCost: 50,
     woodCost: 40,
     foodCost: 0,
-    buildDays: 3,
+    buildDays: 1,
     maxPerBase: 1,
     requiredMainHallLevel: 1,
     description: 'Bán ra lương thực, binh khí, sản vật săn bắt và tổ chức đấu giá hàng tháng.',
@@ -598,18 +598,21 @@ export function getUpgradeCost(
   const factor = Math.max(1, currentLevel);
   if (type === 'main_hall') {
     const table: Record<number, { gold: number; wood: number; food: number; days: number }> = {
-      0: { gold: 40, wood: 30, food: 0, days: 2 },
-      1: { gold: 120, wood: 80, food: 0, days: 8 },
-      2: { gold: 260, wood: 180, food: 0, days: 14 },
-      3: { gold: 450, wood: 320, food: 0, days: 20 },
+      0: { gold: 40, wood: 30, food: 0, days: 1 },
+      1: { gold: 120, wood: 80, food: 0, days: 5 },
+      2: { gold: 260, wood: 180, food: 0, days: 10 },
+      3: { gold: 450, wood: 320, food: 0, days: 16 },
     };
-    return table[currentLevel] ?? { gold: 120 * factor, wood: 80 * factor, food: 0, days: 8 + factor * 4 };
+    return table[currentLevel] ?? { gold: 120 * factor, wood: 80 * factor, food: 0, days: 5 + factor * 4 };
   }
+  // Cấp 1 xây nhanh (1 ngày); các lần nâng cấp sau (Lv.2 -> 4) lâu dần theo quy mô công trình
+  const upgradeDaysByLevel = [3, 6, 10];
+  const baseDays = spec.buildDays > 0 ? upgradeDaysByLevel[Math.min(2, Math.max(0, currentLevel - 1))] : 1;
   return {
     gold: Math.round(spec.goldCost * (1 + factor * 0.75)),
     wood: Math.round(spec.woodCost * (1 + factor * 0.75)),
     food: Math.round(spec.foodCost * (1 + factor * 0.5)),
-    days: Math.max(1, Math.round(spec.buildDays * (1 + factor * 0.45))),
+    days: baseDays,
   };
 }
 

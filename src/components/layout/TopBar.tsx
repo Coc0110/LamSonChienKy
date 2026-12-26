@@ -16,7 +16,6 @@ export const TopBar: React.FC = React.memo(() => {
   const bribeCount = useGameStore(state => state.bribeCount || 0);
   const bribeMingOfficials = useGameStore(state => state.bribeMingOfficials);
   const timeMode = useGameStore(state => state.timeMode);
-  const setTimeMode = useGameStore(state => state.setTimeMode);
   const previousActiveTimeMode = useGameStore(state => state.previousActiveTimeMode);
   const togglePause = useGameStore(state => state.togglePause);
   
@@ -86,71 +85,28 @@ export const TopBar: React.FC = React.memo(() => {
               />
             </div>
 
-            {/* CỤM NÚT ĐỔI CHẾ ĐỘ */}
+            {/* CỤM NÚT TẠM NGƯNG / TIẾP TỤC (chơi thường luôn chạy theo Canh Giờ) */}
             <div className="relative z-10 w-[88px] shrink-0 flex items-center justify-start gap-1 p-0">
-              {timeMode === 'pause' ? (
-                <button
-                  type="button"
-                  data-tutorial-target="topbar-time-control"
-                  onClick={() => togglePause()}
-                  className="relative w-[84px] h-[26px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
-                  title="Dòng thời gian đang Tạm Ngưng · Nhấp để tiếp tục chạy (Phím Space)"
-                >
-                  <img
-                    src="/ink_stroke_1.png"
-                    alt="Vết mực đen"
-                    className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
-                  />
-                  <span className="relative z-10 font-serif font-black text-xs text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                    Ngưng
-                  </span>
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setTimeMode('day')}
-                    className="relative w-[42px] h-[26px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
-                    title="Chế độ Ngày (1 ngày / giây)"
-                  >
-                    {timeMode === 'day' && (
-                      <img
-                        src="/ink_stroke_1.png"
-                        alt="Vết mực đen"
-                        className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
-                      />
-                    )}
-                    <span className={`relative z-10 font-serif font-black text-xs ${
-                      timeMode === 'day'
-                        ? 'text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]'
-                        : 'text-[#fef2d6]/75 hover:text-white'
-                    }`}>
-                      Ngày
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTimeMode('hour')}
-                    className="relative w-[42px] h-[26px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
-                    title="Chế độ Giờ (1 canh giờ / 5 giây)"
-                  >
-                    {timeMode === 'hour' && (
-                      <img
-                        src="/ink_stroke_1.png"
-                        alt="Vết mực đen"
-                        className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
-                      />
-                    )}
-                    <span className={`relative z-10 font-serif font-black text-xs ${
-                      timeMode === 'hour'
-                        ? 'text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]'
-                        : 'text-[#fef2d6]/75 hover:text-white'
-                    }`}>
-                      Giờ
-                    </span>
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                data-tutorial-target="topbar-time-control"
+                onClick={() => togglePause()}
+                className="relative w-[84px] h-[26px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
+                title={
+                  timeMode === 'pause'
+                    ? 'Dòng thời gian đang Tạm Ngưng · Nhấp để tiếp tục chạy (Phím Space)'
+                    : 'Đang trôi theo Canh Giờ · Nhấp để tạm ngưng (Phím Space)'
+                }
+              >
+                <img
+                  src="/ink_stroke_1.png"
+                  alt="Vết mực đen"
+                  className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
+                />
+                <span className="relative z-10 font-serif font-black text-xs text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                  {timeMode === 'pause' ? 'Ngưng' : timeMode === 'day' ? 'Ngày (Dev)' : 'Canh Giờ'}
+                </span>
+              </button>
             </div>
 
             {/* Phân cách mờ thanh mảnh */}

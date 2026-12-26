@@ -15,6 +15,7 @@ export interface BuildingPrimaryActionSpec {
   label: string;
   disabled?: boolean;
   tone?: 'crimson' | 'emerald' | 'amber' | 'neutral';
+  tutorialTarget?: string;
   onClick: () => void;
 }
 
@@ -172,6 +173,7 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
+                data-tutorial-target="assign-supervisor-btn"
                 onClick={onPickSupervisor}
                 className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-[#8c6b44]/55 bg-[#8c5828] py-2 text-xs font-black text-[#fff3db] hover:bg-[#6e421a] cursor-pointer shadow-xs"
               >
@@ -248,6 +250,7 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
               {primaryAction ? (
                 <button
                   type="button"
+                  data-tutorial-target={primaryAction.tutorialTarget || 'building-primary-action-btn'}
                   disabled={primaryAction.disabled}
                   onClick={primaryAction.onClick}
                   className={`flex-1 rounded-xl border-2 px-4 py-2.5 text-sm font-black tracking-wide transition shadow disabled:opacity-45 cursor-pointer ${primaryToneClass}`}

@@ -105,13 +105,12 @@ export function generateLamSonStarterLayout(cityId = 'lam_son'): RegionLayout {
   };
 
   // Bối cảnh khởi đầu tại Tư gia Chúa công Lê Lợi:
-  // Nhà chính cấp 0 (chưa nâng cấp thành Đại Bản Doanh cấp 1), 2 nhà dân, 1 kho lương & 1 kho bạc cần sửa chữa
+  // Nhà chính cấp 0 (chưa nâng cấp thành Đại Bản Doanh cấp 1), 2 nhà dân, 1 kho lương & 1 kho bạc cần sửa chữa (chưa có cổng thành)
   add('main_hall', 13, 13, 0);
   add('house', 10, 9, 1);
   add('house', 16, 9, 1);
   add('food_storage', 19, 13, 1, 0.45);
   add('armory', 19, 17, 1, 0.45);
-  add('gate', 14, 24, 1);
 
   return {
     cityId,

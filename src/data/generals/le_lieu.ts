@@ -17,7 +17,7 @@ export const le_lieu: General = {
   id: 'le_lieu',
   name: 'Lê Liễu',
   hanzi: '黎柳',
-  portraitUrl: undefined,
+  portraitUrl: '/generals/le_lieu.png',
   title: 'THÁI PHÓ',
   epithet: 'Dũng Tướng Bộ Binh',
   group: 'lung_nhai_1416',

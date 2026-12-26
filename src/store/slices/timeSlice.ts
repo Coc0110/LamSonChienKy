@@ -757,7 +757,7 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
 
   exitAutoPause: () => set((state) => {
     if (!state.isAutoPaused) return {};
-    const restoreMode = state.previousActiveTimeMode || 'day';
+    const restoreMode = state.previousActiveTimeMode || 'hour';
     return {
       isAutoPaused: false,
       timeMode: restoreMode,
@@ -768,7 +768,7 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
 
   togglePause: () => set((state) => {
     if (state.timeMode === 'pause') {
-      const restoreMode = state.previousActiveTimeMode || 'day';
+      const restoreMode = state.previousActiveTimeMode || 'hour';
       return {
         timeMode: restoreMode,
         isPaused: false,

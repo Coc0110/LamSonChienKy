@@ -588,7 +588,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       walkPhase?: number;
       stuckTime?: number;
     }> = [];
-    let patrolSquad: PatrolSquadState | null = null;
+    const patrolSquads: PatrolSquadState[] = [];
     let buildingAABBs: BuildingAABB[] = [];
     let walkableSpots: Array<{ x: number; z: number }> = [];
     let findWorldPath: (sx: number, sz: number, gx: number, gz: number) => Array<{ x: number; z: number }> = () => [];
@@ -618,7 +618,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         npcsGroup.remove(npcsGroup.children[0]);
       }
       animatedNpcs.length = 0;
-      patrolSquad = null;
+      patrolSquads.length = 0;
       buildingAABBs = [];
       walkableSpots = [];
       animatedFlags.length = 0;
@@ -1063,10 +1063,17 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
               dirZ,
             };
           };
-          const members = isSoldierBaseReady()
-            ? squadSlots.map((slot, idx) => {
+          // Số đoàn tuần tra phụ thuộc trực tiếp vào số Trại Luyện Binh đang hoạt động (0 trại = 0 đoàn tuần tra)
+          const activeBarracksCount = currentLayout.buildings.filter(
+            (b) => b.type === 'barracks' && b.status === 'active'
+          ).length;
+          const squadCount = Math.min(4, activeBarracksCount);
+          if (isSoldierBaseReady() && squadCount > 0) {
+            for (let sq = 0; sq < squadCount; sq++) {
+              const startDist = (sq * totalLength) / squadCount;
+              const members = squadSlots.map((slot, idx) => {
                 const m = createNpcGroup('guard');
-                const p0 = samplePath(totalLength - slot.b);
+                const p0 = samplePath(startDist + totalLength - slot.b);
                 const rightX = -p0.dirZ;
                 const rightZ = p0.dirX;
                 m.position.set(p0.x + rightX * slot.r, 0.02, p0.z + rightZ * slot.r);
@@ -1076,19 +1083,26 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
                   mesh: m,
                   offsetRight: slot.r,
                   offsetBack: slot.b,
-                  walkPhase: idx * 0.35,
+                  walkPhase: idx * 0.35 + sq * 1.1,
                 };
-              })
-            : [];
-
-          patrolSquad = { waypoints, segLengths, totalLength, distance: 0, members };
+              });
+              patrolSquads.push({ waypoints, segLengths, totalLength, distance: startDist, members });
+            }
+          }
         }
 
-        // Thêm 3 binh lính đi lang thang quanh làng (không cầm giáo, tìm đường tránh công trình)
-        if (isSoldierBaseReady()) {
-          const wanderCount = 3;
+        // Số dân đi lại trong căn cứ phụ thuộc trực tiếp vào số Nhà Dân đang hoạt động (2 dân / nhà dân)
+        const activeHouses = currentLayout.buildings.filter(
+          (b) => b.type === 'house' && b.status === 'active'
+        );
+        if (isSoldierBaseReady() && activeHouses.length > 0 && walkableSpots.length > 0) {
+          const wanderCount = Math.min(14, activeHouses.length * 2);
           for (let i = 0; i < wanderCount; i++) {
-            const startWp = walkableSpots[(i * 3) % walkableSpots.length] || { x: 0, z: 0 };
+            const home = activeHouses[i % activeHouses.length];
+            const homeFront = nearestFreeCell(home.col + home.spanCols / 2, home.row + home.spanRows + 0.5);
+            const startWp = homeFront
+              ? { x: homeFront.c + 0.5 - half, z: homeFront.r + 0.5 - half }
+              : walkableSpots[(i * 3) % walkableSpots.length] || { x: 0, z: 0 };
             const goalWp = walkableSpots[(i * 3 + 5) % walkableSpots.length] || startWp;
             const stroller = createNpcGroup('soldier_unarmed');
             stroller.position.set(startWp.x, 0.02, startWp.z);
@@ -1717,24 +1731,25 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
 
       const squadSoldiers: THREE.Group[] = [];
 
-      // Đội tuần tra 5 binh lính bám sát đường đi BFS theo hàng đôi gọn gàng (không vỡ đội hình, không đâm tường)
-      if (patrolSquad && patrolSquad.waypoints.length >= 2) {
-        patrolSquad.distance = (patrolSquad.distance + dt * 0.62) % patrolSquad.totalLength;
-        for (const member of patrolSquad.members) {
+      // Các đoàn tuần tra (mỗi Trại Luyện Binh 1 đoàn 5 lính) bám sát đường đi BFS theo hàng đôi gọn gàng
+      for (const squad of patrolSquads) {
+        if (squad.waypoints.length < 2) continue;
+        squad.distance = (squad.distance + dt * 0.62) % squad.totalLength;
+        for (const member of squad.members) {
           const prevX = member.mesh.position.x;
           const prevZ = member.mesh.position.z;
           const dMember =
-            (((patrolSquad.distance - member.offsetBack) % patrolSquad.totalLength) + patrolSquad.totalLength) %
-            patrolSquad.totalLength;
+            (((squad.distance - member.offsetBack) % squad.totalLength) + squad.totalLength) %
+            squad.totalLength;
           let rem = dMember;
           let segIdx = 0;
-          while (segIdx < patrolSquad.segLengths.length - 1 && rem > patrolSquad.segLengths[segIdx]) {
-            rem -= patrolSquad.segLengths[segIdx];
+          while (segIdx < squad.segLengths.length - 1 && rem > squad.segLengths[segIdx]) {
+            rem -= squad.segLengths[segIdx];
             segIdx++;
           }
-          const a = patrolSquad.waypoints[segIdx];
-          const b = patrolSquad.waypoints[(segIdx + 1) % patrolSquad.waypoints.length];
-          const segLen = patrolSquad.segLengths[segIdx];
+          const a = squad.waypoints[segIdx];
+          const b = squad.waypoints[(segIdx + 1) % squad.waypoints.length];
+          const segLen = squad.segLengths[segIdx];
           const frac = rem / segLen;
           const dirX = (b.x - a.x) / segLen;
           const dirZ = (b.z - a.z) / segLen;

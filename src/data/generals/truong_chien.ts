@@ -17,7 +17,7 @@ export const truong_chien: General = {
   id: 'truong_chien',
   name: 'Trương Chiến',
   hanzi: '張戰',
-  portraitUrl: undefined,
+  portraitUrl: '/generals/truong_chien.png',
   title: 'THIẾU ÚY',
   epithet: 'Xung Kích Tiên Phong',
   group: 'lung_nhai_1416',

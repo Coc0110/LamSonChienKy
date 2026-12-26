@@ -17,7 +17,7 @@ export const le_hiem: General = {
   id: 'le_hiem',
   name: 'Lê Hiểm',
   hanzi: '黎險',
-  portraitUrl: undefined,
+  portraitUrl: '/generals/le_hiem.png',
   title: 'THIẾU ÚY',
   epithet: 'Bức Tường Chí Linh',
   group: 'lung_nhai_1416',

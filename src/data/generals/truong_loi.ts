@@ -17,7 +17,7 @@ export const truong_loi: General = {
   id: 'truong_loi',
   name: 'Trương Lôi',
   hanzi: '張雷',
-  portraitUrl: undefined,
+  portraitUrl: '/generals/truong_loi.png',
   title: 'THÁI PHÓ',
   epithet: 'Thiết Tiên Trương Lôi',
   group: 'lung_nhai_1416',

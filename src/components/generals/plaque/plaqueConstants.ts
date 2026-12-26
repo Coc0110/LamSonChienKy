@@ -158,6 +158,14 @@ export const GENERAL_PORTRAIT_CONFIG: Record<string, { scale?: number; x?: strin
   tran_nguyen_han: { scale: 1.0, x: '0px', y: '33px' },
   nguyen_chich: { scale: 1.0, x: '12px', y: '11px' },
   le_khoi: { scale: 1.0, x: '15px', y: '15px' },
+  truong_loi: { scale: 0.96, x: '0px', y: '12px' },
+  le_lieu: { scale: 0.98, x: '4px', y: '10px' },
+  truong_chien: { scale: 1.04, x: '2px', y: '12px' },
+  le_ninh: { scale: 1.0, x: '0px', y: '14px' },
+  le_hiem: { scale: 0.98, x: '-4px', y: '10px' },
+  vu_uy: { scale: 0.98, x: '2px', y: '12px' },
+  dinh_lan: { scale: 0.98, x: '-4px', y: '10px' },
+  le_hoi: { scale: 0.98, x: '0px', y: '10px' },
 };
 
 export const GENERAL_NAME_CONFIG: Record<string, {
@@ -182,4 +190,12 @@ export const GENERAL_NAME_CONFIG: Record<string, {
   tran_nguyen_han: { left: '12%',  bottom: '63%', x: '0px', y: '0px' },
   nguyen_chich:    { left: '12%',  bottom: '63%', x: '0px', y: '0px' },
   le_khoi:         { right: '11%', bottom: '60%', x: '0px', y: '0px' },
+  truong_loi:      { right: '11%', bottom: '16%', x: '0px', y: '0px' },
+  le_lieu:         { left: '12%',  top: '22%',    x: '0px', y: '0px' },
+  truong_chien:    { left: '12%',  bottom: '18%', x: '0px', y: '0px' },
+  le_ninh:         { left: '12%',  top: '22%',    x: '0px', y: '0px' },
+  le_hiem:         { right: '12%', top: '22%',    x: '0px', y: '0px' },
+  vu_uy:           { left: '12%',  top: '22%',    x: '0px', y: '0px' },
+  dinh_lan:        { right: '12%', top: '22%',    x: '0px', y: '0px' },
+  le_hoi:          { left: '12%',  top: '22%',    x: '0px', y: '0px' },
 };
