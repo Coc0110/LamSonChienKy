@@ -1084,7 +1084,7 @@ export const TestSandboxOverlay: React.FC = () => {
     };
 
     const mhLv = stage === 'early' ? 1 : stage === 'mid' ? 2 : stage === 'late' ? 3 : 4;
-    place('main_hall', 13, 13, mhLv);
+    place('main_hall', 13, 13, mhLv, { supervisorGeneralId: 'le_loi' });
     place('food_storage', 19, 13, Math.min(3, mhLv));
     place('armory', 19, 17, Math.min(3, mhLv));
     place('house', 10, 9, Math.min(3, mhLv));

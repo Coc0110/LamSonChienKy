@@ -35,7 +35,12 @@ export function canPlaceOnRegionGrid(
   spanCols: number,
   spanRows: number,
   ignoreId?: string,
-  options?: { allowOutside?: boolean; basePctX?: number; basePctY?: number }
+  options?: {
+    allowOutside?: boolean;
+    basePctX?: number;
+    basePctY?: number;
+    bushes?: Array<{ wx: number; wz: number }>;
+  }
 ): boolean {
   if (options?.allowOutside) {
     const mainHall = buildings.find((b) => b.type === 'main_hall' && b.status !== 'destroyed');
@@ -91,22 +96,47 @@ export function canPlaceOnRegionGrid(
     const overlapY = row < b.row + b.spanRows && row + spanRows > b.row;
     if (overlapX && overlapY) return false;
   }
+  // Không cho phép xây dựng / di dời công trình đè lên bụi cây chưa dọn
+  if (options?.bushes && options.bushes.length > 0) {
+    const half = REGION_GRID_SIZE / 2;
+    for (const bush of options.bushes) {
+      const bCol = bush.wx + half;
+      const bRow = bush.wz + half;
+      if (
+        bCol >= col - 0.35 &&
+        bCol <= col + spanCols + 0.35 &&
+        bRow >= row - 0.35 &&
+        bRow <= row + spanRows + 0.35
+      ) {
+        return false;
+      }
+    }
+  }
   return true;
 }
 
 export function generateLamSonStarterLayout(cityId = 'lam_son'): RegionLayout {
   const buildings: BaseBuilding[] = [];
   let idx = 1;
-  const add = (type: BaseBuildingType, col: number, row: number, level = 1, hpRatio = 1) => {
+  const add = (
+    type: BaseBuildingType,
+    col: number,
+    row: number,
+    level = 1,
+    hpRatio = 1,
+    supervisorGeneralId?: string
+  ) => {
     const spec = BASE_BUILDING_CATALOG[type];
     if (canPlaceOnRegionGrid(buildings, col, row, spec.spanCols, spec.spanRows)) {
-      buildings.push(makeBuilding(cityId, idx++, type, col, row, level, hpRatio));
+      const b = makeBuilding(cityId, idx++, type, col, row, level, hpRatio);
+      if (supervisorGeneralId) b.supervisorGeneralId = supervisorGeneralId;
+      buildings.push(b);
     }
   };
 
   // Bối cảnh khởi đầu tại Tư gia Chúa công Lê Lợi:
-  // Nhà chính cấp 0 (chưa nâng cấp thành Đại Bản Doanh cấp 1), 2 nhà dân, 1 kho lương & 1 kho bạc cần sửa chữa (chưa có cổng thành)
-  add('main_hall', 13, 13, 0);
+  // Nhà chính cấp 0 (mặc định Chúa công Lê Lợi trấn giữ Nhà Chính), 2 nhà dân, 1 kho lương & 1 kho bạc cần sửa chữa (chưa có cổng thành)
+  add('main_hall', 13, 13, 0, 1, 'le_loi');
   add('house', 10, 9, 1);
   add('house', 16, 9, 1);
   add('food_storage', 19, 13, 1, 0.45);

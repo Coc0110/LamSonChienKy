@@ -369,16 +369,25 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     }
 
     const baseCity = state.cities.find((c) => c.id === cityId);
+    const cityBushes = state.bushes?.[cityId] ?? [];
     const placeOpts = {
       allowOutside: true,
       basePctX: baseCity?.x ?? 50.8,
       basePctY: baseCity?.y ?? 47.6,
+      bushes: cityBushes,
     };
 
     if (!canPlaceOnRegionGrid(layout.buildings, col, row, effSpanCols, effSpanRows, undefined, placeOpts)) {
+      const noBushOk = canPlaceOnRegionGrid(layout.buildings, col, row, effSpanCols, effSpanRows, undefined, {
+        allowOutside: true,
+        basePctX: baseCity?.x ?? 50.8,
+        basePctY: baseCity?.y ?? 47.6,
+      });
       return {
         success: false,
-        message: 'Vị trí bị vướng công trình khác hoặc nằm trên mặt nước / ngoài Thanh Hóa!',
+        message: noBushOk
+          ? 'Vướng bụi cây! Hãy bấm vào bụi cây để phái lính dọn sạch trước khi xây.'
+          : 'Vị trí bị vướng công trình khác hoặc nằm trên mặt nước / ngoài Thanh Hóa!',
       };
     }
 
@@ -543,18 +552,26 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const effSpanCols = nextRot % 2 === 1 ? baseSpec.spanRows : baseSpec.spanCols;
     const effSpanRows = nextRot % 2 === 1 ? baseSpec.spanCols : baseSpec.spanRows;
     const baseCity = get().cities.find((c) => c.id === cityId);
+    const cityBushes = get().bushes?.[cityId] ?? [];
     const moveOpts = {
       allowOutside: true,
       basePctX: baseCity?.x ?? 50.8,
       basePctY: baseCity?.y ?? 47.6,
+      bushes: cityBushes,
     };
     if (!canPlaceOnRegionGrid(layout.buildings, newCol, newRow, effSpanCols, effSpanRows, buildingId, moveOpts)) {
+      const noBushOk = canPlaceOnRegionGrid(layout.buildings, newCol, newRow, effSpanCols, effSpanRows, buildingId, {
+        allowOutside: true,
+        basePctX: baseCity?.x ?? 50.8,
+        basePctY: baseCity?.y ?? 47.6,
+      });
       return {
         success: false,
-        message:
-          target.type === 'main_hall'
-            ? 'Không thể di dời Nhà Chính ra quá xa khiến công trình đã xây nằm ngoài phạm vi!'
-            : 'Vị trí mới bị vướng công trình khác, nằm trên mặt nước hoặc vượt phạm vi Nhà Chính!',
+        message: noBushOk
+          ? 'Vướng bụi cây! Hãy bấm vào bụi cây để phái lính dọn sạch trước khi di dời tới đây.'
+          : target.type === 'main_hall'
+          ? 'Không thể di dời Nhà Chính ra quá xa khiến công trình đã xây nằm ngoài phạm vi!'
+          : 'Vị trí mới bị vướng công trình khác, nằm trên mặt nước hoặc vượt phạm vi Nhà Chính!',
       };
     }
 

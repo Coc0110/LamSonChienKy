@@ -11,6 +11,7 @@ export interface GeneralCardTileProps {
   /** Trạng thái lật điều khiển từ bên ngoài (dùng cùng nút lật góc trên bên phải) */
   flipped?: boolean;
   showFlipButton?: boolean;
+  hideFlipHint?: boolean;
   onToggleFlip?: () => void;
   cardTutorialTarget?: string;
   flipTutorialTarget?: string;
@@ -51,6 +52,7 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
   flippable = false,
   flipped: controlledFlipped,
   showFlipButton = false,
+  hideFlipHint = false,
   onToggleFlip,
   cardTutorialTarget,
   flipTutorialTarget,
@@ -78,11 +80,7 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
     <div
       title={title}
       data-tutorial-target={cardTutorialTarget}
-      className={`group relative flex flex-col items-center select-none shrink-0 rounded-xl transition-all ${
-        selected && showFlipButton
-          ? 'ring-2 ring-[#facc15] shadow-[0_0_22px_rgba(250,204,21,0.75)] bg-amber-300/15 p-1 -m-1'
-          : ''
-      } ${TILE_WIDTH_CLASSES[size]} ${className}`}
+      className={`group relative flex flex-col items-center select-none shrink-0 ${TILE_WIDTH_CLASSES[size]} ${className}`}
     >
       {onRemove && (
         <button
@@ -99,7 +97,7 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
         </button>
       )}
 
-      {/* Nút Lật Thẻ ở góc trên bên phải — chỉ hiện khi thẻ được chọn sáng */}
+      {/* Nút Lật Thẻ chỉ dùng icon ở góc trên bên phải — chỉ hiện khi thẻ được chọn sáng */}
       {showFlipButton && (
         <button
           type="button"
@@ -114,10 +112,10 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
             }
           }}
           title="Lật xem chỉ số mặt sau"
-          className="absolute right-0.5 top-5 z-30 flex items-center gap-0.5 rounded-full border-2 border-[#fef08a] bg-[#8c2d19] px-2 py-1 text-[10px] font-black text-[#fef08a] shadow-[0_3px_10px_rgba(0,0,0,0.65)] hover:bg-[#b91c1c] hover:scale-105 active:scale-95 transition cursor-pointer"
+          aria-label="Lật thẻ xem chỉ số"
+          className="absolute right-0.5 top-5 z-30 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#fef08a] bg-[#8c2d19] text-[#fef08a] shadow-[0_3px_10px_rgba(0,0,0,0.65)] hover:bg-[#b91c1c] hover:scale-110 active:scale-95 transition cursor-pointer"
         >
-          <RotateCw className="h-3 w-3" />
-          <span>Lật</span>
+          <RotateCw className="h-3.5 w-3.5" />
         </button>
       )}
 
@@ -137,6 +135,7 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
               size="md"
               selected={selected || isFlipped}
               flipped={isFlipped}
+              hideFlipHint={hideFlipHint || showFlipButton}
               onClick={flippable || onClick ? handleCardClick : undefined}
             />
           </div>
@@ -147,6 +146,7 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
           size="md"
           selected={selected || isFlipped}
           flipped={isFlipped}
+          hideFlipHint={hideFlipHint || showFlipButton}
           onClick={flippable || onClick ? handleCardClick : undefined}
         />
       )}

@@ -161,12 +161,16 @@ export const Region3DOverlay: React.FC = () => {
     };
   }, [activeRegion3D, layout, city, formations]);
 
+  const bushesByCity = useGameStore((s) => s.bushes);
+  const cityBushes = activeRegion3D ? bushesByCity?.[activeRegion3D.cityId] : undefined;
+
   const placementPreview = useMemo(() => {
     if (!activeRegion3D || activeRegion3D.mode !== 'base_build' || !layout) return null;
     const placeOpts = {
       allowOutside: true,
       basePctX: city?.x ?? 50.8,
       basePctY: city?.y ?? 47.6,
+      bushes: cityBushes,
     };
     const onRotate = (dir: 1 | -1) =>
       setBuildRotation((r) => ((((r + dir) % 4) + 4) % 4) as 0 | 1 | 2 | 3);
@@ -210,7 +214,7 @@ export const Region3DOverlay: React.FC = () => {
       };
     }
     return null;
-  }, [activeRegion3D, layout, isMovingBuilding, selectedBuilding, activeBuildType, buildRotation, city]);
+  }, [activeRegion3D, layout, isMovingBuilding, selectedBuilding, activeBuildType, buildRotation, city, cityBushes]);
 
   if (!activeRegion3D || !layout) return null;
 
@@ -249,7 +253,11 @@ export const Region3DOverlay: React.FC = () => {
         return;
       }
 
-      // Trong chế độ xây dựng: click nhanh vào công trình VẪN mở bảng chi tiết bình thường (nhấn giữ ~0.55s mới di dời)
+      // Trong chế độ xây dựng: click ra ngoài vùng thẻ xây dựng (đất trống hoặc mở 1 công trình) sẽ TỰ ĐỘNG đóng chế độ xây dựng cho đỡ vướng!
+      if (is3DBuildPaletteOpen) {
+        set3DBuildPaletteOpen(false);
+        setIsDemolishMode(false);
+      }
     }
 
     setSelectedBuildingId(building ? building.id : null);

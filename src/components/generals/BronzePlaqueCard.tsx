@@ -9,6 +9,7 @@ export interface BronzePlaqueCardProps {
   general: General;
   selected?: boolean;
   flipped?: boolean;
+  hideFlipHint?: boolean;
   onClick?: () => void;
   size?: 'sm' | 'md' | 'lg';
   cities?: CityNode[];
@@ -19,6 +20,7 @@ export const BronzePlaqueCard: React.FC<BronzePlaqueCardProps> = ({
   general,
   selected = false,
   flipped = false,
+  hideFlipHint = false,
   onClick,
   size = 'md',
 }) => {
@@ -71,6 +73,7 @@ export const BronzePlaqueCard: React.FC<BronzePlaqueCardProps> = ({
           general={general}
           selected={selected}
           flipped={flipped}
+          hideFlipHint={hideFlipHint}
           size={size}
           bodyHeight={bodyHeight}
         />

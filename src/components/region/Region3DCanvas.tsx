@@ -445,6 +445,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       gateOuterX: number;
       gateOuterZ: number;
       pathToGate: Array<{ x: number; z: number }>;
+      pathToTarget: Array<{ x: number; z: number }>;
       pathToBase: Array<{ x: number; z: number }>;
       state:
         | 'to_gate'
@@ -462,6 +463,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         offsetZ: number;
         phase: number;
         pathIdx: number;
+        stuckTime: number;
       }>;
     }
     const workSquads: ForestWorkSquad[] = [];
@@ -615,6 +617,71 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     const nightPointLights: THREE.PointLight[] = [];
     const nightGlowHalos: THREE.Sprite[] = [];
     const animatedBillboards: THREE.Object3D[] = [];
+    const animatedProgressRings: Array<{
+      canvas: HTMLCanvasElement;
+      tex: THREE.CanvasTexture;
+      totalDays: number;
+      daysLeft: number;
+      isUpgrading: boolean;
+      lastCanh: number;
+    }> = [];
+    const drawConstructionRingCanvas = (
+      canvas: HTMLCanvasElement,
+      totalDays: number,
+      daysLeft: number,
+      canhHourNow: number,
+      isUpgrading: boolean
+    ) => {
+      const ctx2d = canvas.getContext('2d');
+      if (!ctx2d) return;
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx2 = w / 2;
+      const cy2 = h / 2;
+      ctx2d.clearRect(0, 0, w, h);
+
+      const totalCanh = Math.max(1, totalDays * 12);
+      const canhLeft = Math.max(1, Math.min(totalCanh, Math.round((daysLeft - canhHourNow / 12) * 12)));
+      const progress = Math.max(0.04, Math.min(1, 1 - canhLeft / totalCanh));
+
+      // Nền tròn tối + viền vàng mảnh
+      ctx2d.fillStyle = 'rgba(28, 25, 23, 0.86)';
+      ctx2d.beginPath();
+      ctx2d.arc(cx2, cy2, 56, 0, Math.PI * 2);
+      ctx2d.fill();
+
+      ctx2d.strokeStyle = '#fde68a';
+      ctx2d.lineWidth = 4;
+      ctx2d.beginPath();
+      ctx2d.arc(cx2, cy2, 55, 0, Math.PI * 2);
+      ctx2d.stroke();
+
+      // Vòng nền tiến độ
+      ctx2d.strokeStyle = '#44403c';
+      ctx2d.lineWidth = 14;
+      ctx2d.beginPath();
+      ctx2d.arc(cx2, cy2, 42, 0, Math.PI * 2);
+      ctx2d.stroke();
+
+      // Cung tiến độ thuận chiều kim đồng hồ chuẩn xác theo từng canh giờ
+      ctx2d.strokeStyle = isUpgrading ? '#22c55e' : '#f59e0b';
+      ctx2d.lineWidth = 14;
+      ctx2d.lineCap = 'round';
+      ctx2d.beginPath();
+      ctx2d.arc(cx2, cy2, 42, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2, false);
+      ctx2d.stroke();
+
+      // Chữ số còn lại (hiển thị theo canh khi < 1 ngày, hoặc ngày+canh)
+      ctx2d.fillStyle = '#fef3c7';
+      ctx2d.font = 'bold 26px serif';
+      ctx2d.textAlign = 'center';
+      ctx2d.textBaseline = 'middle';
+      const label =
+        canhLeft >= 12
+          ? `${Math.floor(canhLeft / 12)}n${canhLeft % 12 > 0 ? `${canhLeft % 12}c` : ''}`
+          : `${canhLeft}c`;
+      ctx2d.fillText(label, cx2, cy2 + 2);
+    };
     const animatedGates: Array<{
       wx: number;
       wz: number;
@@ -644,6 +711,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       nightPointLights.length = 0;
       nightGlowHalos.length = 0;
       animatedBillboards.length = 0;
+      animatedProgressRings.length = 0;
       animatedGates.length = 0;
 
       const currentLayout = layoutRef.current;
@@ -740,67 +808,39 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         }
         buildingsGroup.add(group);
 
-        // Vòng tròn tiến độ phía trên công trình khi đang xây dựng hoặc nâng cấp
+        // Vòng tròn tiến độ phía trên công trình chạy mượt chính xác theo từng CANH GIỜ
         if (isConstructing) {
           const totalDays =
             b.status === 'building'
               ? BASE_BUILDING_CATALOG[b.type].buildDays
               : getUpgradeCost(b.type, Math.max(0, b.level)).days;
           const daysLeft = Math.max(0, b.buildDaysRemaining ?? totalDays);
-          const progress = totalDays > 0 ? Math.max(0.08, Math.min(1, 1 - daysLeft / totalDays)) : 0.9;
+          const curCanh = useGameStore.getState().canhHour ?? 0;
           const box = new THREE.Box3().setFromObject(group);
           const ringY = elevY + Math.max(1.8, box.max.y - elevY) + 0.85;
 
-          const ringGroup = new THREE.Group();
-          ringGroup.position.set(cx, ringY, cz);
-
-          const bgCircle = new THREE.Mesh(
-            new THREE.CircleGeometry(0.56, 24),
-            new THREE.MeshBasicMaterial({ color: 0x1c1917, transparent: true, opacity: 0.82, side: THREE.DoubleSide })
+          const ringCanvas = document.createElement('canvas');
+          ringCanvas.width = 128;
+          ringCanvas.height = 128;
+          drawConstructionRingCanvas(ringCanvas, totalDays, daysLeft, curCanh, b.status === 'upgrading');
+          const ringTex = new THREE.CanvasTexture(ringCanvas);
+          ringTex.colorSpace = THREE.SRGBColorSpace;
+          const ringMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(1.22, 1.22),
+            new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, side: THREE.DoubleSide, depthWrite: false })
           );
-          const outerRim = new THREE.Mesh(
-            new THREE.RingGeometry(0.53, 0.58, 28),
-            new THREE.MeshBasicMaterial({ color: 0xfde68a, side: THREE.DoubleSide })
-          );
-          outerRim.position.z = 0.005;
-          const trackRing = new THREE.Mesh(
-            new THREE.RingGeometry(0.35, 0.5, 28),
-            new THREE.MeshBasicMaterial({ color: 0x44403c, side: THREE.DoubleSide })
-          );
-          trackRing.position.z = 0.01;
-          const arcMesh = new THREE.Mesh(
-            new THREE.RingGeometry(0.35, 0.5, 28, 1, Math.PI / 2, -progress * Math.PI * 2),
-            new THREE.MeshBasicMaterial({
-              color: b.status === 'upgrading' ? 0x22c55e : 0xf59e0b,
-              side: THREE.DoubleSide,
-            })
-          );
-          arcMesh.position.z = 0.015;
-
-          const lblCanvas = document.createElement('canvas');
-          lblCanvas.width = 64;
-          lblCanvas.height = 64;
-          const lCtx = lblCanvas.getContext('2d');
-          if (lCtx) {
-            lCtx.clearRect(0, 0, 64, 64);
-            lCtx.fillStyle = '#fef3c7';
-            lCtx.font = 'bold 26px serif';
-            lCtx.textAlign = 'center';
-            lCtx.textBaseline = 'middle';
-            lCtx.fillText(`${daysLeft}n`, 32, 34);
-          }
-          const lblTex = new THREE.CanvasTexture(lblCanvas);
-          lblTex.colorSpace = THREE.SRGBColorSpace;
-          const lblMesh = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.62, 0.62),
-            new THREE.MeshBasicMaterial({ map: lblTex, transparent: true, side: THREE.DoubleSide })
-          );
-          lblMesh.position.z = 0.02;
-
-          ringGroup.add(bgCircle, outerRim, trackRing, arcMesh, lblMesh);
-          ringGroup.lookAt(camera.position);
-          buildingsGroup.add(ringGroup);
-          animatedBillboards.push(ringGroup);
+          ringMesh.position.set(cx, ringY, cz);
+          ringMesh.lookAt(camera.position);
+          buildingsGroup.add(ringMesh);
+          animatedBillboards.push(ringMesh);
+          animatedProgressRings.push({
+            canvas: ringCanvas,
+            tex: ringTex,
+            totalDays,
+            daysLeft,
+            isUpgrading: b.status === 'upgrading',
+            lastCanh: curCanh,
+          });
         }
 
         // Vật dụng trang trí & NPC hoạt động quanh công trình (chỉ sinh khi model người .glb đã sẵn sàng để tránh hiện dáng cũ)
@@ -1487,8 +1527,15 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
 
       const pathToGate =
         gateIndex >= 0 ? findWorldPath(spawnX, spawnZ, gateInnerX, gateInnerZ) : [];
+      // LUÔN tìm đường vòng né công trình & tường thành cho mọi bụi cây/cây (cả trong lẫn ngoài thành!)
+      const pathToTarget =
+        gateIndex >= 0
+          ? findWorldPath(gateOuterX, gateOuterZ, targetX, targetZ)
+          : findWorldPath(spawnX, spawnZ, targetX, targetZ);
       const pathToBase =
-        gateIndex >= 0 ? findWorldPath(gateInnerX, gateInnerZ, spawnX, spawnZ) : [];
+        gateIndex >= 0
+          ? findWorldPath(gateInnerX, gateInnerZ, spawnX, spawnZ)
+          : findWorldPath(targetX, targetZ, spawnX, spawnZ);
 
       activeWorkKeys.add(key);
       const soldiers: ForestWorkSquad['soldiers'] = [];
@@ -1502,7 +1549,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         const sz = spawnZ + oz * 0.3;
         g.position.set(sx, getThanhHoaElevationAtWorld(sx, sz, basePctX, basePctY), sz);
         workGroup.add(g);
-        soldiers.push({ group: g, offsetX: ox, offsetZ: oz, phase: i * 0.7, pathIdx: 0 });
+        soldiers.push({ group: g, offsetX: ox, offsetZ: oz, phase: i * 0.7, pathIdx: 0, stuckTime: 0 });
       }
 
       workSquads.push({
@@ -1519,6 +1566,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         gateOuterX,
         gateOuterZ,
         pathToGate,
+        pathToTarget,
         pathToBase,
         state: gateIndex >= 0 ? 'to_gate' : 'to_target',
         workElapsed: 0,
@@ -2127,8 +2175,14 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
               destZ = task.gateInnerZ + spreadZ;
             }
           } else if (task.state === 'to_target') {
-            destX = task.targetX + s.offsetX;
-            destZ = task.targetZ + s.offsetZ;
+            if (s.pathIdx < task.pathToTarget.length) {
+              const wp = task.pathToTarget[s.pathIdx];
+              destX = wp.x;
+              destZ = wp.z;
+            } else {
+              destX = task.targetX + s.offsetX;
+              destZ = task.targetZ + s.offsetZ;
+            }
           } else if (task.state === 'to_gate_return') {
             destX = task.gateOuterX + spreadX;
             destZ = task.gateOuterZ + spreadZ;
@@ -2147,12 +2201,41 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
           const dz = destZ - s.group.position.z;
           const dist = Math.hypot(dx, dz);
 
-          if (dist > 0.16) {
+          if (dist > 0.2) {
             allArrived = false;
+            const prevX = s.group.position.x;
+            const prevZ = s.group.position.z;
             const step = Math.min(dist, moveSpeed);
             s.group.position.x += (dx / dist) * step;
             s.group.position.z += (dz / dist) * step;
-            pushOutOfBuildings(s.group.position, 0.34);
+            // Chỉ đẩy né tường/công trình khi chưa bị kẹt quá lâu (tránh cắm đầu mãi vào tường thành!)
+            if (s.stuckTime < 1.6) {
+              pushOutOfBuildings(s.group.position, 0.3);
+            }
+            const moved = Math.hypot(s.group.position.x - prevX, s.group.position.z - prevZ);
+            if (moved < step * 0.22) {
+              s.stuckTime += dt;
+              // Kẹt 0.55s -> tự tìm lại đường vòng quanh tường/công trình; kẹt > 2.2s -> trượt thẳng tới điểm kế tiếp tránh treo lag
+              if (s.stuckTime >= 0.55 && s.stuckTime < 0.7) {
+                if (task.state === 'to_target') {
+                  task.pathToTarget = findWorldPath(s.group.position.x, s.group.position.z, task.targetX, task.targetZ);
+                  s.pathIdx = 0;
+                } else if (task.state === 'to_base') {
+                  task.pathToBase = findWorldPath(s.group.position.x, s.group.position.z, task.spawnX, task.spawnZ);
+                  s.pathIdx = 0;
+                } else if (task.state === 'to_gate') {
+                  task.pathToGate = findWorldPath(s.group.position.x, s.group.position.z, task.gateInnerX, task.gateInnerZ);
+                  s.pathIdx = 0;
+                }
+              }
+              if (s.stuckTime >= 2.2) {
+                s.group.position.x = destX;
+                s.group.position.z = destZ;
+                s.stuckTime = 0;
+              }
+            } else {
+              s.stuckTime = 0;
+            }
             s.group.position.y = getThanhHoaElevationAtWorld(
               s.group.position.x,
               s.group.position.z,
@@ -2164,19 +2247,28 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
             animateSoldierWalk(s.group, s.phase, true);
           } else if (task.state === 'to_gate' && s.pathIdx < task.pathToGate.length) {
             s.pathIdx++;
+            s.stuckTime = 0;
+            allArrived = false;
+          } else if (task.state === 'to_target' && s.pathIdx < task.pathToTarget.length) {
+            s.pathIdx++;
+            s.stuckTime = 0;
             allArrived = false;
           } else if (task.state === 'to_base' && s.pathIdx < task.pathToBase.length) {
             s.pathIdx++;
+            s.stuckTime = 0;
             allArrived = false;
           } else {
+            s.stuckTime = 0;
             animateSoldierWalk(s.group, s.phase, false);
           }
         }
 
         if (task.state === 'to_gate' && allArrived) {
+          for (const s of task.soldiers) s.pathIdx = 0;
           task.state = gate && gate.openAmount < 0.88 ? 'wait_gate' : 'to_target';
         } else if (task.state === 'wait_gate') {
           if (!gate || gate.openAmount >= 0.88) {
+            for (const s of task.soldiers) s.pathIdx = 0;
             task.state = 'to_target';
           }
         } else if (task.state === 'to_target' && allArrived) {
@@ -2216,8 +2308,17 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         }
       }
 
-      // Cập nhật Mặt trời, Mặt trăng & màu sắc bầu trời/ánh sáng mượt mà liên tục (tôn trọng cố định ngày/đêm ở Nhà Chính Lv.2+)
+      // Cập nhật Mặt trời, Mặt trăng & vòng tròn tiến độ xây dựng theo từng CANH GIỜ
       const { canhHour, timeMode, isPaused, isWarMode, baseAutomation } = useGameStore.getState();
+      if (animatedProgressRings.length > 0) {
+        for (const pr of animatedProgressRings) {
+          if (pr.lastCanh !== canhHour) {
+            pr.lastCanh = canhHour;
+            drawConstructionRingCanvas(pr.canvas, pr.totalDays, pr.daysLeft, canhHour, pr.isUpgrading);
+            pr.tex.needsUpdate = true;
+          }
+        }
+      }
       const dayNightLock = baseAutomation?.[layoutRef.current.cityId]?.dayNightLock ?? 'auto';
       const isHourRunning = (timeMode === 'hour' || isWarMode) && !isPaused;
       if (canhHour !== lastCanhHour) {

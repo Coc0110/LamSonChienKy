@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowUp, Move, RefreshCw, UserMinus, Wrench } from 'lucide-react';
 import type { General } from '../../types';
 import type { BaseBuilding } from '../../types/region';
+import { useGameStore } from '../../store/gameStore';
 import {
   BASE_BUILDING_CATALOG,
   buildingSupportsSupervisor,
@@ -49,10 +50,18 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
   children,
 }) => {
   const spec = BASE_BUILDING_CATALOG[building.type];
+  const canhHour = useGameStore((s) => s.canhHour);
   const lv = Math.max(1, building.level || 1);
   const maxLv = Math.max(1, spec.maxLevel);
   const isMax = lv >= maxLv;
   const isBusy = building.status === 'building' || building.status === 'upgrading';
+  const busyCanhLeft = isBusy
+    ? Math.max(1, Math.round(((building.buildDaysRemaining ?? 1) - canhHour / 12) * 12))
+    : 0;
+  const busyLabel =
+    busyCanhLeft >= 12
+      ? `${Math.floor(busyCanhLeft / 12)}N ${busyCanhLeft % 12}C`
+      : `${busyCanhLeft} Canh`;
   const isDamaged = building.hp < building.maxHp;
   const upgradeCost = getUpgradeCost(building.type, building.level);
   const supportsSupervisor = !isScout && buildingSupportsSupervisor(building.type);
@@ -89,7 +98,7 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
           </span>
           {isBusy && (
             <span className="shrink-0 text-xs font-semibold text-[#8c2d19]">
-              (Còn {building.buildDaysRemaining} ngày)
+              (Còn {busyLabel})
             </span>
           )}
         </div>
@@ -108,6 +117,8 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
           )}
           <button
             type="button"
+            data-plain-btn=""
+            data-tutorial-target="close-building-modal-btn"
             onClick={onClose}
             aria-label="Đóng"
             className="rounded-lg px-2 py-1 text-sm font-black text-[#6e4927] hover:text-[#261304] hover:bg-[#8c6b44]/15 cursor-pointer"

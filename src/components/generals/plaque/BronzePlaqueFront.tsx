@@ -17,6 +17,7 @@ interface BronzePlaqueFrontProps {
   general: General;
   selected: boolean;
   flipped: boolean;
+  hideFlipHint?: boolean;
   size: 'sm' | 'md' | 'lg';
   bodyHeight: string;
 }
@@ -25,6 +26,7 @@ export const BronzePlaqueFront: React.FC<BronzePlaqueFrontProps> = ({
   general,
   selected,
   flipped,
+  hideFlipHint = false,
   size,
   bodyHeight,
 }) => {
@@ -207,7 +209,7 @@ export const BronzePlaqueFront: React.FC<BronzePlaqueFrontProps> = ({
         )}
 
         {/* Nhãn gợi ý lật thẻ */}
-        {selected && !flipped && size !== 'sm' && (
+        {selected && !flipped && !hideFlipHint && size !== 'sm' && (
           <div className="absolute -bottom-3 z-30 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#241407]/95 border border-[#e3b574] text-[#fce3b8] text-[9.5px] font-serif font-bold shadow-md pointer-events-none whitespace-nowrap">
             <RotateCw size={10} />
             <span>Nhấp lần nữa để lật</span>

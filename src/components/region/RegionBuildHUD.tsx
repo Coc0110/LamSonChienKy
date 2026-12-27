@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useUIStore } from '../../store/uiStore';
+import { useGameStore } from '../../store/gameStore';
+import { canGeneralTrainBranch } from '../../utils/armyCompositionUtils';
 import {
   ArrowUpCircle,
   CheckCircle2,
@@ -178,6 +180,22 @@ const BUILDING_ICON: Partial<Record<BaseBuildingType, string>> = {
 
 const BUILDING_MODAL_FRAME_CLASS = 'w-[min(95vw,1080px)] h-[min(88vh,740px)]';
 
+function formatCanhRemaining(daysRemaining: number, canhHour: number): string {
+  const exactCanh = Math.max(1, Math.round((Math.max(0, daysRemaining) - canhHour / 12) * 12));
+  const d = Math.floor(exactCanh / 12);
+  const c = exactCanh % 12;
+  if (d > 0 && c > 0) return `${d} ngày ${c} canh`;
+  if (d > 0) return `${d} ngày`;
+  return `${c} canh`;
+}
+
+function canhProgressPct(totalDays: number, daysRemaining: number, canhHour: number): number {
+  const totalCanh = Math.max(1, totalDays * 12);
+  const leftCanh = Math.max(0, daysRemaining * 12 - canhHour);
+  const doneCanh = Math.max(0, totalCanh - leftCanh);
+  return Math.max(0, Math.min(100, Math.round((doneCanh / totalCanh) * 100)));
+}
+
 function getBuildingIconPath(type: BaseBuildingType): string {
   switch (type) {
     case 'main_hall':
@@ -269,11 +287,17 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
   onCloseBuildPalette,
   onUpgradeBuilding,
   onStartMoveBuilding,
-  onOpenBuildingAction,
+  onOpenBuildingAction: _onOpenBuildingAction,
   onClearSelection,
   onZoomOut,
 }) => {
   const isScout = mode === 'scout_view';
+  const canhHour = useGameStore((s) => s.canhHour);
+  const cities = useGameStore((s) => s.cities);
+  const startTraining = useGameStore((s) => s.startTraining);
+  const cancelTraining = useGameStore((s) => s.cancelTraining);
+  const activeCityTraining =
+    cities.find((c) => c.id === layout.cityId)?.training ?? null;
   const activeTab = useUIStore((s) => s.active3DBuildTab);
   const setActiveTab = useUIStore((s) => s.setActive3DBuildTab);
   const setActive3DBuildType = useUIStore((s) => s.setActive3DBuildType);
@@ -294,6 +318,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
     spear: null,
     armor: null,
   });
+  const [selectedBarracksBranch, setSelectedBarracksBranch] = useState<'swordsman' | 'spearman' | 'archer'>('swordsman');
   const [barracksBranchQty, setBarracksBranchQty] = useState<Record<'swordsman' | 'spearman' | 'archer', number | null>>({
     swordsman: null,
     spearman: null,
@@ -1196,19 +1221,89 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                   { key: 'spearman', icon: '🔱', label: 'Trường Giáo Binh', avail: resourcesSummary.spears },
                   { key: 'archer', icon: '🏹', label: 'Cung Nỏ Thủ', avail: resourcesSummary.bows },
                 ];
-                primaryAction = {
-                  label: `Bắt Đầu Luyện Binh (Tối đa ${barracksMaxBatch} quân/đợt)`,
-                  tone: 'crimson',
-                  onClick: () => onOpenBuildingAction('training'),
-                };
+                const chosenBranch =
+                  branchRows.find((r) => r.key === selectedBarracksBranch) ?? branchRows[0];
+                const chosenBranchQty = Math.max(
+                  1,
+                  Math.min(
+                    barracksMaxBatch,
+                    barracksBranchQty[chosenBranch.key] ?? Math.min(barracksMaxBatch, 20)
+                  )
+                );
+                const trainingCoach =
+                  (supervisor && canGeneralTrainBranch(supervisor, chosenBranch.key)
+                    ? supervisor
+                    : null) ??
+                  generals.find(
+                    (g) => g.unlocked && g.id !== 'le_loi' && canGeneralTrainBranch(g, chosenBranch.key)
+                  ) ??
+                  generals.find((g) => g.unlocked && canGeneralTrainBranch(g, chosenBranch.key)) ??
+                  supervisor ??
+                  generals[0];
+                const trainingTotalDays = Math.max(7, Math.round(10 + chosenBranchQty / 15));
+
+                primaryAction = activeCityTraining
+                  ? {
+                      label: `Hủy Đợt Thao Luyện (${activeCityTraining.traineesCount} quân · Còn ${formatCanhRemaining(activeCityTraining.remainingDays, canhHour)})`,
+                      tone: 'crimson',
+                      onClick: () => cancelTraining(layout.cityId),
+                    }
+                  : {
+                      label: `Bắt Đầu Luyện +${chosenBranchQty} ${chosenBranch.label}`,
+                      tone: 'crimson',
+                      disabled: !trainingCoach,
+                      onClick: () => {
+                        if (!trainingCoach) return;
+                        startTraining(
+                          layout.cityId,
+                          trainingCoach.id,
+                          chosenBranchQty,
+                          0,
+                          trainingTotalDays,
+                          { [chosenBranch.key]: chosenBranchQty }
+                        );
+                      },
+                    };
+
                 bodyContent = (
                   <div className="space-y-2">
+                    {activeCityTraining && (
+                      <div className="rounded-xl border border-amber-700/45 bg-[#f7eed8]/90 p-3 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs font-black text-[#8c2d19]">
+                          <span>
+                            ⚔️ Đang thao luyện {activeCityTraining.traineesCount} nghĩa binh
+                          </span>
+                          <span>
+                            Còn {formatCanhRemaining(activeCityTraining.remainingDays, canhHour)}
+                          </span>
+                        </div>
+                        <div className="h-2.5 w-full rounded-full bg-stone-300 overflow-hidden border border-[#8c6b44]/35">
+                          <div
+                            className="h-full bg-gradient-to-r from-[#8c2d19] to-amber-500 transition-all"
+                            style={{
+                              width: `${canhProgressPct(
+                                activeCityTraining.totalDays,
+                                activeCityTraining.remainingDays,
+                                canhHour
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
                     {branchRows.map((row) => {
-                      const val = barracksBranchQty[row.key] ?? barracksMaxBatch;
+                      const val = barracksBranchQty[row.key] ?? Math.min(barracksMaxBatch, 20);
+                      const isRowSelected = selectedBarracksBranch === row.key;
                       return (
                         <div
                           key={row.key}
-                          className="rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/85 px-3 py-2 space-y-1"
+                          onClick={() => setSelectedBarracksBranch(row.key)}
+                          className={`rounded-xl border px-3 py-2 space-y-1 transition cursor-pointer ${
+                            isRowSelected
+                              ? 'border-[#8c2d19] bg-[#f4e4bc]/95 ring-1 ring-[#8c2d19]/40'
+                              : 'border-[#8c6b44]/35 bg-[#f7eed8]/85 hover:bg-[#f4e4bc]/65'
+                          }`}
                         >
                           <div className="flex items-center justify-between text-xs font-black text-[#261304]">
                             <span>
@@ -1224,9 +1319,10 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                             currentLevel={lv}
                             levelCaps={barLevelCaps}
                             unitLabel="quân"
-                            onChange={(nextVal) =>
-                              setBarracksBranchQty((prev) => ({ ...prev, [row.key]: nextVal }))
-                            }
+                            onChange={(nextVal) => {
+                              setSelectedBarracksBranch(row.key);
+                              setBarracksBranchQty((prev) => ({ ...prev, [row.key]: nextVal }));
+                            }}
                           />
                         </div>
                       );
@@ -1320,20 +1416,20 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                           : 'Giáo'}
                       </div>
                       <div className="text-xs font-semibold text-[#5c3e23]">
-                        Tiến độ: Còn <strong>{activeOrder.daysRemaining}</strong> /{' '}
-                        {activeOrder.totalDays} ngày
+                        Tiến độ: Còn{' '}
+                        <strong>
+                          {formatCanhRemaining(activeOrder.daysRemaining, canhHour)}
+                        </strong>{' '}
+                        / {activeOrder.totalDays} ngày
                       </div>
                       <div className="h-3 w-full rounded-full bg-stone-300 overflow-hidden border border-[#8c6b44]/35">
                         <div
                           className="h-full bg-gradient-to-r from-amber-600 to-orange-500 transition-all"
                           style={{
-                            width: `${Math.min(
-                              100,
-                              Math.round(
-                                ((activeOrder.totalDays - activeOrder.daysRemaining) /
-                                  Math.max(1, activeOrder.totalDays)) *
-                                  100
-                              )
+                            width: `${canhProgressPct(
+                              activeOrder.totalDays,
+                              activeOrder.daysRemaining,
+                              canhHour
                             )}%`,
                           }}
                         />
@@ -1419,8 +1515,10 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                 }));
                 const progressDays = selectedBuilding.farmProgressDays ?? 0;
                 const farmBuff = getSupervisorBuildingBuff('farm', supervisor);
-                const pct = Math.min(100, Math.round((progressDays / 150) * 100));
                 const isPausedFarm = Boolean(selectedBuilding.farmPaused);
+                const effectiveFarmCanh =
+                  progressDays * 12 + (isPausedFarm || assignedWorkers <= 0 ? 0 : canhHour);
+                const pct = Math.min(100, Math.round((effectiveFarmCanh / (150 * 12)) * 100));
 
                 primaryAction = {
                   label: isPausedFarm ? 'Bắt Đầu Canh Tác' : 'Dừng Canh Tác',
@@ -1430,7 +1528,10 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
 
                 bodyContent = (
                   <div className="space-y-2">
-                    <div className="rounded-xl border border-emerald-700/35 bg-[#f7eed8]/85 p-3 text-xs space-y-1">
+                    <div
+                      data-tutorial-target="farm-workers-slider"
+                      className="rounded-xl border border-emerald-700/35 bg-[#f7eed8]/85 p-3 text-xs space-y-1"
+                    >
                       <div className="font-black text-emerald-950 flex items-center justify-between">
                         <span className="flex items-center gap-1.5">
                           <Wheat className="h-3.5 w-3.5 text-emerald-800" />
@@ -1464,8 +1565,11 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
 
                     <div className="rounded-xl border border-emerald-700/35 bg-[#f7eed8]/85 p-3 text-xs space-y-1.5">
                       <div className="flex items-center justify-between font-bold text-[#5c3e23]">
-                        <span>{isPausedFarm ? 'Đang tạm nghỉ' : 'Ngày cấy vụ này'}</span>
-                        <span>{progressDays} ngày</span>
+                        <span>{isPausedFarm ? 'Đang tạm nghỉ' : 'Tiến độ cấy vụ này'}</span>
+                        <span>
+                          {progressDays} ngày
+                          {!isPausedFarm && assignedWorkers > 0 ? ` ${canhHour} canh` : ''}
+                        </span>
                       </div>
                       <div className="h-2.5 w-full rounded-full bg-stone-300 overflow-hidden border border-emerald-800/30">
                         <div
@@ -1774,7 +1878,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                 if (watchtowerTab === 'scout') {
                   primaryAction = activeScout
                     ? {
-                        label: `Đang do thám ${activeScout.targetName} (${activeScout.daysRemaining}/${activeScout.totalDays}N)`,
+                        label: `Đang do thám ${activeScout.targetName} (còn ${formatCanhRemaining(activeScout.daysRemaining, canhHour)})`,
                         disabled: true,
                         tone: 'neutral',
                         onClick: () => {},
@@ -1799,7 +1903,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                 } else {
                   primaryAction = normalTask
                     ? {
-                        label: `Đang đi săn Cấp ${normalTask.tier} (còn ${normalTask.daysRemaining}/${normalTask.totalDays}N)`,
+                        label: `Đang đi săn Cấp ${normalTask.tier} (còn ${formatCanhRemaining(normalTask.daysRemaining, canhHour)})`,
                         disabled: true,
                         tone: 'neutral',
                         onClick: () => {},
@@ -1842,6 +1946,23 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                     </div>
 
                     {watchtowerTab === 'scout' ? (
+                      <div className="space-y-2">
+                        {activeScout && (
+                          <div className="rounded-xl border border-amber-700/45 bg-[#f7eed8]/90 p-2.5 space-y-1 text-xs">
+                            <div className="flex items-center justify-between font-black text-[#8c2d19]">
+                              <span>Đang do thám {activeScout.targetName}</span>
+                              <span>Còn {formatCanhRemaining(activeScout.daysRemaining, canhHour)}</span>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-stone-300 overflow-hidden border border-[#8c6b44]/30">
+                              <div
+                                className="h-full bg-gradient-to-r from-[#8c2d19] to-amber-500 transition-all"
+                                style={{
+                                  width: `${canhProgressPct(activeScout.totalDays, activeScout.daysRemaining, canhHour)}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        )}
                       <div className="rounded-xl border border-[#8c6b44]/35 bg-[#f7eed8]/85 p-2.5 space-y-1.5">
                         {scoutableDistricts.length === 0 ? (
                           <div className="py-4 text-center text-xs font-semibold text-emerald-800">
@@ -1879,8 +2000,25 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                           })
                         )}
                       </div>
+                      </div>
                     ) : (
                       <div className="space-y-2">
+                        {normalTask && (
+                          <div className="rounded-xl border border-emerald-700/45 bg-[#f7eed8]/90 p-2.5 space-y-1 text-xs">
+                            <div className="flex items-center justify-between font-black text-emerald-900">
+                              <span>Đang đi săn Cấp {normalTask.tier}</span>
+                              <span>Còn {formatCanhRemaining(normalTask.daysRemaining, canhHour)}</span>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-stone-300 overflow-hidden border border-emerald-800/30">
+                              <div
+                                className="h-full bg-gradient-to-r from-emerald-600 to-lime-500 transition-all"
+                                style={{
+                                  width: `${canhProgressPct(normalTask.totalDays, normalTask.daysRemaining, canhHour)}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        )}
                         <div className="grid grid-cols-3 gap-1.5">
                           {(
                             [
@@ -1915,7 +2053,7 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
                             </div>
                             <div className="text-[10px] text-[#5c3e23]">
                               {rareTask
-                                ? `${rareTask.leaderName} đang săn (${rareTask.daysRemaining}N)`
+                                ? `${rareTask.leaderName} đang săn (còn ${formatCanhRemaining(rareTask.daysRemaining, canhHour)})`
                                 : `Lĩnh đội: ${generals.find((g) => g.id === chosenLeader)?.name ?? 'Chưa chọn'}`}
                             </div>
                           </div>
@@ -2456,15 +2594,21 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
           }
           allowClear={generalPickerMode === 'supervisor'}
           clearLabel="Bỏ cắt cử"
-          options={generals.map((g) => {
-            const supervised = layout.buildings.find((b) => b.supervisorGeneralId === g.id);
-            return {
-              general: g,
-              badgeText: supervised ? BASE_BUILDING_CATALOG[supervised.type].shortName : 'Rảnh',
-              badgeTone: supervised ? ('emerald' as const) : ('neutral' as const),
-              subLabel: `TL:${g.stats.command} · VN:${g.stats.martial} · TR:${g.stats.intellect}`,
-            };
-          })}
+          options={generals
+            .filter(
+              (g) =>
+                generalPickerMode !== 'supervisor' ||
+                selectedBuilding.type === 'main_hall' ||
+                g.id !== 'le_loi'
+            )
+            .map((g) => {
+              const supervised = layout.buildings.find((b) => b.supervisorGeneralId === g.id);
+              return {
+                general: g,
+                badgeText: supervised ? BASE_BUILDING_CATALOG[supervised.type].shortName : 'Rảnh',
+                badgeTone: supervised ? ('neutral' as const) : ('emerald' as const),
+              };
+            })}
           onSelect={(generalId) => {
             if (generalPickerMode === 'supervisor') {
               onAssignSupervisor(selectedBuilding.id, generalId);

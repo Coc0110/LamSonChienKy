@@ -8,7 +8,6 @@ interface TutorialStepSpec {
   stepNumber: number;
   totalSteps: number;
   title: string;
-  advisorName: string;
   instruction: string;
   hint: string;
   cameraFocus: TutorialCameraFocus | null;
@@ -27,8 +26,8 @@ interface AnchorRect {
 }
 
 const CALLOUT_WIDTH = 316;
-const CALLOUT_EST_HEIGHT = 258;
-const TOTAL_STEPS = 13;
+const CALLOUT_EST_HEIGHT = 248;
+const TOTAL_STEPS = 9;
 
 function rectsOverlap(
   ax: number,
@@ -69,12 +68,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
   const gameStatus = useGameStore((s) => s.gameStatus);
   const cities = useGameStore((s) => s.cities);
   const regionLayouts = useGameStore((s) => s.regionLayouts);
-  const resources = useGameStore((s) => s.resources);
   const isPaused = useGameStore((s) => s.isPaused);
-  const activeWatchtowerScouts = useGameStore((s) => s.activeWatchtowerScouts);
-  const activeNormalHunt = useGameStore((s) => s.activeNormalHunt);
-  const scoutedRegionIds = useGameStore((s) => s.scoutedRegionIds);
-  const pendingRefugees = useGameStore((s) => s.pendingRefugees);
   const pendingMingRaid = useGameStore((s) => s.pendingMingRaid);
   const activeSiegeBattle = useGameStore((s) => s.activeSiegeBattle);
   const activeAmbushBattle = useGameStore((s) => s.activeAmbushBattle);
@@ -97,11 +91,6 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
   const lamSonCityId = lamSonCity?.id || 'lam_son';
   const layout = regionLayouts[lamSonCityId] ?? regionLayouts.lam_son;
 
-  const hasPendingRefugees = useMemo(
-    () => (pendingRefugees ?? []).some((w) => !w.departed && (w.daysRemaining ?? 0) > 0),
-    [pendingRefugees]
-  );
-
   const stepSpec: TutorialStepSpec | null = useMemo(() => {
     if (!layout) return null;
     const buildings = layout.buildings.filter((b) => b.status !== 'destroyed');
@@ -123,19 +112,28 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
       }
     };
 
-    // Helper: hướng dẫn xây dựng 1 công trình mới (mở Xây Dựng -> chọn đúng thẻ phân loại -> chọn công trình -> đặt lên đất trống -> mở tự do khi đang thi công)
+    const closeOpenModalStep = (stepNumber: number, nextObjective: string): TutorialStepSpec => ({
+      stepNumber,
+      totalSteps: TOTAL_STEPS,
+      title: 'Đóng Bảng Công Trình Hiện Tại',
+      instruction: `Hãy bấm nút đóng (✕) ở góc trên bên phải để đóng bảng hiện tại trước khi ${nextObjective}.`,
+      hint: 'Đóng bảng cũ giúp sa bàn thoáng rộng và tránh chồng chéo giao diện.',
+      cameraFocus: { buildingType: null, lockCamera: false },
+      domTargets: ['close-building-modal-btn'],
+      lockOutsideClicks: true,
+    });
+
+    // Helper: hướng dẫn xây dựng 1 công trình mới (đóng bảng cũ nếu đang mở -> mở Xây Dựng -> chọn đúng thẻ phân loại -> chọn công trình -> đặt lên đất trống -> mở tự do khi đang thi công)
     const buildGuidedStructureStep = (opts: {
       stepNumber: number;
-      totalSteps?: number;
       type: BaseBuildingType;
       buildingName: string;
       tabKey: 'production' | 'facility' | 'road';
       tabLabel: string;
-      advisorName: string;
       purposeLine: string;
       existing: BaseBuilding | undefined;
     }): TutorialStepSpec => {
-      const { stepNumber, type, buildingName, tabKey, tabLabel, advisorName, purposeLine, existing } = opts;
+      const { stepNumber, type, buildingName, tabKey, tabLabel, purposeLine, existing } = opts;
 
       // Đang xây dựng -> MỞ KHÓA tương tác để người chơi tự do làm việc khác cho tới khi xây xong
       if (existing && existing.status === 'building') {
@@ -143,13 +141,12 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
           stepNumber,
           totalSteps: TOTAL_STEPS,
           title: `Đang Khởi Công ${buildingName}`,
-          advisorName,
           instruction: isPaused
-            ? `Thợ thuyền đang dựng ${buildingName} (còn ${existing.buildDaysRemaining ?? 1} ngày). Hãy bấm nút "Ngưng" trên thanh thời gian để thời gian trôi tiếp!`
-            : `Thợ thuyền đang gấp rút dựng ${buildingName} (còn ${existing.buildDaysRemaining ?? 1} ngày). Trong lúc chờ hoàn thành, Chúa công có thể tự do quan sát căn cứ hoặc xử lý việc khác.`,
+            ? `Thợ thuyền đang dựng ${buildingName} (còn ${existing.buildDaysRemaining ?? 1} ngày). Hãy bấm nút "Ngưng" trên thanh thời gian để thời gian trôi tiếp.`
+            : `Thợ thuyền đang dựng ${buildingName} (còn ${existing.buildDaysRemaining ?? 1} ngày). Trong lúc chờ hoàn thành, bạn có thể tự do thao tác ở các công trình khác.`,
           hint: isPaused
-            ? 'Nhấn phím Space hoặc bấm nút "Ngưng" ở góc trên bên trái để thời gian tiếp tục chạy.'
-            : `Ngay khi ${buildingName} dựng xong, thần sẽ báo tin để Chúa công vào cắt cử tướng lĩnh!`,
+            ? 'Nhấn phím Space hoặc bấm nút "Ngưng" ở góc trên bên trái để tiếp tục thời gian.'
+            : `Khi ${buildingName} hoàn thành, bước chỉ dẫn tiếp theo sẽ tự động mở.`,
           cameraFocus: { buildingType: null, lockCamera: false },
           domTargets: isPaused ? ['topbar-time-control'] : [],
           lockOutsideClicks: false,
@@ -158,15 +155,19 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         };
       }
 
+      // Chống chèn giao diện: nếu còn bảng công trình khác đang mở, nhắc đóng trước
+      if (active3DSelectedBuildingType) {
+        return closeOpenModalStep(stepNumber, `xây dựng ${buildingName}`);
+      }
+
       // Chưa mở bảng xây dựng
       if (!is3DBuildPaletteOpen) {
         return {
           stepNumber,
           totalSteps: TOTAL_STEPS,
           title: `Xây Dựng ${buildingName}`,
-          advisorName,
-          instruction: `${purposeLine} Hãy bấm nút "Xây Dựng" ở thanh bên trái để mở sổ công trình.`,
-          hint: `Sau khi mở sổ xây dựng, ta sẽ tìm ${buildingName} ở mục "${tabLabel}".`,
+          instruction: `${purposeLine} Hãy bấm nút "Xây Dựng" ở thanh bên trái để mở danh mục công trình.`,
+          hint: `Sau khi mở sổ xây dựng, chọn nhóm "${tabLabel}" để tìm ${buildingName}.`,
           cameraFocus: { buildingType: null, lockCamera: false },
           domTargets: ['dock-build-btn'],
           lockOutsideClicks: true,
@@ -181,9 +182,8 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
           stepNumber,
           totalSteps: TOTAL_STEPS,
           title: `Mở Thẻ "${tabLabel}"`,
-          advisorName,
-          instruction: `${buildingName} nằm trong nhóm "${tabLabel}". Chúa công hãy bấm sang thẻ "${tabLabel}" ở cột bên trái dải xây dựng.`,
-          hint: `Nhóm công trình được chia thành Sản xuất, Cơ sở và Đường để dễ tìm.`,
+          instruction: `${buildingName} nằm trong nhóm "${tabLabel}". Hãy bấm sang thẻ "${tabLabel}" ở cột bên trái dải xây dựng.`,
+          hint: 'Công trình được chia theo 3 nhóm: Sản xuất, Cơ sở và Đường.',
           cameraFocus: { buildingType: null, lockCamera: false },
           domTargets: [`palette-tab-${tabKey}`],
           lockOutsideClicks: true,
@@ -196,7 +196,6 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
           stepNumber,
           totalSteps: TOTAL_STEPS,
           title: `Chọn Công Trình ${buildingName}`,
-          advisorName,
           instruction: `Hãy bấm chọn thẻ "${buildingName}" trong dải công trình bên dưới.`,
           hint: purposeLine,
           cameraFocus: { buildingType: null, lockCamera: false },
@@ -210,9 +209,8 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         stepNumber,
         totalSteps: TOTAL_STEPS,
         title: `Đặt ${buildingName} Lên Đất Trống`,
-        advisorName,
-        instruction: `Hãy di chuyển tới mảnh đất trống xanh trong căn cứ rồi bấm chuột trái để khởi công ${buildingName}.`,
-        hint: 'Chúa công có thể cuộn chuột hoặc nhấn phím R để xoay hướng cửa công trình trước khi đặt.',
+        instruction: `Di chuyển tới mảnh đất trống xanh (không vướng bụi cây) rồi bấm chuột trái để khởi công ${buildingName}.`,
+        hint: 'Nhấn phím R để xoay hướng cửa công trình, hoặc nhấp ra ngoài để đóng chế độ xây dựng.',
         cameraFocus: { buildingType: null, lockCamera: false },
         domTargets: [],
         lockOutsideClicks: false,
@@ -221,15 +219,17 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
 
     // === BƯỚC 1: SỬA CHỮA KHO LƯƠNG ===
     if (foodStorage && foodStorage.hp < foodStorage.maxHp) {
+      if (active3DSelectedBuildingType && active3DSelectedBuildingType !== 'food_storage') {
+        return closeOpenModalStep(1, 'mở Kho Lương');
+      }
       const isModalOpen = active3DSelectedBuildingType === 'food_storage';
       return {
         stepNumber: 1,
         totalSteps: TOTAL_STEPS,
         title: 'Sửa Chữa Kho Lương',
-        advisorName: 'Quân Sư Nguyễn Trãi',
         instruction: isModalOpen
-          ? 'Hãy bấm nút "Sửa chữa công trình" màu xanh bên dưới để gia cố lại mái kho và sàn gỗ.'
-          : 'Khởi đầu tại tư gia, Kho Lương đã dột nát hư hại. Chúa công hãy bấm vào Kho Lương đang sáng lên để sửa chữa ngay.',
+          ? 'Bấm nút "Sửa chữa công trình" màu xanh bên dưới để gia cố lại mái kho và sàn gỗ.'
+          : 'Khởi đầu tại Lam Sơn, Kho Lương đang bị hư hại. Hãy bấm vào Kho Lương đang sáng lên để sửa chữa ngay.',
         hint: 'Kho lương kiên cố giúp nghĩa quân tích trữ thóc gạo an toàn qua mùa mưa bão.',
         cameraFocus: { buildingType: 'food_storage', lockCamera: true },
         domTargets: isModalOpen ? ['repair-building-btn'] : [],
@@ -241,16 +241,18 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
 
     // === BƯỚC 2: SỬA CHỮA KHO BẠC & QUÂN NHU ===
     if (armory && armory.hp < armory.maxHp) {
+      if (active3DSelectedBuildingType && active3DSelectedBuildingType !== 'armory') {
+        return closeOpenModalStep(2, 'mở Kho Bạc & Quân Nhu');
+      }
       const isModalOpen = active3DSelectedBuildingType === 'armory';
       return {
         stepNumber: 2,
         totalSteps: TOTAL_STEPS,
         title: 'Sửa Chữa Kho Bạc & Quân Nhu',
-        advisorName: 'Quân Sư Nguyễn Trãi',
         instruction: isModalOpen
-          ? 'Hãy bấm nút "Sửa chữa công trình" để tu bổ Kho Bạc & Quân Nhu.'
-          : 'Tốt lắm! Tiếp theo hãy bấm chọn Kho Bạc & Quân Nhu bên cạnh để tu sửa nơi cất giữ gỗ, quặng sắt và binh khí.',
-        hint: 'Tu bổ đủ cả hai kho là điều kiện tiên quyết để lập Đại Bản Doanh.',
+          ? 'Bấm nút "Sửa chữa công trình" để tu bổ Kho Bạc & Quân Nhu.'
+          : 'Tiếp theo hãy bấm vào Kho Bạc & Quân Nhu bên cạnh để tu sửa nơi cất giữ gỗ, quặng sắt và binh khí.',
+        hint: 'Tu bổ đủ cả hai kho là điều kiện để lập Đại Bản Doanh Cấp 1.',
         cameraFocus: { buildingType: 'armory', lockCamera: true },
         domTargets: isModalOpen ? ['repair-building-btn'] : [],
         lockOutsideClicks: true,
@@ -262,6 +264,9 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
     // === BƯỚC 3: NÂNG CẤP NHÀ CHÍNH LÊN CẤP 1 ===
     if (mainHall && mainHall.level < 1) {
       const isUpgrading = mainHall.status === 'upgrading';
+      if (!isUpgrading && active3DSelectedBuildingType && active3DSelectedBuildingType !== 'main_hall') {
+        return closeOpenModalStep(3, 'mở Nhà Chính');
+      }
       const isModalOpen = active3DSelectedBuildingType === 'main_hall';
       return {
         stepNumber: 3,
@@ -269,16 +274,15 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
         title: isUpgrading
           ? 'Đang Lập Đại Bản Doanh (Cấp 1)'
           : 'Lập Đại Bản Doanh Cấp 1',
-        advisorName: 'Bình Định Vương Lê Lợi',
         instruction: isUpgrading
           ? isPaused
-            ? `Thợ xây đang dựng Đại Bản Doanh (còn ${mainHall.buildDaysRemaining ?? 1} ngày). Hãy bấm nút "Ngưng" để thời gian chạy tiếp!`
-            : `Thợ xây đang dựng Đại Bản Doanh (còn ${mainHall.buildDaysRemaining ?? 1} ngày). Chúa công có thể tự do quan sát căn cứ trong lúc chờ hoàn tất.`
+            ? `Thợ xây đang dựng Đại Bản Doanh (còn ${mainHall.buildDaysRemaining ?? 1} ngày). Hãy bấm nút "Ngưng" để thời gian chạy tiếp.`
+            : `Thợ xây đang dựng Đại Bản Doanh (còn ${mainHall.buildDaysRemaining ?? 1} ngày). Bạn có thể tự do quan sát căn cứ trong lúc chờ hoàn tất.`
           : isModalOpen
-          ? 'Mọi điều kiện đã đủ! Hãy bấm nút "Lập Đại Bản Doanh" ở chân bảng để khởi công.'
-          : 'Hai kho đã vững vàng! Hãy bấm vào Nhà Sàn Chúa Công ở giữa trại để chính thức lập Đại Bản Doanh Lam Sơn.',
+          ? 'Mọi điều kiện đã đủ! Bấm nút "Lập Đại Bản Doanh" ở chân bảng để khởi công.'
+          : 'Hai kho đã vững vàng! Hãy bấm vào Nhà Chính ở giữa trại để chính thức lập Đại Bản Doanh Lam Sơn.',
         hint: isUpgrading
-          ? 'Nhấn phím Space bất cứ lúc nào để tạm ngưng hoặc tiếp tục dòng thời gian.'
+          ? 'Nhấn phím Space bất cứ lúc nào để tạm ngưng hoặc tiếp tục thời gian.'
           : 'Đại Bản Doanh Cấp 1 mở khóa Đồn Điền, Lò Rèn, Trại Luyện Binh, Chòi Canh và Cổng Thành.',
         cameraFocus: isUpgrading
           ? { buildingType: null, lockCamera: false }
@@ -300,31 +304,32 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
     if (!farm || farm.status === 'building') {
       return buildGuidedStructureStep({
         stepNumber: 4,
-        totalSteps: TOTAL_STEPS,
         type: 'farm',
         buildingName: 'Đồn Điền',
         tabKey: 'production',
         tabLabel: 'Sản xuất',
-        advisorName: 'Quân Sư Nguyễn Trãi',
         purposeLine: 'Binh mã chưa động, lương thảo đi trước! Trước hết cần mở Đồn Điền trồng lúa nuôi quân.',
         existing: farm,
       });
     }
 
-    // === BƯỚC 5: CẮT CỬ TƯỚNG (CHỈ RÕ CHỈ SỐ -> LỌC -> SÁNG THẺ -> LẬT XEM -> CHỌN) & CANH TÁC VỤ ĐẦU TIÊN ===
+    // === BƯỚC 5: HƯỚNG DẪN CẮT CỬ TƯỚNG & CANH TÁC VỤ ĐẦU (CHỈ HƯỚNG DẪN 1 LẦN TẠI ĐỒN ĐIỀN) ===
     if (!farm.supervisorGeneralId || !tutorialAcks.farmExplained) {
+      if (active3DSelectedBuildingType && active3DSelectedBuildingType !== 'farm' && !isGeneralPickerOpen) {
+        return closeOpenModalStep(5, 'mở Đồn Điền');
+      }
       const isModalOpen = active3DSelectedBuildingType === 'farm';
+
       if (!farm.supervisorGeneralId) {
         // 5A: Trong bảng Đồn Điền, chỉ rõ khung Bổ Trợ (Mưu Lược) trước khi bấm Cắt cử
         if (isModalOpen && !tutorialAcks.supervisorStatExplained && !isGeneralPickerOpen) {
           return {
             stepNumber: 5,
             totalSteps: TOTAL_STEPS,
-            title: 'Xem Chỉ Số Công Trình Cần Trước Khi Cắt Cử',
-            advisorName: 'Quân Sư Nguyễn Trãi',
+            title: 'Xem Chỉ Số Công Trình Cần',
             instruction:
-              'Trước khi cắt cử tướng, Chúa công hãy nhìn vào khung "Bổ Trợ (Mưu Lược)" bên trái! Mỗi công trình cần một sở trường riêng — Đồn Điền cần tướng có Mưu Lược cao để tăng sản lượng thu hoạch mùa vụ.',
-            hint: 'Về sau: Lò Rèn cần Mưu Lược, Trại Luyện Binh cần Võ Nghệ, còn Chòi Canh & Cổng Thành cần Thống Lĩnh.',
+              'Nhìn khung "Bổ Trợ (Mưu Lược)" bên trái: mỗi công trình cần một chỉ số riêng — Đồn Điền cần tướng có Mưu Lược cao để tăng sản lượng thu hoạch mùa vụ.',
+            hint: 'Về sau: Lò Rèn cần Mưu Lược, Trại Luyện Binh cần Võ Nghệ, Chòi Canh & Cổng Thành cần Thống Lĩnh.',
             cameraFocus: { buildingType: 'farm', lockCamera: true },
             domTargets: ['building-stat-hint'],
             lockOutsideClicks: true,
@@ -333,17 +338,16 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
           };
         }
 
-        // 5C: Bên trong bảng Chọn Tướng — chỉ tận tay Lọc chỉ số -> Nhấn 1 lần sáng thẻ -> Bấm nút Lật -> Nhấn lần 2 chốt chọn!
+        // 5C: Bên trong bảng Chọn Tướng — Lọc -> Nhấn 1 lần sáng thẻ -> Bấm icon Lật -> Nhấn lần 2 xác nhận
         if (isGeneralPickerOpen) {
           if (pickerTutorialStage.sortStat !== 'intellect') {
             return {
               stepNumber: 5,
               totalSteps: TOTAL_STEPS,
               title: 'Lọc Danh Tướng Theo Mưu Lược',
-              advisorName: 'Quân Sư Nguyễn Trãi',
               instruction:
-                'Đồn Điền cần Mưu Lược! Chúa công hãy bấm nút lọc "Mưu Lược" ở phía trên để xếp những vị tướng Mưu Lược cao nhất lên hàng đầu.',
-              hint: 'Ba nút phía trên cho phép lọc nhanh theo Thống Lĩnh, Võ Nghệ hoặc Mưu Lược tùy công trình.',
+                'Bấm nút lọc "Mưu Lược" ở phía trên để xếp những vị tướng có Mưu Lược cao nhất lên hàng đầu (Lê Lợi mặc định trấn giữ Nhà Chính).',
+              hint: 'Ba nút lọc phía trên dùng chung cho mọi công trình. Nhãn xanh lá là tướng đang rảnh.',
               cameraFocus: { buildingType: 'farm', lockCamera: true },
               domTargets: ['picker-filter-intellect'],
               lockOutsideClicks: true,
@@ -353,11 +357,10 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
             return {
               stepNumber: 5,
               totalSteps: TOTAL_STEPS,
-              title: 'Nhấn 1 Lần Để Chọn Sáng Thẻ Tướng',
-              advisorName: 'Quân Sư Nguyễn Trãi',
+              title: 'Nhấn 1 Lần Để Xem Trước Thẻ Tướng',
               instruction:
-                'Hãy nhấn 1 lần vào thẻ vị tướng đầu tiên! Lần nhấn đầu chỉ làm sáng viền thẻ và hiện nút Lật ở góc trên bên phải để Chúa công kiểm tra chỉ số trước khi quyết định.',
-              hint: 'Nhấn 1 lần = xem trước (sáng viền); nhấn thêm 1 lần nữa mới xác nhận cắt cử.',
+                'Nhấn 1 lần vào thẻ vị tướng đầu tiên: thẻ sẽ sáng viền và hiện biểu tượng xoay ở góc trên bên phải để bạn lật xem chỉ số.',
+              hint: 'Nhấn 1 lần để chọn sáng, nhấn thêm lần nữa mới xác nhận cắt cử.',
               cameraFocus: { buildingType: 'farm', lockCamera: true },
               domTargets: ['picker-first-card'],
               lockOutsideClicks: false,
@@ -367,11 +370,10 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
             return {
               stepNumber: 5,
               totalSteps: TOTAL_STEPS,
-              title: 'Bấm Nút Lật Xem Chỉ Số Mặt Sau',
-              advisorName: 'Quân Sư Nguyễn Trãi',
+              title: 'Bấm Biểu Tượng Xoay Để Lật Thẻ',
               instruction:
-                'Thẻ đã sáng viền! Hãy bấm nút "Lật" ở góc trên bên phải thẻ để xem rõ ba chỉ số Thống Lĩnh, Võ Nghệ và Mưu Lược ở mặt sau.',
-              hint: 'Lật thẻ giúp so sánh chính xác sở trường từng danh tướng trước khi giao trọng trách.',
+                'Bấm biểu tượng xoay (↻) ở góc trên bên phải thẻ đang sáng để lật mặt sau xem 3 chỉ số Thống Lĩnh, Võ Nghệ và Mưu Lược.',
+              hint: 'Chỉ số chỉ hiện ở mặt sau thẻ bài để giữ giao diện gọn gàng.',
               cameraFocus: { buildingType: 'farm', lockCamera: true },
               domTargets: ['picker-card-flip-btn'],
               lockOutsideClicks: true,
@@ -381,256 +383,109 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
             stepNumber: 5,
             totalSteps: TOTAL_STEPS,
             title: 'Nhấn Lần Nữa Để Xác Nhận Cắt Cử',
-            advisorName: 'Quân Sư Nguyễn Trãi',
             instruction:
-              'Tuyệt vời! Sau khi đã xem rõ chỉ số, Chúa công chỉ cần nhấn thêm 1 lần nữa vào thẻ đang sáng này để chính thức cắt cử tướng về giám sát Đồn Điền.',
-            hint: 'Nếu muốn đổi sang tướng khác, cứ nhấn 1 lần vào thẻ tướng khác để so sánh.',
+              'Sau khi kiểm tra chỉ số mặt sau, nhấn thêm 1 lần nữa vào thẻ đang sáng này để chính thức cắt cử tướng giám sát Đồn Điền.',
+            hint: 'Các công trình xây sau (Lò Rèn, Trại Luyện Binh, Chòi Canh, Cổng Thành) đều cắt cử tương tự.',
             cameraFocus: { buildingType: 'farm', lockCamera: true },
             domTargets: ['picker-previewed-card'],
             lockOutsideClicks: false,
           };
         }
 
-        // 5B: Bấm mở Đồn Điền hoặc bấm nút Cắt cử
+        // 5B: Mở Đồn Điền hoặc bấm Cắt cử
         return {
           stepNumber: 5,
           totalSteps: TOTAL_STEPS,
           title: 'Cắt Cử Tướng Giám Sát Đồn Điền',
-          advisorName: 'Quân Sư Nguyễn Trãi',
           instruction: isModalOpen
-            ? 'Nay đã biết Đồn Điền cần Mưu Lược, Chúa công hãy bấm nút "Cắt cử" bên trái để mở sổ danh tướng!'
-            : 'Đồn Điền đã hoàn thành! Hãy bấm mở Đồn Điền để xem chỉ số bổ trợ và cắt cử danh tướng giám sát (click nhanh sẽ mở công trình ngay, ngay cả khi đang mở bảng xây dựng).',
-          hint: 'Muốn di dời công trình khi đang mở bảng xây dựng, chỉ cần nhấn giữ chuột vào công trình đó nửa giây.',
+            ? 'Bấm nút "Cắt cử" bên trái để chọn vị tướng có Mưu Lược cao trông coi Đồn Điền.'
+            : 'Đồn Điền đã dựng xong! Hãy bấm vào Đồn Điền để xem chỉ số bổ trợ và cắt cử tướng giám sát.',
+          hint: 'Click nhanh mở công trình; nhấn giữ chuột nửa giây trên công trình nếu muốn di dời.',
           cameraFocus: { buildingType: 'farm', lockCamera: true },
           domTargets: isModalOpen ? ['assign-supervisor-btn'] : [],
           lockOutsideClicks: true,
         };
       }
 
+      // 5D: Hướng dẫn kéo thả chọn số lượng nông đinh & giải thích 2 vụ mùa
       const isPausedFarm = Boolean(farm.farmPaused);
       return {
         stepNumber: 5,
         totalSteps: TOTAL_STEPS,
-        title: 'Canh Tác Vụ Đầu Tiên & Hai Vụ Mùa',
-        advisorName: 'Quân Sư Nguyễn Trãi',
-        instruction:
-          'Đồn điền đã có tướng chỉ huy và nông đinh xuống đồng! Thưa Chúa công, đất Thanh Hóa mỗi năm có hai đại vụ thu hoạch: Vụ Chiêm vào rằm tháng Năm (15/5) và Vụ Mùa vào rằm tháng Mười (15/10). Giữ đều nông đinh cấy hái suốt mùa, tới ngày gặt kho lương sẽ đầy ắp!',
-        hint: 'Khi thiếu tráng đinh, nghĩa quân rảnh rỗi sẽ tự động ra đồng cấy lúa theo kế sách "Ngụ binh ư nông".',
+        title: 'Kéo Chọn Nông Đinh & Canh Tác Vụ Đầu',
+        instruction: isModalOpen
+          ? 'Kéo chấm tròn trên thanh "Nông đinh canh tác" để chỉnh số người làm ruộng (tối đa 15 người ở Cấp 1; các vạch C2–C4 mở khi nâng cấp). Đất Thanh Hóa có 2 đại vụ mỗi năm: Vụ Chiêm (15/5) và Vụ Mùa (15/10). Chỉnh xong hãy bấm "Khởi Canh Vụ Đầu Tiên".'
+          : 'Mở lại Đồn Điền để chỉnh số nông đinh canh tác cho vụ đầu tiên.',
+        hint: 'Thanh trượt có chia mốc cấp độ này cũng dùng để chọn sản lượng ở Lò Rèn và Trại Luyện Binh.',
         cameraFocus: { buildingType: 'farm', lockCamera: true },
-        domTargets: isModalOpen && isPausedFarm ? ['building-primary-action-btn'] : [],
+        domTargets: isModalOpen ? ['farm-workers-slider'] : [],
         lockOutsideClicks: true,
-        actionLabel: isPausedFarm ? 'Bắt Đầu Canh Tác Vụ Đầu' : 'Khởi Canh Vụ Đầu Tiên',
-        onAction: () => {
-          if (farm.farmPaused) {
-            toggleFarm3DActive(lamSonCityId, farm.id);
-          }
-          markTutorialAck('farmExplained');
-        },
+        actionLabel: isModalOpen
+          ? isPausedFarm
+            ? 'Bắt Đầu Canh Tác Vụ Đầu'
+            : 'Khởi Canh Vụ Đầu Tiên'
+          : undefined,
+        onAction: isModalOpen
+          ? () => {
+              if (farm.farmPaused) {
+                toggleFarm3DActive(lamSonCityId, farm.id);
+              }
+              markTutorialAck('farmExplained');
+            }
+          : undefined,
       };
     }
 
-    // === BƯỚC 6: XÂY DỰNG LÒ RÈN ===
+    // === BƯỚC 6: XÂY DỰNG LÒ RÈN (SAU KHI XÂY XONG TỰ DO CẮT CỬ & ĐÚC BINH KHÍ) ===
     if (!forge || forge.status === 'building') {
       return buildGuidedStructureStep({
         stepNumber: 6,
-        totalSteps: TOTAL_STEPS,
         type: 'forge',
         buildingName: 'Lò Rèn',
         tabKey: 'production',
         tabLabel: 'Sản xuất',
-        advisorName: 'Quân Sư Nguyễn Trãi',
-        purposeLine: 'Lương thảo đã yên, nay cần dựng Lò Rèn bí mật để đúc gươm giáo và giáp trụ cho nghĩa quân.',
+        purposeLine: 'Dựng Lò Rèn để đúc Kiếm, Giáo, Cung và Giáp trụ trang bị cho nghĩa quân.',
         existing: forge,
       });
     }
 
-    // === BƯỚC 7: CẮT CỬ TƯỚNG & RÈN MẺ ĐẦU TIÊN (GIẢI THÍCH TÁC DỤNG BINH KHÍ) ===
-    const hasStartedForging = Boolean(forge.activeForgeOrder) || resources.weapons > 150 || resources.clothes > 60;
-    if (!forge.supervisorGeneralId || !hasStartedForging) {
-      const isModalOpen = active3DSelectedBuildingType === 'forge';
-      if (!forge.supervisorGeneralId) {
-        return {
-          stepNumber: 7,
-          totalSteps: TOTAL_STEPS,
-          title: 'Cắt Cử Tướng Trông Coi Lò Rèn',
-          advisorName: 'Quân Sư Nguyễn Trãi',
-          instruction: isModalOpen
-            ? 'Hãy bấm nút "Cắt cử" bên trái để giao một vị tướng trông coi lò rèn (tướng Mưu Lược cao giúp đúc nhanh, nhiều binh khí và giảm khói lửa lộ dấu quân Minh).'
-            : 'Lò Rèn đã nổi lửa! Chúa công hãy bấm mở Lò Rèn để cắt cử tướng giám sát và rèn mẻ binh khí đầu tiên.',
-          hint: 'Khói lò rèn liên tục có thể khiến mật thám nhà Minh chú ý nếu thiếu tướng tài che giấu.',
-          cameraFocus: { buildingType: 'forge', lockCamera: true },
-          domTargets: isModalOpen ? ['assign-supervisor-btn'] : [],
-          lockOutsideClicks: true,
-        };
-      }
-
-      return {
-        stepNumber: 7,
-        totalSteps: TOTAL_STEPS,
-        title: 'Đúc Mẻ Binh Khí Đầu Tiên',
-        advisorName: 'Quân Sư Nguyễn Trãi',
-        instruction: isModalOpen
-          ? 'Nghĩa quân ra trận không thể tay không đánh giặc! Binh khí (Kiếm, Giáo, Cung, Giáp trụ) là trang bị bắt buộc mỗi khi thao luyện tân binh và nâng cấp Tinh Nhuệ. Hãy bấm "Bắt Đầu Đúc" để ra lò mẻ binh khí đầu tiên!'
-          : 'Hãy bấm mở Lò Rèn và khởi động mẻ đúc binh khí đầu tiên cho nghĩa quân.',
-        hint: 'Lò Rèn Cấp 1 có thể đúc Kiếm và Giáp Trụ; nâng cấp Lò Rèn về sau sẽ mở thêm Cung và Giáo.',
-        cameraFocus: { buildingType: 'forge', lockCamera: true },
-        domTargets: isModalOpen ? ['building-primary-action-btn'] : [],
-        lockOutsideClicks: true,
-      };
-    }
-
-    // === BƯỚC 8: XÂY DỰNG TRẠI LUYỆN BINH ===
+    // === BƯỚC 7: XÂY DỰNG TRẠI LUYỆN BINH ===
     if (!barracks || barracks.status === 'building') {
       return buildGuidedStructureStep({
-        stepNumber: 8,
-        totalSteps: TOTAL_STEPS,
+        stepNumber: 7,
         type: 'barracks',
         buildingName: 'Trại Luyện Binh',
         tabKey: 'facility',
         tabLabel: 'Cơ sở',
-        advisorName: 'Tướng Quân Lê Lai',
-        purposeLine: 'Đã có lương ăn và gươm giáo, giờ cần lập Trại Luyện Binh để rèn tráng đinh thành nghĩa binh tinh nhuệ.',
+        purposeLine: 'Lập Trại Luyện Binh để rèn tráng đinh thành Đao Khiên, Trường Giáo, Cung Nỏ và Tinh Nhuệ.',
         existing: barracks,
       });
     }
 
-    // === BƯỚC 9: CẮT CỬ TƯỚNG & THAO LUYỆN TẠI TRẠI LUYỆN BINH ===
-    const hasTrained = Boolean(lamSonCity?.training) || resources.troops > 70;
-    if (!barracks.supervisorGeneralId || !hasTrained) {
-      const isModalOpen = active3DSelectedBuildingType === 'barracks';
-      if (!barracks.supervisorGeneralId) {
-        return {
-          stepNumber: 9,
-          totalSteps: TOTAL_STEPS,
-          title: 'Cắt Cử Tướng Chỉ Huy Trại Luyện Binh',
-          advisorName: 'Tướng Quân Lê Lai',
-          instruction: isModalOpen
-            ? 'Hãy bấm nút "Cắt cử" bên trái để chọn mãnh tướng Võ Nghệ cao (như Lê Lai, Lê Sát) làm giáo đầu huấn luyện nghĩa quân.'
-            : 'Trại Luyện Binh đã dựng xong! Hãy bấm vào Trại Luyện Binh để cắt cử tướng giám sát và mở đợt thao luyện đầu tiên.',
-          hint: 'Tướng Võ Nghệ càng cao giúp tăng thêm số binh huấn luyện mỗi đợt và tiết kiệm ngân khố khi tinh tuyển Tinh Nhuệ.',
-          cameraFocus: { buildingType: 'barracks', lockCamera: true },
-          domTargets: isModalOpen ? ['assign-supervisor-btn'] : [],
-          lockOutsideClicks: true,
-        };
-      }
-
-      return {
-        stepNumber: 9,
-        totalSteps: TOTAL_STEPS,
-        title: 'Thao Luyện Đợt Nghĩa Binh Đầu Tiên',
-        advisorName: 'Tướng Quân Lê Lai',
-        instruction: isModalOpen
-          ? 'Từ nay mọi việc chiêu luyện binh sĩ đều thực hiện ngay tại Trại Luyện Binh! Hãy bấm nút "Bắt Đầu Luyện Binh" bên dưới rồi chọn tướng và binh chủng để khởi luyện.'
-          : 'Hãy bấm vào Trại Luyện Binh để mở bảng thao luyện đợt quân đầu tiên.',
-        hint: 'Mỗi Trại Luyện Binh hoạt động cũng sẽ cử thêm một đội lính tuần tra giữ an ninh quanh căn cứ.',
-        cameraFocus: { buildingType: 'barracks', lockCamera: true },
-        domTargets: isModalOpen ? ['building-primary-action-btn'] : [],
-        lockOutsideClicks: true,
-      };
-    }
-
-    // === BƯỚC 10: XÂY DỰNG CHÒI CANH ===
+    // === BƯỚC 8: XÂY DỰNG CHÒI CANH ===
     if (!watchtower || watchtower.status === 'building') {
       return buildGuidedStructureStep({
-        stepNumber: 10,
-        totalSteps: TOTAL_STEPS,
+        stepNumber: 8,
         type: 'watchtower',
         buildingName: 'Chòi Canh',
         tabKey: 'facility',
         tabLabel: 'Cơ sở',
-        advisorName: 'Quân Sư Nguyễn Trãi',
-        purposeLine: 'Biết địch biết ta, trăm trận trăm thắng! Hãy dựng Chòi Canh để do thám vùng quanh Lam Sơn và phái quân đi săn kiếm thêm gỗ, quặng, lương thảo.',
+        purposeLine: 'Dựng Chòi Canh để do thám các huyện quanh Lam Sơn và phái đội đi săn kiếm thêm tài nguyên.',
         existing: watchtower,
       });
     }
 
-    // === BƯỚC 11: CẮT CỬ TƯỚNG & DO THÁM / ĐI SĂN TẠI CHÒI CANH ===
-    const hasWatchtowerAction =
-      Object.keys(activeWatchtowerScouts).length > 0 ||
-      Object.keys(activeNormalHunt).length > 0 ||
-      Object.keys(scoutedRegionIds).length > 0;
-    if (!watchtower.supervisorGeneralId || !hasWatchtowerAction) {
-      const isModalOpen = active3DSelectedBuildingType === 'watchtower';
-      if (!watchtower.supervisorGeneralId) {
-        return {
-          stepNumber: 11,
-          totalSteps: TOTAL_STEPS,
-          title: 'Cắt Cử Tướng Trấn Giữ Chòi Canh',
-          advisorName: 'Quân Sư Nguyễn Trãi',
-          instruction: isModalOpen
-            ? 'Hãy bấm "Cắt cử" bên trái để giao một vị tướng Thống Lĩnh cao phụ trách Chòi Canh.'
-            : 'Chòi Canh đã dựng cao! Hãy bấm mở Chòi Canh để cắt cử tướng giám sát và phái đội do thám đầu tiên.',
-          hint: 'Chòi Canh phải có tướng giám sát mới có thể điều phối đội đi săn và rút ngắn ngày trinh sát.',
-          cameraFocus: { buildingType: 'watchtower', lockCamera: true },
-          domTargets: isModalOpen ? ['assign-supervisor-btn'] : [],
-          lockOutsideClicks: true,
-        };
-      }
-
-      return {
-        stepNumber: 11,
-        totalSteps: TOTAL_STEPS,
-        title: 'Phái Đội Do Thám Huyện Lân Cận',
-        advisorName: 'Quân Sư Nguyễn Trãi',
-        instruction: isModalOpen
-          ? 'Hãy bấm nút "Bắt Đầu Do Thám" bên dưới (hoặc chuyển sang thẻ Đi Săn & Bảo Vật để phái đội săn bắn). Mở rộng tầm nhìn giúp ta nắm rõ thực lực thành địch và mở đường giao thương!'
-          : 'Hãy bấm mở Chòi Canh để cử đội do thám đầu tiên ra các huyện giáp ranh.',
-        hint: 'Nâng cấp Chòi Canh lên cấp cao hơn sẽ mở khóa đi săn Gỗ, Quặng và săn Bảo Vật Hiếm (Cấp 4).',
-        cameraFocus: { buildingType: 'watchtower', lockCamera: true },
-        domTargets: isModalOpen ? ['building-primary-action-btn'] : [],
-        lockOutsideClicks: true,
-      };
-    }
-
-    // === BƯỚC 12: XÂY DỰNG CỔNG THÀNH ===
+    // === BƯỚC 9: XÂY DỰNG CỔNG THÀNH ===
     if (!gate || gate.status === 'building') {
       return buildGuidedStructureStep({
-        stepNumber: 12,
-        totalSteps: TOTAL_STEPS,
+        stepNumber: 9,
         type: 'gate',
         buildingName: 'Cổng Thành',
         tabKey: 'road',
         tabLabel: 'Đường',
-        advisorName: 'Bình Định Vương Lê Lợi',
-        purposeLine: 'Căn cứ vẫn còn bỏ ngỏ lối vào! Hãy dựng Cổng Thành ở mục "Đường" để lập cửa ải phòng thủ và mở lối đón các đoàn lưu dân quy phụ.',
+        purposeLine: 'Dựng Cổng Thành ở mục "Đường" để lập cửa ải phòng thủ và mở lối đón các đoàn lưu dân quy phụ.',
         existing: gate,
       });
-    }
-
-    // === BƯỚC 13: CẮT CỬ TƯỚNG & CHIÊU TẬP LƯU DÂN TẠI CỔNG THÀNH ===
-    if (!gate.supervisorGeneralId || (!tutorialAcks.gateExplained && !hasPendingRefugees)) {
-      const isModalOpen = active3DSelectedBuildingType === 'gate';
-      if (!gate.supervisorGeneralId) {
-        return {
-          stepNumber: 13,
-          totalSteps: TOTAL_STEPS,
-          title: 'Cắt Cử Tướng Trấn Giữ Cổng Thành',
-          advisorName: 'Bình Định Vương Lê Lợi',
-          instruction: isModalOpen
-            ? 'Hãy bấm "Cắt cử" bên trái để chọn vị tướng trấn thủ Cổng Thành — giúp giảm lương cứu tế và chiêu mộ thêm tráng phu mỗi đợt đón lưu dân.'
-            : 'Cổng Thành đã sừng sững dựng lên! Hãy bấm chọn Cổng Thành để cắt cử tướng trấn ải và chiêu tập lưu dân.',
-          hint: 'Khi có Cổng Thành, cứ ngày 10 và 24 hàng tháng dân tị nạn khắp vùng sẽ tự tìm về trước cổng đầu quân.',
-          cameraFocus: { buildingType: 'gate', lockCamera: true },
-          domTargets: isModalOpen ? ['assign-supervisor-btn'] : [],
-          lockOutsideClicks: true,
-        };
-      }
-
-      return {
-        stepNumber: 13,
-        totalSteps: TOTAL_STEPS,
-        title: 'Chiêu Tập & Thu Nhận Lưu Dân',
-        advisorName: 'Bình Định Vương Lê Lợi',
-        instruction: isModalOpen
-          ? 'Cổng Thành là nơi tiếp đón nhân tâm thiên hạ! Chúa công hãy bấm "Chiêu Tập Lưu Dân" bên dưới để phái người đón dân nghèo lánh nạn giặc Minh về căn cứ (nhớ xây thêm Nhà Dân để đủ chỗ ở nhé).'
-          : 'Hãy bấm mở Cổng Thành để phát lệnh chiêu tập đoàn lưu dân đầu tiên về Lam Sơn.',
-        hint: 'Xây thêm Nhà Dân không chỉ tăng sức chứa nhân khẩu mà còn khiến dân làng đi lại nhộn nhịp hơn trong căn cứ.',
-        cameraFocus: { buildingType: 'gate', lockCamera: true },
-        domTargets: isModalOpen ? ['building-primary-action-btn'] : [],
-        lockOutsideClicks: true,
-        actionLabel: resources.food < 20 ? 'Đã Hiểu & Tiếp Tục' : undefined,
-        onAction: resources.food < 20 ? () => markTutorialAck('gateExplained') : undefined,
-      };
     }
 
     // === HOÀN TẤT ===
@@ -638,10 +493,9 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
       stepNumber: TOTAL_STEPS,
       totalSteps: TOTAL_STEPS,
       title: 'Khởi Nghiệp Thành Công!',
-      advisorName: 'Quân Sư Nguyễn Trãi',
       instruction:
-        'Chúc mừng Chúa công đã dựng đủ nền móng Đại Bản Doanh Lam Sơn: từ đồng lúa hai vụ, lò rèn binh khí, trại luyện binh, chòi canh do thám đến cổng thành đón dân! Hãy bấm hoàn tất để mở bảng Quân Vụ theo dõi chặng đường Phất Cờ Khởi Nghĩa.',
-      hint: 'Chúa công cũng có thể tự tay lát Đường Đất nối các công trình và xây thêm Nhà Dân để căn cứ ngày càng phồn thịnh.',
+        'Đại Bản Doanh Lam Sơn đã đủ nền móng: Đồn Điền, Lò Rèn, Trại Luyện Binh, Chòi Canh và Cổng Thành! Bạn có thể tự do cắt cử tướng, đúc binh khí, luyện binh ngay tại Trại Luyện Binh, do thám vùng quanh và đón lưu dân. Bấm hoàn tất để mở bảng Quân Vụ.',
+      hint: 'Bạn cũng có thể lát Đường Đất nối công trình và xây thêm Nhà Dân để căn cứ nhộn nhịp hơn.',
       cameraFocus: { buildingType: null, lockCamera: false },
       domTargets: [],
       lockOutsideClicks: false,
@@ -650,7 +504,6 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
     };
   }, [
     layout,
-    lamSonCity,
     lamSonCityId,
     activeRegion3D,
     is3DBuildPaletteOpen,
@@ -661,14 +514,6 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
     pickerTutorialStage,
     tutorialAcks,
     isPaused,
-    hasPendingRefugees,
-    resources.troops,
-    resources.weapons,
-    resources.clothes,
-    resources.food,
-    activeWatchtowerScouts,
-    activeNormalHunt,
-    scoutedRegionIds,
     setActiveRegion3D,
     markTutorialAck,
     toggleFarm3DActive,
@@ -1029,9 +874,6 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
               <div className="text-xs font-black text-[#4a260a] flex items-center gap-1">
                 <Sparkles size={12} className="text-amber-600 shrink-0" />
                 <span>{stepSpec.title}</span>
-              </div>
-              <div className="mt-0.5 text-[10px] font-bold text-[#8c2d19]">
-                {stepSpec.advisorName} khuyên:
               </div>
               <p className="mt-1 text-[11px] leading-relaxed text-[#2e1705]">
                 {stepSpec.instruction}

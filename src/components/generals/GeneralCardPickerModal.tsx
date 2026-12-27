@@ -226,14 +226,6 @@ export const GeneralCardPickerModal: React.FC<GeneralCardPickerModalProps> = ({
               {displayed.map(({ general, badgeText, badgeTone }, idx) => {
                 const isPreviewed = previewGeneralId === general.id;
                 const isCurrentAssigned = general.id === selectedGeneralId;
-                const statPill = sortStat
-                  ? `${STAT_FILTERS.find((f) => f.key === sortStat)?.label}: ${general.stats[sortStat]}`
-                  : undefined;
-                const combinedBadge = statPill
-                  ? badgeText
-                    ? `${statPill} · ${badgeText}`
-                    : statPill
-                  : badgeText;
 
                 return (
                   <GeneralCardTile
@@ -243,6 +235,7 @@ export const GeneralCardPickerModal: React.FC<GeneralCardPickerModalProps> = ({
                     selected={isPreviewed || isCurrentAssigned}
                     flipped={Boolean(flippedMap[general.id])}
                     showFlipButton={isPreviewed}
+                    hideFlipHint
                     onToggleFlip={() => handleToggleFlip(general.id)}
                     cardTutorialTarget={
                       isPreviewed
@@ -253,8 +246,8 @@ export const GeneralCardPickerModal: React.FC<GeneralCardPickerModalProps> = ({
                     }
                     flipTutorialTarget={isPreviewed ? 'picker-card-flip-btn' : undefined}
                     confirmHint={isPreviewed ? 'Nhấn lần nữa để chọn' : undefined}
-                    badgeText={combinedBadge}
-                    badgeTone={sortStat ? 'amber' : badgeTone}
+                    badgeText={badgeText}
+                    badgeTone={badgeTone}
                     onClick={() => handleCardPress(general.id)}
                   />
                 );
