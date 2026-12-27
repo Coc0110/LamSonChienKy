@@ -11,6 +11,7 @@ import {
   loadCustomTerrainGrid,
 } from '../data/terrainGrid';
 import type { TerrainType } from '../types/terrain';
+import { getMeadowBumpTexture } from './region3DModels';
 import { isTerrainColorMapReady, preloadTerrainColorMap, sampleTerrainColorMap } from './terrainColorMap';
 
 if (typeof window !== 'undefined') {
@@ -495,7 +496,9 @@ export function createThanhHoa3DWorld(
   basePctY: number,
   initialHiddenKeys?: Set<string>,
   exploredIds?: Set<string>,
+  options?: { isIntegratedGPU?: boolean },
 ): ThanhHoaWorldResult {
+  const isIntegratedGPU = Boolean(options?.isIntegratedGPU);
   loadCustomTerrainGrid();
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -715,9 +718,20 @@ export function createThanhHoa3DWorld(
 
   terrainGeo.computeVertexNormals();
 
-  // MeshLambertMaterial (vertex-lit) cuts per-pixel fragment cost ~60% on integrated GPUs (Intel Iris Xe) while keeping crisp receiveShadow
-  const terrainMat = new THREE.MeshLambertMaterial({
+  // Giữ nguyên độ nổi cỏ đồng cỏ tự nhiên (normalMap) cho mặt đất đẹp như bản gốc
+  const bumpTex = getMeadowBumpTexture().clone();
+  bumpTex.wrapS = THREE.RepeatWrapping;
+  bumpTex.wrapT = THREE.RepeatWrapping;
+  bumpTex.repeat.set(Math.max(1, cols / 8), Math.max(1, rows / 8));
+  bumpTex.needsUpdate = true;
+  disposables.push(bumpTex);
+
+  const terrainMat = new THREE.MeshStandardMaterial({
     map: terrainTex,
+    normalMap: bumpTex,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.94,
+    metalness: 0.03,
   });
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.position.set(centerX, 0, centerZ);
@@ -744,12 +758,12 @@ export function createThanhHoa3DWorld(
 
   // 4. 5 high-detail Oak tree variants (buttress roots, multi-branched trunks, vertex-shaded layered foliage)
   if (treeSpawns.length > 0) {
-    // 4. Distant Horizons 2-tier Tree LOD:
-    //    - Near tier (dist <= 56 from base): stylized multi-lobe Oak (detail=0 icosahedrons, ~100 tris/crown vs 800 tris!)
-    //    - Far tier (dist > 56): ultra-light Distant Horizons proxy (~28 tris/tree total!)
-    const NEAR_LOD_RADIUS = 56;
+    // 4. Distant Horizons 2-tier Tree LOD (giữ nguyên chất lượng tán lá sồi tròn mượt Icosahedron detail=1 ở vùng gần!):
+    //    - Near tier (dist <= 68 trên GPU rời / <= 42 trên iGPU): cây sồi nhiều tán hữu cơ gốc (detail=1, không góc cạnh!)
+    //    - Far Distant Horizons tier (ngoài tầm gần, gần rìa sương mù): tán đơn tròn mượt (1 lobe detail=1 = ~80 tris, nhẹ hơn 10x mà vẫn tròn tự nhiên!)
+    const NEAR_LOD_RADIUS = isIntegratedGPU ? 42 : 68;
     const makeLimb = (rTop: number, rBot: number, h: number, x: number, y: number, z: number, rx = 0, rz = 0) => {
-      const g = new THREE.CylinderGeometry(rTop, rBot, h, 4).toNonIndexed();
+      const g = new THREE.CylinderGeometry(rTop, rBot, h, 5).toNonIndexed();
       if (rx !== 0) g.rotateX(rx);
       if (rz !== 0) g.rotateZ(rz);
       g.translate(x, y, z);
@@ -768,17 +782,20 @@ export function createThanhHoa3DWorld(
       baseHex = 0x3e6c30,
       crownCenterY = 1.4,
     ) => {
-      // detail=0 icosahedron (20 tris vs 80 tris) looks identical with flatShading and cuts GPU vertex load 4x
-      const g = new THREE.IcosahedronGeometry(radius, 0);
+      const g = new THREE.IcosahedronGeometry(radius, 1);
       if (ry !== 0) g.rotateY(ry);
       g.scale(sx, sy, sz);
 
+      // Organic leafy tuft displacement on every vertex for lush foliage detail
       const pos = g.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < pos.count; i++) {
         const lx = pos.getX(i);
         const ly = pos.getY(i);
         const lz = pos.getZ(i);
-        const bump = 1 + 0.12 * Math.sin(lx * 11.5 + ly * 9.3) * Math.cos(lz * 12.7);
+        const bump =
+          1 +
+          0.15 * Math.sin(lx * 11.5 + ly * 9.3) * Math.cos(lz * 12.7) +
+          0.09 * Math.cos(lx * 21.1 - lz * 18.4 + ly * 15.2);
         pos.setXYZ(i, lx * bump, ly * bump, lz * bump);
       }
 
@@ -792,9 +809,10 @@ export function createThanhHoa3DWorld(
         const vx = pos.getX(i);
         const vz = pos.getZ(i);
         const radial = Math.hypot(vx, vz);
+        const leafVar = Math.sin(vx * 16 + vy * 14 + vz * 18) * 0.08;
         const shade = Math.max(
-          0.6,
-          Math.min(1.24, 0.84 + (vy - crownCenterY) * 0.28 + radial * 0.14),
+          0.56,
+          Math.min(1.26, 0.82 + (vy - crownCenterY) * 0.28 + radial * 0.16 + leafVar),
         );
         colors[i * 3] = Math.min(1, baseColor.r * shade);
         colors[i * 3 + 1] = Math.min(1, baseColor.g * shade);
@@ -804,63 +822,93 @@ export function createThanhHoa3DWorld(
       return g;
     };
 
-    // 3 crisp near-LOD oak variants (4-5 lobes each = ~100 tris/tree instead of ~1,000 tris!)
+    // 4 mẫu cây sồi chi tiết cho vùng gần căn cứ (tán nhiều cụm tròn mượt, rễ bạnh & cành nhánh đầy đủ)
     const nearOakVariants = [
+      // 0: Sồi cổ thụ tán rộng
       {
         trunkGeo: mergeGeometries([
-          makeLimb(0.14, 0.25, 0.98, 0, 0.48, 0),
-          makeLimb(0.07, 0.13, 0.68, -0.24, 1.02, 0.08, 0.2, 0.58),
-          makeLimb(0.07, 0.13, 0.66, 0.25, 0.98, -0.08, -0.2, -0.55),
+          makeLimb(0.15, 0.27, 0.98, 0, 0.48, 0),
+          makeLimb(0.06, 0.15, 0.34, -0.17, 0.13, 0.08, 0.28, 0.72),
+          makeLimb(0.06, 0.15, 0.34, 0.17, 0.13, -0.08, -0.28, -0.72),
+          makeLimb(0.08, 0.14, 0.74, -0.27, 1.04, 0.1, 0.22, 0.62),
+          makeLimb(0.08, 0.14, 0.72, 0.29, 1.0, -0.09, -0.24, -0.58),
+          makeLimb(0.06, 0.11, 0.58, 0.06, 1.08, 0.25, 0.56, -0.18),
         ]),
         crownGeo: mergeGeometries([
-          makeLobe(0.66, 0, 1.56, 0, 1.18, 0.78, 1.12, 0.2, 0x3d6b2f, 1.48),
-          makeLobe(0.52, -0.5, 1.34, 0.18, 1.06, 0.76, 1.02, 0.7, 0x3d6b2f, 1.48),
-          makeLobe(0.5, 0.48, 1.36, -0.16, 1.04, 0.78, 1.06, 1.4, 0x457636, 1.48),
-          makeLobe(0.44, 0.04, 1.88, -0.04, 1.04, 0.76, 1.0, 0.4, 0x4c7e3b, 1.48),
+          makeLobe(0.64, 0, 1.58, 0, 1.18, 0.78, 1.12, 0.2, 0x3d6b2f, 1.48),
+          makeLobe(0.52, -0.54, 1.34, 0.2, 1.08, 0.76, 1.04, 0.7, 0x3d6b2f, 1.48),
+          makeLobe(0.5, 0.5, 1.36, -0.18, 1.04, 0.78, 1.08, 1.4, 0x3d6b2f, 1.48),
+          makeLobe(0.46, 0.12, 1.32, 0.5, 1.04, 0.74, 1.0, 2.1, 0x457636, 1.48),
+          makeLobe(0.45, -0.14, 1.34, -0.48, 1.0, 0.75, 1.04, 2.8, 0x457636, 1.48),
+          makeLobe(0.42, 0.02, 1.9, -0.04, 1.06, 0.76, 1.0, 0.4, 0x4c7e3b, 1.48),
         ]),
       },
+      // 1: Sồi cao vươn tán
       {
         trunkGeo: mergeGeometries([
-          makeLimb(0.12, 0.22, 1.32, 0, 0.66, 0),
-          makeLimb(0.06, 0.11, 0.56, 0.21, 1.24, 0.1, 0.24, -0.5),
-          makeLimb(0.06, 0.11, 0.54, -0.2, 1.32, -0.08, -0.22, 0.48),
+          makeLimb(0.12, 0.23, 1.36, 0, 0.68, 0),
+          makeLimb(0.05, 0.13, 0.3, -0.14, 0.11, -0.05, -0.25, 0.68),
+          makeLimb(0.05, 0.13, 0.3, 0.14, 0.11, 0.08, 0.25, -0.68),
+          makeLimb(0.07, 0.11, 0.62, 0.23, 1.26, 0.12, 0.28, -0.52),
+          makeLimb(0.06, 0.11, 0.58, -0.21, 1.36, -0.1, -0.26, 0.48),
         ]),
         crownGeo: mergeGeometries([
-          makeLobe(0.58, 0, 1.92, 0, 1.04, 0.9, 1.04, 0.3, 0x467635, 1.85),
-          makeLobe(0.46, 0.36, 1.58, 0.2, 1.04, 0.8, 1.02, 1.1, 0x4e803b, 1.85),
-          makeLobe(0.45, -0.34, 1.62, -0.18, 1.02, 0.82, 1.04, 2.0, 0x467635, 1.85),
-          makeLobe(0.42, 0.04, 2.28, -0.04, 0.96, 0.86, 0.96, 2.5, 0x548840, 1.85),
+          makeLobe(0.56, 0, 1.94, 0, 1.04, 0.9, 1.04, 0.3, 0x467635, 1.85),
+          makeLobe(0.46, 0.38, 1.58, 0.22, 1.06, 0.8, 1.02, 1.1, 0x467635, 1.85),
+          makeLobe(0.45, -0.36, 1.62, -0.2, 1.02, 0.82, 1.06, 2.0, 0x4e803b, 1.85),
+          makeLobe(0.38, -0.1, 1.74, 0.38, 1.0, 0.8, 0.96, 0.6, 0x4e803b, 1.85),
+          makeLobe(0.42, 0.04, 2.3, -0.04, 0.96, 0.86, 0.96, 2.5, 0x548840, 1.85),
         ]),
       },
+      // 2: Sồi hai chạc
       {
         trunkGeo: mergeGeometries([
-          makeLimb(0.13, 0.22, 0.76, 0, 0.38, 0),
-          makeLimb(0.08, 0.12, 0.78, -0.22, 0.9, 0.06, 0.14, 0.48),
-          makeLimb(0.07, 0.12, 0.72, 0.24, 0.86, -0.08, -0.18, -0.52),
+          makeLimb(0.15, 0.24, 0.76, 0, 0.38, 0),
+          makeLimb(0.06, 0.14, 0.32, 0.15, 0.12, -0.06, -0.2, -0.7),
+          makeLimb(0.09, 0.14, 0.88, -0.25, 0.94, 0.06, 0.14, 0.48),
+          makeLimb(0.08, 0.13, 0.8, 0.27, 0.9, -0.1, -0.2, -0.54),
         ]),
         crownGeo: mergeGeometries([
-          makeLobe(0.56, -0.34, 1.46, 0.08, 1.08, 0.82, 1.05, 0.5, 0x355f2b, 1.45),
-          makeLobe(0.5, 0.38, 1.36, -0.16, 1.06, 0.8, 1.04, 1.3, 0x3d6b31, 1.45),
-          makeLobe(0.44, 0.02, 1.72, 0.14, 1.02, 0.82, 1.0, 2.2, 0x457538, 1.45),
+          makeLobe(0.54, -0.38, 1.5, 0.1, 1.08, 0.82, 1.05, 0.5, 0x355f2b, 1.45),
+          makeLobe(0.48, 0.42, 1.38, -0.18, 1.06, 0.8, 1.04, 1.3, 0x355f2b, 1.45),
+          makeLobe(0.44, 0.02, 1.68, 0.24, 1.02, 0.82, 1.0, 2.2, 0x3d6b31, 1.45),
+          makeLobe(0.38, -0.16, 1.76, -0.12, 1.0, 0.8, 0.98, 2.9, 0x457538, 1.45),
+          makeLobe(0.36, 0.26, 1.66, 0.04, 0.98, 0.82, 0.96, 0.2, 0x457538, 1.45),
+        ]),
+      },
+      // 3: Sồi non sum suê
+      {
+        trunkGeo: mergeGeometries([
+          makeLimb(0.11, 0.2, 0.66, 0, 0.33, 0),
+          makeLimb(0.06, 0.09, 0.44, -0.16, 0.66, 0.08, 0.2, 0.5),
+          makeLimb(0.06, 0.09, 0.42, 0.16, 0.64, -0.08, -0.2, -0.5),
+        ]),
+        crownGeo: mergeGeometries([
+          makeLobe(0.54, 0, 1.06, 0, 1.12, 0.82, 1.12, 0.2, 0x50803d, 1.04),
+          makeLobe(0.42, -0.36, 0.92, -0.22, 1.05, 0.78, 1.0, 1.1, 0x50803d, 1.04),
+          makeLobe(0.42, 0.34, 0.94, 0.22, 1.0, 0.78, 1.05, 2.0, 0x588a43, 1.04),
+          makeLobe(0.38, 0.02, 1.32, 0.02, 1.0, 0.8, 1.0, 2.6, 0x5e9148, 1.04),
         ]),
       },
     ];
 
-    // Ultra-light Distant Horizons far-LOD proxy (1 trunk + 1 crown = 28 triangles TOTAL!)
+    // Distant Horizons far-LOD proxy (ngoài bán kính gần): 1 thân + 1 tán tròn hữu cơ detail=1 (~90 tris thay vì ~1.000 tris — vẫn mềm mại tự nhiên, không góc cạnh!)
     const farLodVariant = {
       trunkGeo: makeLimb(0.14, 0.24, 1.05, 0, 0.52, 0),
-      crownGeo: makeLobe(0.86, 0, 1.52, 0, 1.15, 0.86, 1.12, 0.4, 0x437234, 1.42),
+      crownGeo: makeLobe(0.88, 0, 1.54, 0, 1.16, 0.84, 1.14, 0.4, 0x437234, 1.44),
     };
 
     const allVariants = [...nearOakVariants, farLodVariant];
     const farVariantIdx = nearOakVariants.length;
 
-    const trunkMat = new THREE.MeshLambertMaterial({
+    const trunkMat = new THREE.MeshStandardMaterial({
       color: 0x583a22,
+      roughness: 0.92,
       flatShading: true,
     });
-    const crownMat = new THREE.MeshLambertMaterial({
+    const crownMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
+      roughness: 0.84,
       flatShading: true,
     });
     disposables.push(trunkMat, crownMat);

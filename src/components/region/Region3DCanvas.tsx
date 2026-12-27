@@ -295,7 +295,8 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       basePctX,
       basePctY,
       initialHiddenKeys,
-      useUIStore.getState().show3DFog ? exploredIds : undefined
+      useUIStore.getState().show3DFog ? exploredIds : undefined,
+      { isIntegratedGPU }
     );
     scene.add(thanhHoaWorld.group);
 
