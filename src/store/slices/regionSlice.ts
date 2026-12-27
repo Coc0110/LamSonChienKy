@@ -1537,10 +1537,10 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const mainHall = lamSonLayout?.buildings.find((b) => b.type === 'main_hall' && b.status === 'active');
     const mainLvl = mainHall?.level ?? 0;
 
-    if (mainLvl < 4 || troops < 300 || food < 3000 || weapons < 250 || morale < 60) {
+    if (mainLvl < 4 || troops < 600 || food < 6000 || weapons < 500 || morale < 60) {
       return {
         success: false,
-        message: 'Cần Nhà Chính Cấp 4 và đủ >= 300 quân, 3.000 lương, 250 khí giới, 60% sĩ khí để Phất Cờ Khởi Nghĩa!',
+        message: 'Cần Nhà Chính Cấp 4 và đủ >= 600 quân, 6.000 lương, 500 khí giới, 60% sĩ khí để Phất Cờ Khởi Nghĩa!',
       };
     }
 
@@ -1559,13 +1559,13 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
     let rank: UprisingResult['rank'] = 'C';
     let title = 'Khởi Nghĩa Gian Nan';
-    if (score >= 3600 && eliteTroops >= 40) {
+    if (score >= 16500 && troops >= 2800 && eliteTroops >= 600) {
       rank = 'S';
       title = 'Vạn Toàn Đại Nghĩa — Thế Như Chẻ Tre';
-    } else if (score >= 2500) {
+    } else if (score >= 11500 && troops >= 2000) {
       rank = 'A';
       title = 'Bình Định Vương Xuất Chinh';
-    } else if (score >= 1600) {
+    } else if (score >= 6500) {
       rank = 'B';
       title = 'Tụ Nghĩa Lam Sơn';
     }

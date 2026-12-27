@@ -551,26 +551,27 @@ button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], 
   animation: sealStampSlam 460ms cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
 }
 
-/* Cờ khởi nghĩa thủy mặc: quét vòng cung từ Phải -> Trái để cán giáo dẫn đầu và thân cờ bay tự nhiên phía sau */
-@keyframes uprisingFlagArcSweep {
+/* Cờ khởi nghĩa thủy mặc: 1 cung tròn liên tục duy nhất từ Phải -> Trái, không khựng nhịp */
+@keyframes uprisingFlagSingleArc {
   0% {
-    transform: translate3d(48vw, 18vh, 0) rotate(34deg) scale(0.92);
-    opacity: 0;
-  }
-  12% {
-    transform: translate3d(26vw, 4vh, 0) rotate(20deg) scale(1.02);
-    opacity: 1;
-  }
-  48% {
-    transform: translate3d(-2vw, -5vh, 0) rotate(-2deg) scale(1.08);
-    opacity: 1;
-  }
-  78% {
-    transform: translate3d(-28vw, 3vh, 0) rotate(-20deg) scale(1.03);
-    opacity: 0.96;
+    transform: rotate(38deg) scale(1.04);
   }
   100% {
-    transform: translate3d(-52vw, 18vh, 0) rotate(-36deg) scale(0.94);
+    transform: rotate(-38deg) scale(1.04);
+  }
+}
+
+@keyframes uprisingFlagFade {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
     opacity: 0;
   }
 }
@@ -581,11 +582,11 @@ button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], 
     opacity: 0;
   }
   16% {
-    opacity: 0.88;
+    opacity: 0.85;
   }
-  72% {
+  78% {
     stroke-dashoffset: 0;
-    opacity: 0.72;
+    opacity: 0.68;
   }
   100% {
     stroke-dashoffset: -460;
@@ -594,8 +595,10 @@ button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], 
 }
 
 .animate-flag-arc-sweep {
-  transform-origin: 50% 145%;
-  animation: uprisingFlagArcSweep 2050ms cubic-bezier(0.28, 0.06, 0.22, 1) forwards;
+  transform-origin: 50% 185%;
+  animation:
+    uprisingFlagSingleArc 1850ms cubic-bezier(0.26, 0.08, 0.24, 1) forwards,
+    uprisingFlagFade 1850ms linear forwards;
   will-change: transform, opacity;
 }
 

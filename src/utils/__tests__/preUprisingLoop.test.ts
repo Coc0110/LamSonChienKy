@@ -86,13 +86,13 @@ const tayDoSiege = createSiegeBattle(tayDo.id, tayDo.name, form, st.getOrCreateR
 assert(tayDoSiege.units.length >= 12, `Expected Tây Đô to have >= 12 fortified squads, got ${tayDoSiege.units.length}`);
 assert(tayDoSiege.units[0].hp > quanDuSiege.units[0].hp, 'Tây Đô garrison must have higher HP than Ải Quan Du');
 
-// 5. triggerPreUprisingVictory minimums (300/3000/250/60%) & S-rank
+// 5. triggerPreUprisingVictory minimums (600/6000/500/60%), A-rank at 2,250 troops & S-rank at 3,200+
 useGameStore.setState((s) => ({
   resources: {
     ...s.resources,
-    troops: 120,
-    food: 1500,
-    weapons: 100,
+    troops: 450,
+    food: 4000,
+    weapons: 350,
     morale: 55,
   },
   uprisingResult: null,
@@ -100,20 +100,20 @@ useGameStore.setState((s) => ({
 }));
 assert(
   useGameStore.getState().triggerPreUprisingVictory().success === false,
-  'Phất Cờ must reject old low 120/1500/100 thresholds'
+  'Phất Cờ must reject below-minimum 450/4000/350 thresholds'
 );
 
 useGameStore.setState((s) => ({
   resources: {
     ...s.resources,
-    troops: 600,
-    eliteTroops: 45,
-    food: 4000,
-    weapons: 350,
-    morale: 95,
+    troops: 2250,
+    eliteTroops: 450,
+    food: 22000,
+    weapons: 2200,
+    morale: 90,
   },
   scoutedRegionIds: { tay_do: 1, quan_du: 2 },
-  campaignStats: { ...s.campaignStats, raidsRepelled: 4, citiesCaptured: 2 },
+  campaignStats: { ...s.campaignStats, raidsRepelled: 2, citiesCaptured: 0 },
   regionLayouts: {
     ...s.regionLayouts,
     lam_son: {
@@ -123,6 +123,27 @@ useGameStore.setState((s) => ({
       ),
     },
   },
+  uprisingResult: null,
+  gameStatus: 'playing',
+}));
+const rankARes = useGameStore.getState().triggerPreUprisingVictory();
+assert(rankARes.success, `Expected Phất Cờ Rank A to succeed: ${rankARes.message}`);
+assert(
+  useGameStore.getState().uprisingResult?.rank === 'A',
+  `Expected >2000 troops to achieve rank A, got ${useGameStore.getState().uprisingResult?.rank}`
+);
+
+useGameStore.setState((s) => ({
+  resources: {
+    ...s.resources,
+    troops: 3200,
+    eliteTroops: 850,
+    food: 38000,
+    weapons: 3200,
+    morale: 95,
+  },
+  scoutedRegionIds: { tay_do: 1, quan_du: 2 },
+  campaignStats: { ...s.campaignStats, raidsRepelled: 4, citiesCaptured: 2 },
   uprisingResult: null,
   gameStatus: 'playing',
 }));

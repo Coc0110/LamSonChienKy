@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import L from 'leaflet';
 import {
   Play,
-  Pause,
   LogOut,
   Hand,
   PenTool,
@@ -30,6 +29,7 @@ import {
 import { useGameStore } from '../../../store/gameStore';
 import { useUIStore } from '../../../store/uiStore';
 import { notify } from '../../../store/dialogStore';
+import { TimeSpeedControls } from '../../layout/topbar/TimeSpeedControls';
 import {
   computeCombatPowerRating,
   computeStreamVisualMetrics,
@@ -51,21 +51,6 @@ interface WarRoomHUDProps {
   onChangeTool: (tool: SketchTool) => void;
 }
 
-const CANH_LABELS = [
-  'Giờ Tý',
-  'Giờ Sửu',
-  'Giờ Dần',
-  'Giờ Mão',
-  'Giờ Thìn',
-  'Giờ Tỵ',
-  'Giờ Ngọ',
-  'Giờ Mùi',
-  'Giờ Thân',
-  'Giờ Dậu',
-  'Giờ Tuất',
-  'Giờ Hợi',
-];
-
 const FORM_OPTIONS: Array<{ value: InkFormMode; label: string }> = [
   { value: 'narrow', label: 'Co hẹp' },
   { value: 'balanced', label: 'Cân bằng' },
@@ -85,6 +70,24 @@ const DELAY_OPTIONS: Array<{ value: number; label: string }> = [
   { value: 1, label: '+1N' },
   { value: 2, label: '+2N' },
 ];
+
+function buildTornCssClipPath(seed: number): string {
+  let s = Math.abs(Math.floor(seed * 7919) + 137) % 2147483647 || 137;
+  const r = (amp: number) => {
+    s = (s * 48271) % 2147483647;
+    return (((s & 0xffff) / 0xffff) * amp).toFixed(1);
+  };
+  const pts: string[] = [];
+  // Top
+  for (let i = 0; i <= 6; i++) pts.push(`${((i / 6) * 100).toFixed(1)}% ${r(5)}%`);
+  // Right
+  for (let i = 1; i <= 4; i++) pts.push(`${(100 - Number(r(5))).toFixed(1)}% ${((i / 4) * 100).toFixed(1)}%`);
+  // Bottom
+  for (let i = 1; i <= 6; i++) pts.push(`${(100 - (i / 6) * 100).toFixed(1)}% ${(100 - Number(r(5))).toFixed(1)}%`);
+  // Left
+  for (let i = 1; i < 4; i++) pts.push(`${r(5)}% ${(100 - (i / 4) * 100).toFixed(1)}%`);
+  return `polygon(${pts.join(', ')})`;
+}
 
 function getStreamStatusTag(
   s: InkStream,
@@ -111,23 +114,60 @@ function getStreamStatusTag(
 
 const TrayFragmentCard: React.FC<{
   frag: MapIntelFragment;
-  onPlaceAtCenter: (fragId: string) => void;
-}> = ({ frag, onPlaceAtCenter }) => {
+  map: L.Map | null;
+}> = ({ frag, map }) => {
   const cutout = getMapTileCutout(frag);
   const thumbUrl = cutout?.dataUrl ?? null;
+  const clipPath = useMemo(() => buildTornCssClipPath(frag.seed), [frag.seed]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !map) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const container = map.getContainer();
+    const toPct = (clientX: number, clientY: number) => {
+      const rect = container.getBoundingClientRect();
+      const pt = L.point(clientX - rect.left, clientY - rect.top);
+      return latLngToPercent(map.containerPointToLatLng(pt));
+    };
+
+    const startPct = toPct(e.clientX, e.clientY);
+    useGameStore.getState().pullFragmentFromTray(frag.id, startPct);
+
+    const onMove = (me: PointerEvent) => {
+      const pct = toPct(me.clientX, me.clientY);
+      useGameStore.getState().moveMapFragment(frag.id, pct);
+    };
+
+    const onUp = (ue: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      // Nếu thả ngay trong phạm vi thanh Kho Mảnh bên phải -> trả lại vào kho
+      if (ue.clientX > window.innerWidth - 314) {
+        useGameStore.getState().returnFragmentToTray(frag.id);
+        return;
+      }
+      const pct = toPct(ue.clientX, ue.clientY);
+      useGameStore.getState().dropMapFragment(frag.id, pct);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   return (
     <div
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData('application/x-lamson-fragment', frag.id);
-        e.dataTransfer.effectAllowed = 'move';
-      }}
-      onClick={() => onPlaceAtCenter(frag.id)}
-      title="Kéo thả ra bản đồ hoặc bấm để đặt ra giữa màn hình"
-      className="group relative rounded border border-[#7c5c36] bg-[#fcf4e4] p-1 shadow-xs hover:border-[#b45309] hover:shadow cursor-grab active:cursor-grabbing transition"
+      onPointerDown={handlePointerDown}
+      title="Giữ và kéo thẳng ra bản đồ để ghép"
+      className="group relative rounded border border-[#7c5c36]/60 bg-[#f6ecd6] p-1 shadow-xs hover:border-[#b45309] hover:shadow cursor-grab active:cursor-grabbing transition touch-none"
     >
-      <div className="relative w-full aspect-[3/2] overflow-hidden rounded-[2px] border border-[#8c6b44]/40 bg-[#efe2c6]">
+      <div
+        className="relative w-full aspect-[3/2] overflow-hidden bg-[#efe2c6] drop-shadow-[0_1px_2px_rgba(38,19,4,0.45)]"
+        style={{ clipPath }}
+      >
         {thumbUrl ? (
           <img
             src={thumbUrl}
@@ -155,10 +195,8 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
 
   useEffect(() => subscribeCutoutUpdates(() => setCutoutTick((n) => n + 1)), []);
 
-  const day = useGameStore((s) => s.day);
-  const month = useGameStore((s) => s.month);
-  const year = useGameStore((s) => s.year);
-  const canhHour = useGameStore((s) => s.canhHour);
+  const timeMode = useGameStore((s) => s.timeMode);
+  const previousActiveTimeMode = useGameStore((s) => s.previousActiveTimeMode);
   const isPaused = useGameStore((s) => s.isPaused);
   const togglePause = useGameStore((s) => s.togglePause);
   const food = useGameStore((s) => s.resources.food);
@@ -181,7 +219,6 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
   const mergePlayerInkStreams = useGameStore((s) => s.mergePlayerInkStreams);
   const dispatchWatchtowerIntelScout = useGameStore((s) => s.dispatchWatchtowerIntelScout);
   const decodeIntelClue = useGameStore((s) => s.decodeIntelClue);
-  const pullFragmentFromTray = useGameStore((s) => s.pullFragmentFromTray);
   const undoSketchStroke = useGameStore((s) => s.undoSketchStroke);
   const clearSketchStrokes = useGameStore((s) => s.clearSketchStrokes);
   const spawnNewMingCampaign = useGameStore((s) => s.spawnNewMingCampaign);
@@ -252,12 +289,23 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
     decodeIntelClue(clueId);
   };
 
-  // Đặt mảnh từ Kho Mảnh ra chính giữa màn hình hiện tại (không di chuyển camera)
-  const handlePlaceTrayFragment = (fragId: string) => {
-    const centerPct = map
-      ? latLngToPercent(map.getCenter())
-      : warRoomSession?.lamSonPos ?? { x: 55.6, y: 48.1 };
-    pullFragmentFromTray(fragId, centerPct);
+  const isPlanningMode =
+    activeTool === 'draw_flow' || activeTool === 'sketch_enemy' || activeTool === 'sketch_supply';
+
+  // Chuyển sang Bày Trận tự động tạm ngưng dòng thời gian để người chơi tính toán kế hoạch
+  const handleSelectTool = (tool: SketchTool) => {
+    if (tool === 'draw_flow' && !useGameStore.getState().isPaused) {
+      togglePause();
+    }
+    onChangeTool(tool);
+  };
+
+  // Thực thi kế hoạch: chuyển về Điều Binh và chạy lại thời gian
+  const handleExecutePlan = () => {
+    onChangeTool('select');
+    if (useGameStore.getState().isPaused) {
+      togglePause();
+    }
   };
 
   const handleSelectAndFocus = (s: InkStream) => {
@@ -298,12 +346,12 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
   };
 
   const scenarioHeader = useMemo(() => {
-    const datePart = `${day}/${month}/${year} · ${CANH_LABELS[canhHour] || 'Giờ Thìn'} · Lương ${Math.floor(food).toLocaleString()}`;
+    const foodPart = `Lương ${Math.floor(food).toLocaleString()}`;
     if (!warRoomSession || warRoomSession.mode === 'free_skirmish') {
       return {
         icon: Compass,
         title: 'SA BÀN CHIẾN SỰ',
-        subtitle: datePart,
+        subtitle: foodPart,
         badge: null as { text: string; tone: string } | null,
       };
     }
@@ -312,7 +360,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
       return {
         icon: Swords,
         title: `NGHÊNH CHIẾN · ${warRoomSession.sourceName.toUpperCase()}`,
-        subtitle: datePart,
+        subtitle: foodPart,
         badge:
           prep > 0.05
             ? { text: `⏳ Địch xuất quân sau ${prep.toFixed(1)}N`, tone: 'bg-[#92400e] text-[#fef3c7]' }
@@ -323,7 +371,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
       return {
         icon: Shield,
         title: `CỐ THỦ · ${warRoomSession.targetName.toUpperCase()}`,
-        subtitle: `${warRoomSession.fortificationSummary} · ${datePart}`,
+        subtitle: `${warRoomSession.fortificationSummary} · ${foodPart}`,
         badge: null,
       };
     }
@@ -344,34 +392,80 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
     return {
       icon: Mountain,
       title: `CHÍ LINH · ${warRoomSession.sourceName.toUpperCase()}`,
-      subtitle: `Bản doanh ${Math.max(0, 100 - Math.round(warRoomSession.baseDamagePct))}% · ${datePart}`,
+      subtitle: `Bản doanh ${Math.max(0, 100 - Math.round(warRoomSession.baseDamagePct))}% · ${foodPart}`,
       badge: { text: phaseLabel, tone: phaseTone },
     };
-  }, [warRoomSession, day, month, year, canhHour, food]);
+  }, [warRoomSession, food]);
 
   const HeaderIcon = scenarioHeader.icon;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[1500] flex flex-col justify-between p-2.5 font-serif text-[#261304] select-none">
-      {/* === TOP COMMAND BANNER (SINGLE UNIFIED TIME SYSTEM — NO 1x/2x) === */}
+      {/* === TOP COMMAND BAR: ĐỒNG BỘ HOÀN TOÀN ĐỒNG HỒ VỆT MỰC VỚI TOPBAR 3D === */}
       <div className="flex items-center justify-between gap-2">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-lg border-2 border-[#7c5c36] bg-[#f6ecd6]/95 px-3 py-1.5 shadow-xl min-w-0">
-          <HeaderIcon size={18} className="shrink-0 text-[#8b1d1d]" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs font-black tracking-wide text-[#261304] truncate">
-                {scenarioHeader.title}
-              </span>
-              {scenarioHeader.badge && (
-                <span
-                  className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-bold ${scenarioHeader.badge.tone}`}
-                >
-                  {scenarioHeader.badge.text}
-                </span>
-              )}
+        <div className="pointer-events-auto flex items-center gap-2.5 min-w-0">
+          {/* CỤM ĐỒNG HỒ VỆT MỰC Y HỆT TOPBAR BẢN DOANH 3D */}
+          <div
+            className={`relative flex items-center shrink-0 ${
+              timeMode === 'hour' || (timeMode === 'pause' && previousActiveTimeMode === 'hour')
+                ? 'w-[288px] 2xl:w-[336px]'
+                : 'w-[222px] 2xl:w-[260px]'
+            } h-[40px] px-1 select-none transition-all duration-300`}
+          >
+            <div className="absolute -left-6 -right-3 -inset-y-1.5 pointer-events-none z-0 overflow-hidden">
+              <img
+                src={
+                  isPaused || timeMode === 'pause'
+                    ? '/ink_stroke_blue.png'
+                    : '/ink_stroke_red.png'
+                }
+                alt="Vệt mực thời gian"
+                className="w-full h-full object-fill pointer-events-none"
+              />
             </div>
-            <div className="text-[10.5px] font-semibold text-[#5c3e23] truncate">
-              {scenarioHeader.subtitle}
+
+            <div className="relative z-10 w-[86px] shrink-0 flex items-center justify-start">
+              <button
+                type="button"
+                data-plain-btn=""
+                onClick={() => togglePause()}
+                className="relative w-[84px] h-[26px] flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer text-center"
+                title="Space: Chạy / Ngưng"
+              >
+                <img
+                  src="/ink_stroke_1.png"
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
+                />
+                <span className="relative z-10 font-serif font-black text-xs text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                  {isPaused || timeMode === 'pause' ? 'Ngưng' : 'Canh Giờ'}
+                </span>
+              </button>
+            </div>
+
+            <div className="w-px h-5 bg-white/25 shrink-0 self-center mx-1 z-10" />
+            <TimeSpeedControls />
+          </div>
+
+          {/* Tiêu đề chiến sự & đếm ngược xuất quân */}
+          <div className="flex items-center gap-2 rounded-lg border-2 border-[#7c5c36] bg-[#f6ecd6]/95 px-2.5 py-1 shadow-xl min-w-0">
+            <HeaderIcon size={16} className="shrink-0 text-[#8b1d1d]" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[11.5px] font-black tracking-wide text-[#261304] truncate">
+                  {scenarioHeader.title}
+                </span>
+                {scenarioHeader.badge && (
+                  <span
+                    className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${scenarioHeader.badge.tone}`}
+                  >
+                    {scenarioHeader.badge.text}
+                  </span>
+                )}
+              </div>
+              <div className="text-[10px] font-semibold text-[#5c3e23] truncate">
+                {scenarioHeader.subtitle}
+              </div>
             </div>
           </div>
         </div>
@@ -401,23 +495,8 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
           </div>
         </div>
 
-        {/* Unified Time Control (Canh Giờ / Ngưng) + Exit */}
+        {/* Right Actions: Đợt mới + Thoát */}
         <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            data-plain-btn=""
-            onClick={togglePause}
-            className={`flex items-center gap-1.5 rounded-lg border-2 px-3 py-1.5 text-xs font-black shadow-md transition cursor-pointer whitespace-nowrap ${
-              !isPaused
-                ? 'border-[#166534] bg-[#15803d] text-[#fefce8] hover:bg-[#166534]'
-                : 'border-[#8c6b44] bg-[#f6ecd6]/95 text-[#261304] hover:bg-[#ebd9b3]'
-            }`}
-            title="Space: Chạy / Ngưng"
-          >
-            {!isPaused ? <Pause size={13} /> : <Play size={13} />}
-            <span>{!isPaused ? 'Canh Giờ' : 'Ngưng'}</span>
-          </button>
-
           {!isRealRaid && (
             <button
               type="button"
@@ -442,6 +521,26 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
         </div>
       </div>
 
+      {/* Bày Trận Planning Mode Banner */}
+      {isPlanningMode && (
+        <div className="pointer-events-auto mx-auto mt-1.5 flex items-center gap-2.5 rounded-full border-2 border-[#b45309] bg-[#fff9eb]/95 px-4 py-1 text-xs font-black text-[#78350f] shadow-lg">
+          <PenTool size={13} className="text-[#b45309]" />
+          <span>BÀY TRẬN</span>
+          <span className="text-[10.5px] font-semibold text-[#5c3e23]">
+            Vẽ lộ trình · Bấm điểm trên đường để hẹn dừng
+          </span>
+          <button
+            type="button"
+            data-plain-btn=""
+            onClick={handleExecutePlan}
+            className="ml-1 flex items-center gap-1 rounded-full bg-[#15803d] px-3 py-0.5 text-[11px] font-black text-white hover:bg-[#166534] cursor-pointer shadow-xs"
+          >
+            <Play size={11} />
+            <span>Thực Thi</span>
+          </button>
+        </div>
+      )}
+
       {/* Scout Ping Banner */}
       {activeTool === 'scout_ping' && (
         <div className="pointer-events-auto mx-auto mt-1.5 flex items-center gap-2 rounded-full border-2 border-[#b45309] bg-[#fef3c7]/95 px-4 py-1 text-xs font-black text-[#78350f] shadow-lg">
@@ -450,7 +549,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
           <button
             type="button"
             data-plain-btn=""
-            onClick={() => onChangeTool('select')}
+            onClick={() => handleSelectTool('select')}
             className="ml-1 rounded bg-[#78350f] px-2 py-0.5 text-[10px] text-[#fef3c7] cursor-pointer"
           >
             Hủy
@@ -583,67 +682,78 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
                             ))}
                           </div>
 
-                          {/* Lịch trình: Hẹn giờ xuất phát */}
-                          <div className="flex items-center gap-1">
-                            <span className="text-[9.5px] font-bold text-[#5c3e23] shrink-0">
-                              Xuất phát:
-                            </span>
-                            {DELAY_OPTIONS.map((opt) => {
-                              const curDelay = ps.playerDepartDelayDays ?? 0;
-                              const isAct = Math.abs(curDelay - opt.value) < 0.05;
-                              return (
-                                <button
-                                  key={opt.value}
-                                  type="button"
-                                  data-plain-btn=""
-                                  onClick={() =>
-                                    setInkStreamSchedule(ps.id, { playerDepartDelayDays: opt.value })
-                                  }
-                                  className={`flex-1 rounded py-0.5 text-[9.5px] font-bold cursor-pointer border ${
-                                    isAct
-                                      ? 'bg-[#92400e] text-[#fef3c7] border-[#92400e]'
-                                      : 'bg-[#f4e8cf] text-[#3a220f] border-[#8c6b44]/35 hover:bg-[#ebd9b3]'
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              );
-                            })}
-                          </div>
+                          {/* Khối Bày Trận: Hẹn giờ xuất phát & điểm dừng / ẩn phục */}
+                          <div
+                            className={`rounded p-1.5 space-y-1.5 transition ${
+                              isPlanningMode
+                                ? 'bg-[#fef3c7]/75 border border-[#d97706]/60'
+                                : ''
+                            }`}
+                          >
+                            <div className="flex items-center gap-1">
+                              <span className="text-[9.5px] font-bold text-[#5c3e23] shrink-0">
+                                Xuất phát:
+                              </span>
+                              {DELAY_OPTIONS.map((opt) => {
+                                const curDelay = ps.playerDepartDelayDays ?? 0;
+                                const isAct = Math.abs(curDelay - opt.value) < 0.05;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    data-plain-btn=""
+                                    onClick={() =>
+                                      setInkStreamSchedule(ps.id, { playerDepartDelayDays: opt.value })
+                                    }
+                                    className={`flex-1 rounded py-0.5 text-[9.5px] font-bold cursor-pointer border ${
+                                      isAct
+                                        ? 'bg-[#92400e] text-[#fef3c7] border-[#92400e]'
+                                        : 'bg-[#f4e8cf] text-[#3a220f] border-[#8c6b44]/35 hover:bg-[#ebd9b3]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
 
-                          {/* Hành động nhanh & điểm dừng / phục kích khi tới */}
-                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                            <button
-                              type="button"
-                              data-plain-btn=""
-                              onClick={() =>
-                                setInkStreamSchedule(ps.id, { ambushOnArrive: !ps.ambushOnArrive })
-                              }
-                              className={`flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold cursor-pointer border ${
-                                ps.ambushOnArrive
-                                  ? 'bg-[#166534] text-white border-[#14532d]'
-                                  : 'bg-[#f4e8cf] text-[#166534] border-[#166534]/40 hover:bg-[#ecfdf5]'
-                              }`}
-                            >
-                              <Trees size={11} />
-                              <span>Tới nơi ẩn phục</span>
-                            </button>
-
-                            {ps.waypoints.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1">
                               <button
                                 type="button"
                                 data-plain-btn=""
-                                onClick={() => toggleLastWaypointWait(ps.id)}
+                                onClick={() =>
+                                  setInkStreamSchedule(ps.id, { ambushOnArrive: !ps.ambushOnArrive })
+                                }
                                 className={`flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold cursor-pointer border ${
-                                  lastWpWait > 0
-                                    ? 'bg-[#b45309] text-white border-[#78350f]'
-                                    : 'bg-[#f4e8cf] text-[#92400e] border-[#92400e]/40 hover:bg-[#fef3c7]'
+                                  ps.ambushOnArrive
+                                    ? 'bg-[#166534] text-white border-[#14532d]'
+                                    : 'bg-[#f4e8cf] text-[#166534] border-[#166534]/40 hover:bg-[#ecfdf5]'
                                 }`}
                               >
-                                <Clock size={10} />
-                                <span>{lastWpWait > 0 ? `Dừng ${lastWpWait}N` : '+ Dừng'}</span>
+                                <Trees size={11} />
+                                <span>Tới nơi ẩn phục</span>
                               </button>
-                            )}
+
+                              {ps.waypoints.length > 0 && (
+                                <button
+                                  type="button"
+                                  data-plain-btn=""
+                                  onClick={() => toggleLastWaypointWait(ps.id)}
+                                  className={`flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold cursor-pointer border ${
+                                    lastWpWait > 0
+                                      ? 'bg-[#b45309] text-white border-[#78350f]'
+                                      : 'bg-[#f4e8cf] text-[#92400e] border-[#92400e]/40 hover:bg-[#fef3c7]'
+                                  }`}
+                                >
+                                  <Clock size={10} />
+                                  <span>{lastWpWait > 0 ? `Dừng ${lastWpWait}N` : '+ Dừng'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Hành động nhanh */}
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
 
                             <button
                               type="button"
@@ -712,13 +822,13 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
                 })}
               </div>
 
-              {/* Compact Tools */}
+              {/* Compact Tools: Điều Binh / Bày Trận / Tách Vẽ */}
               <div className="border-t border-[#8c6b44]/35 bg-[#ead9b5]/65 p-2 space-y-1.5">
                 <div className="grid grid-cols-3 gap-1">
                   <button
                     type="button"
                     data-plain-btn=""
-                    onClick={() => onChangeTool('select')}
+                    onClick={() => handleSelectTool('select')}
                     className={`flex flex-col items-center justify-center rounded py-1 text-[10px] font-bold cursor-pointer border ${
                       activeTool === 'select'
                         ? 'bg-[#141b2d] text-[#fcf4e4] border-[#141b2d]'
@@ -731,20 +841,20 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
                   <button
                     type="button"
                     data-plain-btn=""
-                    onClick={() => onChangeTool('draw_flow')}
+                    onClick={() => handleSelectTool('draw_flow')}
                     className={`flex flex-col items-center justify-center rounded py-1 text-[10px] font-bold cursor-pointer border ${
-                      activeTool === 'draw_flow'
-                        ? 'bg-[#141b2d] text-[#fcf4e4] border-[#141b2d]'
-                        : 'bg-[#fcf4e4] text-[#261304] border-[#8c6b44]/35 hover:bg-white'
+                      isPlanningMode
+                        ? 'bg-[#b45309] text-[#fefce8] border-[#92400e]'
+                        : 'bg-[#fcf4e4] text-[#78350f] border-[#8c6b44]/35 hover:bg-white'
                     }`}
                   >
                     <PenTool size={13} />
-                    <span>Vẽ Tự Do</span>
+                    <span>Bày Trận</span>
                   </button>
                   <button
                     type="button"
                     data-plain-btn=""
-                    onClick={() => onChangeTool('split_flow')}
+                    onClick={() => handleSelectTool('split_flow')}
                     className={`flex flex-col items-center justify-center rounded py-1 text-[10px] font-bold cursor-pointer border ${
                       activeTool === 'split_flow'
                         ? 'bg-[#0f766e] text-[#fcf4e4] border-[#0f766e]'
@@ -756,52 +866,74 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    data-plain-btn=""
-                    onClick={() => onChangeTool('sketch_enemy')}
-                    className={`flex flex-1 items-center justify-center gap-1 rounded py-1 text-[10px] font-bold cursor-pointer border ${
-                      activeTool === 'sketch_enemy'
-                        ? 'bg-[#7f1d1d] text-[#fcf4e4] border-[#7f1d1d]'
-                        : 'bg-[#fcf4e4] text-[#7f1d1d] border-[#8c6b44]/35 hover:bg-white'
-                    }`}
-                  >
-                    <PenTool size={11} />
-                    <span>Bút Địch</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-plain-btn=""
-                    onClick={() => onChangeTool('sketch_supply')}
-                    className={`flex flex-1 items-center justify-center gap-1 rounded py-1 text-[10px] font-bold cursor-pointer border ${
-                      activeTool === 'sketch_supply'
-                        ? 'bg-[#ca8a04] text-[#fefce8] border-[#ca8a04]'
-                        : 'bg-[#fcf4e4] text-[#a16207] border-[#8c6b44]/35 hover:bg-white'
-                    }`}
-                  >
-                    <Package size={11} />
-                    <span>Bút Lương</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-plain-btn=""
-                    disabled={sketchStrokes.length === 0}
-                    onClick={undoSketchStroke}
-                    className="rounded border border-[#8c6b44]/35 bg-[#fcf4e4] p-1 text-[#261304] hover:bg-white disabled:opacity-35 cursor-pointer"
-                  >
-                    <Undo2 size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    data-plain-btn=""
-                    disabled={sketchStrokes.length === 0}
-                    onClick={clearSketchStrokes}
-                    className="rounded border border-[#8c6b44]/35 bg-[#fcf4e4] p-1 text-[#7f1d1d] hover:bg-white disabled:opacity-35 cursor-pointer"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
+                {/* Công cụ phác thảo bản đồ hiển thị gọn trong chế độ Bày Trận */}
+                {isPlanningMode && (
+                  <div className="space-y-1.5 pt-0.5">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        data-plain-btn=""
+                        onClick={() =>
+                          handleSelectTool(
+                            activeTool === 'sketch_enemy' ? 'draw_flow' : 'sketch_enemy'
+                          )
+                        }
+                        className={`flex flex-1 items-center justify-center gap-1 rounded py-1 text-[10px] font-bold cursor-pointer border ${
+                          activeTool === 'sketch_enemy'
+                            ? 'bg-[#7f1d1d] text-[#fcf4e4] border-[#7f1d1d]'
+                            : 'bg-[#fcf4e4] text-[#7f1d1d] border-[#8c6b44]/35 hover:bg-white'
+                        }`}
+                      >
+                        <PenTool size={11} />
+                        <span>Bút Địch</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-plain-btn=""
+                        onClick={() =>
+                          handleSelectTool(
+                            activeTool === 'sketch_supply' ? 'draw_flow' : 'sketch_supply'
+                          )
+                        }
+                        className={`flex flex-1 items-center justify-center gap-1 rounded py-1 text-[10px] font-bold cursor-pointer border ${
+                          activeTool === 'sketch_supply'
+                            ? 'bg-[#ca8a04] text-[#fefce8] border-[#ca8a04]'
+                            : 'bg-[#fcf4e4] text-[#a16207] border-[#8c6b44]/35 hover:bg-white'
+                        }`}
+                      >
+                        <Package size={11} />
+                        <span>Bút Lương</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-plain-btn=""
+                        disabled={sketchStrokes.length === 0}
+                        onClick={undoSketchStroke}
+                        className="rounded border border-[#8c6b44]/35 bg-[#fcf4e4] p-1 text-[#261304] hover:bg-white disabled:opacity-35 cursor-pointer"
+                      >
+                        <Undo2 size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        data-plain-btn=""
+                        disabled={sketchStrokes.length === 0}
+                        onClick={clearSketchStrokes}
+                        className="rounded border border-[#8c6b44]/35 bg-[#fcf4e4] p-1 text-[#7f1d1d] hover:bg-white disabled:opacity-35 cursor-pointer"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      data-plain-btn=""
+                      onClick={handleExecutePlan}
+                      className="w-full flex items-center justify-center gap-1.5 rounded bg-[#15803d] py-1.5 text-[11px] font-black text-white hover:bg-[#166534] cursor-pointer shadow-xs"
+                    >
+                      <Play size={12} />
+                      <span>Thực Thi Kế Hoạch</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -906,7 +1038,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
                     type="button"
                     data-plain-btn=""
                     onClick={() =>
-                      onChangeTool(activeTool === 'scout_ping' ? 'select' : 'scout_ping')
+                      handleSelectTool(activeTool === 'scout_ping' ? 'select' : 'scout_ping')
                     }
                     className={`flex items-center justify-center gap-1 rounded border px-2 py-1.5 text-[11px] font-black cursor-pointer ${
                       activeTool === 'scout_ping'
@@ -967,7 +1099,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
                       <TrayFragmentCard
                         key={frag.id}
                         frag={frag}
-                        onPlaceAtCenter={handlePlaceTrayFragment}
+                        map={map}
                       />
                     ))}
                   </div>
@@ -1014,7 +1146,7 @@ export const WarRoomHUD: React.FC<WarRoomHUDProps> = ({ map, activeTool, onChang
                               : 'bg-[#d97706]/15 text-[#92400e]'
                           }`}
                         >
-                          {isPlaced ? '✓ Đã ghép' : 'Trong Kho Mảnh'}
+                          {isPlaced ? '✓ Đã ghép' : frag?.inTray ? 'Trong Kho Mảnh' : 'Đang trên sa bàn'}
                         </div>
                       )}
                     </div>

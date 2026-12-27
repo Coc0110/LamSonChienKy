@@ -339,6 +339,7 @@ export interface InkWarSlice {
     schedule: { playerDepartDelayDays?: number; ambushOnArrive?: boolean }
   ) => void;
   toggleLastWaypointWait: (streamId: string) => void;
+  cycleWaypointWaitAt: (streamId: string, waypointIndex: number) => void;
   splitPlayerInkStream: (
     streamId: string,
     ratio?: number,
@@ -761,6 +762,24 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
         const last = wps[wps.length - 1];
         const curWait = last.waitDays ?? 0;
         last.waitDays = curWait === 0 ? 1 : curWait === 1 ? 2 : 0;
+        return { ...s, waypoints: wps };
+      }),
+    })),
+
+  cycleWaypointWaitAt: (streamId, waypointIndex) =>
+    set((state) => ({
+      inkStreams: state.inkStreams.map((s) => {
+        if (
+          s.id !== streamId ||
+          s.faction !== 'lam_son' ||
+          waypointIndex < 0 ||
+          waypointIndex >= s.waypoints.length
+        ) {
+          return s;
+        }
+        const wps = s.waypoints.map((w) => ({ ...w }));
+        const curWait = wps[waypointIndex].waitDays ?? 0;
+        wps[waypointIndex].waitDays = curWait === 0 ? 1 : curWait === 1 ? 2 : 0;
         return { ...s, waypoints: wps };
       }),
     })),

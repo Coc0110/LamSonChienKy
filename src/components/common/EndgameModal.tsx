@@ -64,28 +64,65 @@ function useSequentialCount(
   return val;
 }
 
-const RANK_VERDICT: Record<UprisingResult['rank'], { seal: string; commentary: string; accent: string }> = {
+const RANK_VERDICT: Record<
+  UprisingResult['rank'],
+  {
+    seal: string;
+    commentary: string;
+    accent: string;
+    borderColor: string;
+    innerBorderColor: string;
+    bgColor: string;
+    glowColor: string;
+    titleColor: string;
+    subColor: string;
+  }
+> = {
   S: {
     seal: 'THƯỢNG ĐẲNG',
     accent: '#facc15',
+    borderColor: '#dc2626',
+    innerBorderColor: 'rgba(239, 68, 68, 0.92)',
+    bgColor: 'rgba(127, 29, 29, 0.34)',
+    glowColor: 'rgba(220, 38, 38, 0.45)',
+    titleColor: '#fecaca',
+    subColor: '#fef08a',
     commentary:
       'Thế như chẻ tre, lương thảo đầy kho, tinh binh tụ nghĩa — thời cơ bình Ngô đã chín muồi, cờ nghĩa Lam Sơn ắt định giang sơn!',
   },
   A: {
     seal: 'KIỆT XUẤT',
-    accent: '#fb923c',
+    accent: '#fde047',
+    borderColor: '#eab308',
+    innerBorderColor: 'rgba(250, 204, 21, 0.92)',
+    bgColor: 'rgba(133, 77, 14, 0.36)',
+    glowColor: 'rgba(234, 179, 8, 0.45)',
+    titleColor: '#fef08a',
+    subColor: '#fef9c3',
     commentary:
-      'Binh hùng tướng mạnh, hậu cần vững vàng — Bình Định Vương đã đủ thực lực xuất chinh phá tan thế vây quân Minh!',
+      'Hơn hai ngàn nghĩa binh tề tựu, hậu cần vững vàng — Bình Định Vương đã đủ thực lực xuất chinh phá tan thế vây quân Minh!',
   },
   B: {
     seal: 'VỮNG VÀNG',
-    accent: '#e2e8f0',
+    accent: '#d8b4fe',
+    borderColor: '#a855f7',
+    innerBorderColor: 'rgba(192, 132, 252, 0.92)',
+    bgColor: 'rgba(88, 28, 135, 0.36)',
+    glowColor: 'rgba(168, 85, 247, 0.45)',
+    titleColor: '#e9d5ff',
+    subColor: '#f3e8ff',
     commentary:
       'Hào kiệt quy tụ, khí giới tề chỉnh — dù chặng đường phía trước lắm gian nan, ngọn lửa Lam Sơn đã không gì dập tắt nổi!',
   },
   C: {
     seal: 'GIAN NAN',
-    accent: '#cbd5e1',
+    accent: '#93c5fd',
+    borderColor: '#3b82f6',
+    innerBorderColor: 'rgba(96, 165, 250, 0.92)',
+    bgColor: 'rgba(30, 58, 138, 0.36)',
+    glowColor: 'rgba(59, 130, 246, 0.45)',
+    titleColor: '#bfdbfe',
+    subColor: '#dbeafe',
     commentary:
       'Phất cờ trong lúc lực lượng còn mỏng — đòi hỏi tài cầm quân kiệt xuất để lấy ít địch nhiều, vượt qua buổi đầu sóng gió!',
   },
@@ -114,71 +151,106 @@ const MilestoneNotch: React.FC<{
   breakTag?: string;
   broken: boolean;
   instant: boolean;
-}> = ({ leftPct, label, breakTag, broken, instant }) => (
-  <div
-    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none"
-    style={{ left: `${leftPct}%` }}
-  >
-    {/* Vòng xung kích & 8 mảnh vỡ bắn tỏa khi phá mốc */}
-    {broken && !instant && (
-      <>
-        <span
-          aria-hidden="true"
-          className="absolute left-1/2 top-0 w-7 h-7 rounded-full border-[#fde047] animate-milestone-shockwave"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute left-1/2 top-0 w-5 h-5 rounded-full border-[#ef4444] animate-milestone-shockwave"
-          style={{ animationDelay: '70ms' }}
-        />
-        {SHARD_ANGLES.map((sh) => (
-          <span
-            key={sh.angle}
-            aria-hidden="true"
-            className="absolute left-1/2 top-0 w-2 h-1 rounded-xs bg-gradient-to-r from-[#fef08a] to-[#f97316] animate-milestone-shard"
-            style={
-              {
-                '--shard-angle': sh.angle,
-                '--shard-dist': sh.dist,
-              } as React.CSSProperties
-            }
-          />
-        ))}
-        <span
-          aria-hidden="true"
-          className="absolute left-1/2 -top-3 whitespace-nowrap text-[9px] font-black tracking-wider text-[#fef08a] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] animate-milestone-tag"
-        >
-          {breakTag || 'PHÁ MỐC!'}
-        </span>
-      </>
-    )}
-
-    {/* Viên mốc hình thoi phát sáng vỡ khóa */}
+  position?: 'below' | 'above';
+  variant?: 'default' | 'elite';
+}> = ({ leftPct, label, breakTag, broken, instant, position = 'below', variant = 'default' }) => {
+  const isAbove = position === 'above';
+  const isElite = variant === 'elite';
+  return (
     <div
-      className={`relative z-10 w-4 h-4 rotate-45 border-2 transition-colors ${
-        broken
-          ? 'bg-gradient-to-br from-[#fef08a] via-[#facc15] to-[#ea580c] border-white shadow-[0_0_16px_rgba(250,204,21,0.95)] ' +
-            (instant ? 'scale-115' : 'animate-milestone-break')
-          : 'bg-[#1a120c] border-amber-200/45'
-      }`}
-    />
-    <span
-      className={`mt-1.5 text-[10px] font-black whitespace-nowrap tracking-wide transition-colors ${
-        broken ? 'text-[#fef08a] drop-shadow-[0_0_6px_rgba(250,204,21,0.7)]' : 'text-stone-400/80'
-      }`}
+      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none"
+      style={{ left: `${leftPct}%` }}
     >
-      {label}
-    </span>
-  </div>
-);
+      {/* Vòng xung kích & 8 mảnh vỡ bắn tỏa khi phá mốc */}
+      {broken && !instant && (
+        <>
+          <span
+            aria-hidden="true"
+            className={`absolute left-1/2 top-0 w-7 h-7 rounded-full animate-milestone-shockwave ${
+              isElite ? 'border-[#fef08a]' : 'border-[#fde047]'
+            }`}
+          />
+          <span
+            aria-hidden="true"
+            className={`absolute left-1/2 top-0 w-5 h-5 rounded-full animate-milestone-shockwave ${
+              isElite ? 'border-white' : 'border-[#ef4444]'
+            }`}
+            style={{ animationDelay: '70ms' }}
+          />
+          {SHARD_ANGLES.map((sh) => (
+            <span
+              key={sh.angle}
+              aria-hidden="true"
+              className={`absolute left-1/2 top-0 w-2 h-1 rounded-xs animate-milestone-shard ${
+                isElite
+                  ? 'bg-gradient-to-r from-white to-[#facc15]'
+                  : 'bg-gradient-to-r from-[#fef08a] to-[#f97316]'
+              }`}
+              style={
+                {
+                  '--shard-angle': sh.angle,
+                  '--shard-dist': sh.dist,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+          <span
+            aria-hidden="true"
+            className={`absolute left-1/2 whitespace-nowrap text-[9px] font-black tracking-wider drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] animate-milestone-tag ${
+              isAbove ? '-top-7 text-white' : '-top-3 text-[#fef08a]'
+            }`}
+          >
+            {breakTag || (isElite ? 'TINH NHUỆ!' : 'PHÁ MỐC!')}
+          </span>
+        </>
+      )}
 
-/** Thang đo Binh Lực 2 tầng: Lần 1 đếm Binh thường -> Lần 2 đếm chồng Quân Tinh Nhuệ lên ngay cùng thanh */
+      {isAbove && (
+        <span
+          className={`absolute -top-5 text-[9.5px] font-black whitespace-nowrap tracking-wide transition-colors ${
+            broken ? 'text-[#fef08a] drop-shadow-[0_0_6px_rgba(250,204,21,0.85)]' : 'text-amber-200/60'
+          }`}
+        >
+          {label}
+        </span>
+      )}
+
+      {/* Viên mốc hình thoi phát sáng vỡ khóa */}
+      <div
+        className={`relative z-10 rotate-45 border-2 transition-colors ${
+          isElite ? 'w-3.5 h-3.5' : 'w-4 h-4'
+        } ${
+          broken
+            ? (isElite
+                ? 'bg-gradient-to-br from-white via-[#fef08a] to-[#f59e0b] border-white shadow-[0_0_16px_rgba(254,240,138,1)] '
+                : 'bg-gradient-to-br from-[#fef08a] via-[#facc15] to-[#ea580c] border-white shadow-[0_0_16px_rgba(250,204,21,0.95)] ') +
+              (instant ? 'scale-115' : 'animate-milestone-break')
+            : isElite
+            ? 'bg-[#2a1d0b] border-yellow-300/70'
+            : 'bg-[#1a120c] border-amber-200/45'
+        }`}
+      />
+
+      {!isAbove && (
+        <span
+          className={`mt-1.5 text-[10px] font-black whitespace-nowrap tracking-wide transition-colors ${
+            broken ? 'text-[#fef08a] drop-shadow-[0_0_6px_rgba(250,204,21,0.7)]' : 'text-stone-400/80'
+          }`}
+        >
+          {label}
+        </span>
+      )}
+    </div>
+  );
+};
+
+/** Thang đo Binh Lực 2 đợt: Đợt 1 đếm Tổng Binh Lực (phá mốc tổng) -> Đợt 2 chạy riêng Tinh Nhuệ từ gốc 0 kèm bộ mốc Tinh Nhuệ riêng */
 const DoubleTroopsGaugeRow: React.FC<{
-  regularTroops: number;
   eliteTroops: number;
   totalTroops: number;
   max: number;
   milestones: GaugeMilestone[];
+  eliteMilestones: GaugeMilestone[];
   pass1Active: boolean;
   pass2Active: boolean;
   instant: boolean;
@@ -186,11 +258,11 @@ const DoubleTroopsGaugeRow: React.FC<{
   onPass2Done: () => void;
   onMilestoneBreak: () => void;
 }> = ({
-  regularTroops,
   eliteTroops,
   totalTroops,
   max,
   milestones,
+  eliteMilestones,
   pass1Active,
   pass2Active,
   instant,
@@ -198,95 +270,126 @@ const DoubleTroopsGaugeRow: React.FC<{
   onPass2Done,
   onMilestoneBreak,
 }) => {
-  const regVal = useSequentialCount(0, regularTroops, pass1Active, 1350, instant, onPass1Done, 280);
-  const eliteVal = useSequentialCount(0, eliteTroops, pass2Active, 1200, instant, onPass2Done, 280);
+  const totalVal = useSequentialCount(0, totalTroops, pass1Active, 1350, instant, onPass1Done, 300);
+  const eliteVal = useSequentialCount(0, eliteTroops, pass2Active, 1250, instant, onPass2Done, 300);
 
-  const combinedVal = regVal + eliteVal;
-  const regPct = Math.min(100, Math.max(0, (regVal / Math.max(1, max)) * 100));
-  const totalPct = Math.min(100, Math.max(0, (combinedVal / Math.max(1, max)) * 100));
-  const eliteOverlayPct = Math.max(0, totalPct - regPct);
-  const brokenCount = milestones.filter((m) => combinedVal >= m.value).length;
+  const totalPct = Math.min(100, Math.max(0, (totalVal / Math.max(1, max)) * 100));
+  const elitePct = Math.min(totalPct, Math.max(0, (eliteVal / Math.max(1, max)) * 100));
+  const brokenTotal = milestones.filter((m) => totalVal >= m.value).length;
+  const brokenElite = pass2Active ? eliteMilestones.filter((m) => eliteVal >= m.value).length : 0;
 
-  const prevBrokenRef = useRef(0);
+  const prevBrokenTotalRef = useRef(0);
+  const prevBrokenEliteRef = useRef(0);
   useEffect(() => {
     if (instant) return;
-    if (brokenCount > prevBrokenRef.current) {
-      prevBrokenRef.current = brokenCount;
+    if (brokenTotal > prevBrokenTotalRef.current) {
+      prevBrokenTotalRef.current = brokenTotal;
       onMilestoneBreak();
     }
-  }, [brokenCount, instant, onMilestoneBreak]);
+  }, [brokenTotal, instant, onMilestoneBreak]);
+
+  useEffect(() => {
+    if (instant) return;
+    if (brokenElite > prevBrokenEliteRef.current) {
+      prevBrokenEliteRef.current = brokenElite;
+      onMilestoneBreak();
+    }
+  }, [brokenElite, instant, onMilestoneBreak]);
 
   if (!pass1Active) return null;
 
   return (
     <div className="animate-endgame-reveal">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs md:text-sm font-black tracking-wide uppercase text-[#f4ead5]">
             Binh Lực Nghĩa Quân
           </span>
-          {pass2Active && eliteTroops > 0 && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gradient-to-r from-amber-500/30 to-yellow-400/25 border border-yellow-300/70 text-[10px] font-black text-[#fef08a] shadow-[0_0_10px_rgba(250,204,21,0.45)] animate-endgame-reveal">
-              <Shield className="w-2.5 h-2.5 text-[#facc15]" />
-              +{eliteVal.toLocaleString()} Tinh Nhuệ
-            </span>
-          )}
-          {brokenCount > 0 && (
+          {brokenTotal > 0 && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/55 text-[10px] font-black text-amber-300">
               <Sparkles className="w-2.5 h-2.5" />
-              Phá {brokenCount}/{milestones.length} mốc
+              Phá {brokenTotal}/{milestones.length} mốc
+            </span>
+          )}
+          {pass2Active && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gradient-to-r from-amber-500/35 to-yellow-300/25 border border-yellow-300/80 text-[10px] font-black text-[#fef08a] shadow-[0_0_10px_rgba(250,204,21,0.45)] animate-endgame-reveal">
+              <Shield className="w-2.5 h-2.5 text-[#facc15]" />
+              Tinh Nhuệ: {eliteVal.toLocaleString()} ({brokenElite}/{eliteMilestones.length} mốc)
             </span>
           )}
         </div>
         <div className="text-right tabular-nums">
           <span className="text-sm md:text-base font-black text-[#fde68a]">
-            {combinedVal.toLocaleString()}{' '}
+            {totalVal.toLocaleString()}{' '}
             <span className="text-[11px] font-bold text-[#d6c6ac]">binh</span>
           </span>
-          <span className="ml-2 text-[10px] font-bold text-[#c2b299]">
-            ({regVal} thường{pass2Active ? ` + ${eliteVal} tinh nhuệ` : ''} / {totalTroops})
-          </span>
+          {pass2Active && (
+            <span className="ml-2 text-[10.5px] font-bold text-[#fef08a]">
+              (trong đó {eliteVal.toLocaleString()} tinh nhuệ)
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Thanh 2 lớp chồng: Lớp dưới = Binh thường (đỏ sẫm-cam) | Lớp chồng tiếp = Tinh Nhuệ (vàng hoàng kim lấp lánh) */}
-      <div className="relative h-4 w-full rounded-full bg-white/10 border border-amber-200/30 overflow-visible">
-        {/* Tầng 1: Binh thường */}
+      {/* Thanh 2 đợt: Đợt 1 = Tổng binh (đỏ-cam) | Đợt 2 = Tinh Nhuệ chạy riêng từ gốc 0 phủ lên kèm bộ mốc trên */}
+      <div className="relative h-4 w-full rounded-full bg-white/10 border border-amber-200/30 overflow-visible mt-5">
+        {/* Đợt 1: Tổng binh lực */}
         <div
           className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#7f1d1d] via-[#b91c1c] to-[#ea580c] shadow-[0_0_12px_rgba(234,88,12,0.5)]"
-          style={{ width: `${regPct}%` }}
+          style={{ width: `${totalPct}%` }}
         />
 
-        {/* Tầng 2: Quân Tinh Nhuệ đếm chồng & bứt phá vượt lên trên cùng thanh */}
-        {pass2Active && eliteOverlayPct > 0 && (
+        {/* Đợt 2: Quân Tinh Nhuệ chạy riêng từ gốc 0 chồng lên thanh Tổng Binh */}
+        {pass2Active && elitePct > 0 && (
           <div
-            className="absolute inset-y-0 rounded-r-full bg-gradient-to-r from-[#f59e0b] via-[#fef08a] to-[#facc15] animate-elite-bar shadow-[0_0_18px_rgba(250,204,21,0.85)] border-l-2 border-white/80"
-            style={{
-              left: `${regPct}%`,
-              width: `${eliteOverlayPct}%`,
-            }}
+            className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#d97706] via-[#facc15] to-[#fef08a] animate-elite-bar shadow-[0_0_18px_rgba(250,204,21,0.9)] border-r-2 border-white"
+            style={{ width: `${elitePct}%` }}
           />
         )}
 
-        {/* Mũi sáng đầu thanh tiến độ */}
-        {totalPct > 1 && (
+        {/* Mũi sáng đầu thanh đang chạy */}
+        {!pass2Active && totalPct > 1 && (
           <span
             aria-hidden="true"
             className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-5 rounded-full bg-white/90 blur-[2px] pointer-events-none"
             style={{ left: `${totalPct}%` }}
           />
         )}
+        {pass2Active && elitePct > 1 && (
+          <span
+            aria-hidden="true"
+            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-5 rounded-full bg-[#fef08a] blur-[2px] pointer-events-none"
+            style={{ left: `${elitePct}%` }}
+          />
+        )}
 
+        {/* Bộ mốc Tổng Binh (mép dưới) */}
         {milestones.map((m) => (
           <MilestoneNotch
             key={`troops_${m.value}`}
             leftPct={Math.min(96, Math.max(6, (m.value / Math.max(1, max)) * 100))}
             label={m.label}
             breakTag={m.breakTag}
-            broken={combinedVal >= m.value}
+            broken={totalVal >= m.value}
             instant={instant}
+            position="below"
           />
         ))}
+
+        {/* Bộ mốc Quân Tinh Nhuệ (hiện ở mép trên khi đợt Tinh Nhuệ bắt đầu chạy) */}
+        {pass2Active &&
+          eliteMilestones.map((m) => (
+            <MilestoneNotch
+              key={`elite_${m.value}`}
+              leftPct={Math.min(92, Math.max(5, (m.value / Math.max(1, max)) * 100))}
+              label={m.label}
+              breakTag={m.breakTag}
+              broken={eliteVal >= m.value}
+              instant={instant}
+              position="above"
+              variant="elite"
+            />
+          ))}
       </div>
     </div>
   );
@@ -518,9 +621,9 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
   const latestCheckpoint = checkpoints[0] ?? null;
 
   const vResult: UprisingResult = uprisingResult ?? {
-    rank: 'S',
-    title: 'ĐẠI THẮNG TÂY ĐÔ — PHỦ THANH HÓA GIẢI PHÓNG',
-    score: 4200,
+    rank: 'A',
+    title: 'Bình Định Vương Xuất Chinh',
+    score: 14180,
     troops: Math.round(resources.troops),
     eliteTroops: Math.round(resources.eliteTroops ?? 0),
     food: Math.round(resources.food),
@@ -531,7 +634,6 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
     dateStr: `${day}/${month}/${year}`,
   };
 
-  const regularTroops = Math.max(0, vResult.troops - vResult.eliteTroops);
   const rankMeta = RANK_VERDICT[vResult.rank];
   const featsScore =
     vResult.scoutedCount * 40 +
@@ -668,16 +770,20 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
             {/* Lưới 2 cột: Trái = 5 Thang đo tuần tự phá mốc | Phải = Con dấu xếp bậc + lời nhận xét */}
             <div className="grid grid-cols-1 md:grid-cols-[1.38fr_0.92fr] gap-8 items-center">
               <div className="space-y-6 min-h-[340px]">
-                {/* Thanh 1: Binh lực đếm 2 lần (Binh thường -> chồng Tinh Nhuệ) */}
+                {/* Thanh 1: Binh lực 2 đợt (Tổng binh phá mốc -> Tinh Nhuệ chạy riêng kèm bộ mốc riêng) */}
                 <DoubleTroopsGaugeRow
-                  regularTroops={regularTroops}
                   eliteTroops={vResult.eliteTroops}
                   totalTroops={vResult.troops}
-                  max={Math.max(660, vResult.troops)}
+                  max={Math.max(3600, vResult.troops)}
                   milestones={[
-                    { value: 300, label: '300' },
-                    { value: 420, label: '420' },
-                    { value: 550, label: '550' },
+                    { value: 1000, label: '1K' },
+                    { value: 2000, label: '2K' },
+                    { value: 3000, label: '3K' },
+                  ]}
+                  eliteMilestones={[
+                    { value: 250, label: '250 TN', breakTag: 'TINH BINH!' },
+                    { value: 550, label: '550 TN', breakTag: 'THIẾT KỴ!' },
+                    { value: 850, label: '850 TN', breakTag: 'VÔ ĐỊCH!' },
                   ]}
                   pass1Active={effPhase >= 1}
                   pass2Active={effPhase >= 1 && effSeq >= 1}
@@ -687,16 +793,16 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                   onMilestoneBreak={pulseShake}
                 />
 
-                {/* Thanh 2: Lương thảo (chỉ hiện sau khi Binh lực + Tinh nhuệ đếm xong) */}
+                {/* Thanh 2: Lương thảo (chỉ hiện sau khi Tổng binh + Tinh nhuệ đếm xong) */}
                 <ThresholdGaugeRow
                   label="Lương Thảo Hậu Cần"
                   unit="thạch"
                   value={vResult.food}
-                  max={Math.max(9500, vResult.food)}
+                  max={Math.max(40000, vResult.food)}
                   milestones={[
-                    { value: 3000, label: '3K' },
-                    { value: 5500, label: '5.5K' },
-                    { value: 8000, label: '8K' },
+                    { value: 10000, label: '10K' },
+                    { value: 20000, label: '20K' },
+                    { value: 35000, label: '35K' },
                   ]}
                   active={effPhase >= 1 && effSeq >= 2}
                   durationMs={1350}
@@ -710,11 +816,11 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                   label="Khí Giới & Giáp Trụ"
                   unit="bộ"
                   value={vResult.weapons}
-                  max={Math.max(760, vResult.weapons)}
+                  max={Math.max(3500, vResult.weapons)}
                   milestones={[
-                    { value: 250, label: '250' },
-                    { value: 450, label: '450' },
-                    { value: 650, label: '650' },
+                    { value: 1000, label: '1K' },
+                    { value: 2000, label: '2K' },
+                    { value: 3000, label: '3K' },
                   ]}
                   active={effPhase >= 1 && effSeq >= 3}
                   durationMs={1250}
@@ -728,11 +834,11 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                   label={`Do Thám (${vResult.scoutedCount}) · Đẩy Lùi Giặc (${vResult.raidsRepelled ?? 0}) · Hạ Thành (${vResult.citiesCaptured ?? 0})`}
                   unit="điểm"
                   value={featsScore}
-                  max={Math.max(1200, featsScore)}
+                  max={Math.max(1500, featsScore)}
                   milestones={[
-                    { value: 240, label: '240' },
-                    { value: 560, label: '560' },
-                    { value: 920, label: '920' },
+                    { value: 300, label: '300' },
+                    { value: 700, label: '700' },
+                    { value: 1100, label: '1.1K' },
                   ]}
                   active={effPhase >= 1 && effSeq >= 4}
                   durationMs={1250}
@@ -748,11 +854,11 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                       label="Tổng Điểm Xếp Bậc Khởi Nghĩa"
                       unit="điểm"
                       value={vResult.score}
-                      max={Math.max(4600, vResult.score)}
+                      max={Math.max(20000, vResult.score)}
                       milestones={[
-                        { value: 1600, label: 'Bậc B', breakTag: 'ĐẠT BẬC B!' },
-                        { value: 2500, label: 'Bậc A', breakTag: 'ĐẠT BẬC A!' },
-                        { value: 3600, label: 'Bậc S', breakTag: 'ĐẠT BẬC S!' },
+                        { value: 6500, label: 'Bậc B', breakTag: 'ĐẠT BẬC B!' },
+                        { value: 11500, label: 'Bậc A', breakTag: 'ĐẠT BẬC A!' },
+                        { value: 16500, label: 'Bậc S', breakTag: 'ĐẠT BẬC S!' },
                       ]}
                       active={effPhase >= 1 && effSeq >= 5}
                       durationMs={1650}
@@ -765,7 +871,7 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                 )}
               </div>
 
-              {/* Cột Phải: Con Dấu Bậc Khởi Nghĩa đóng thẳng lên màn hình + Lời nhận xét */}
+              {/* Cột Phải: Con Dấu Bậc Khởi Nghĩa (S đỏ-vàng | A vàng | B tím | C xanh) */}
               <div className="flex flex-col items-center justify-center text-center min-h-[260px]">
                 {effPhase >= 2 && (
                   <div className="relative animate-seal-stamp">
@@ -773,21 +879,26 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                       aria-hidden="true"
                       className="pointer-events-none absolute -inset-7 rounded-full blur-2xl opacity-50"
                       style={{
-                        background: `radial-gradient(circle, ${rankMeta.accent} 0%, transparent 70%)`,
+                        background: `radial-gradient(circle, ${rankMeta.borderColor} 0%, transparent 70%)`,
                       }}
                     />
 
                     <div
                       className="relative w-44 h-44 md:w-48 md:h-48 border-[5px] p-2 flex items-center justify-center shadow-[0_12px_36px_rgba(0,0,0,0.85)]"
                       style={{
-                        borderColor: '#dc2626',
-                        backgroundColor: 'rgba(127, 29, 29, 0.30)',
-                        boxShadow:
-                          'inset 0 0 24px rgba(220,38,38,0.48), 0 0 32px rgba(220,38,38,0.4)',
+                        borderColor: rankMeta.borderColor,
+                        backgroundColor: rankMeta.bgColor,
+                        boxShadow: `inset 0 0 24px ${rankMeta.glowColor}, 0 0 32px ${rankMeta.glowColor}`,
                       }}
                     >
-                      <div className="w-full h-full border-2 border-[#ef4444]/90 flex flex-col items-center justify-center px-2">
-                        <span className="text-[10px] font-black tracking-[0.26em] text-[#fecaca] uppercase">
+                      <div
+                        className="w-full h-full border-2 flex flex-col items-center justify-center px-2"
+                        style={{ borderColor: rankMeta.innerBorderColor }}
+                      >
+                        <span
+                          className="text-[10px] font-black tracking-[0.26em] uppercase"
+                          style={{ color: rankMeta.titleColor }}
+                        >
                           BẬC KHỞI NGHĨA
                         </span>
                         <span
@@ -796,7 +907,13 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                         >
                           {vResult.rank}
                         </span>
-                        <span className="text-[11px] font-black tracking-[0.2em] text-[#fef08a] uppercase border-t border-red-400/50 pt-1">
+                        <span
+                          className="text-[11px] font-black tracking-[0.2em] uppercase border-t pt-1"
+                          style={{
+                            color: rankMeta.subColor,
+                            borderColor: rankMeta.innerBorderColor,
+                          }}
+                        >
                           {rankMeta.seal}
                         </span>
                       </div>
