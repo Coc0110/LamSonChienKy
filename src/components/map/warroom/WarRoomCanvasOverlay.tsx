@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import L from 'leaflet';
 import { useGameStore } from '../../../store/gameStore';
 import { percentToLatLng, latLngToPercent } from '../../../utils/mapGeo';
-import { computeStreamVisualMetrics } from '../../../utils/inkFlowEngine';
+import { computeStreamVisualMetrics, isStreamHiddenAmbush } from '../../../utils/inkFlowEngine';
 import { getMapTileCutout } from '../../../utils/mapTileCutout';
 import { getGridTerrainAt } from '../../../data/terrainGrid';
 import { notify } from '../../../store/dialogStore';
@@ -401,10 +401,9 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
         const fragmentRects = boardFragments.map((frag) => getFragmentScreenRect(frag, toPx));
         const placedRects = fragmentRects.filter((r) => r.frag.placed);
         const unplacedRects = fragmentRects.filter((r) => !r.frag.placed);
-        const completedPings = scoutPings.filter((p) => p.completed && p.revealTimer > 0);
         const isPlanMode = activeToolRef.current === 'draw_flow';
 
-        // 0A. Lớp sương mờ phủ vùng bản đồ chưa trinh sát (rõ nét trong tầm nhìn nghĩa quân, thám mã, và mảnh đã ghép)
+        // 0A. Lớp sương mờ phủ vùng bản đồ chưa trinh sát (CHỈ khoét sáng bởi tầm nhìn nghĩa quân & mảnh giấy rách đã ghép; Thám Mã KHÔNG mở sáng vòng lớn!)
         if (typeof document !== 'undefined' && canvas.width > 0 && canvas.height > 0) {
           let fogCanvas = fogCanvasRef.current;
           if (!fogCanvas) {
@@ -437,19 +436,6 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
               fctx.fillStyle = g;
               fctx.beginPath();
               fctx.arc(hp.x, hp.y, rad * 1.06, 0, Math.PI * 2);
-              fctx.fill();
-            }
-
-            // Khoét vùng rõ nét quanh các toán Thám Mã đã hoàn tất
-            for (const ping of completedPings) {
-              const tp = toPx(ping.target);
-              const rad = 1.28 * pxPerPct;
-              const g = fctx.createRadialGradient(tp.x, tp.y, rad * 0.72, tp.x, tp.y, rad * 1.06);
-              g.addColorStop(0, 'rgba(0,0,0,1)');
-              g.addColorStop(1, 'rgba(0,0,0,0)');
-              fctx.fillStyle = g;
-              fctx.beginPath();
-              fctx.arc(tp.x, tp.y, rad * 1.06, 0, Math.PI * 2);
               fctx.fill();
             }
 
@@ -532,6 +518,63 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             ctx.strokeText(cdText, srcPx.x, srcPx.y - 22);
             ctx.fillStyle = '#991b1b';
             ctx.fillText(cdText, srcPx.x, srcPx.y - 22);
+          }
+
+          // Dấu chấm mực nhân lực dự bị còn lại tại Bản Doanh Lam Sơn
+          if ((session.baseReserveTroops ?? 0) >= 20 && session.baseRazeState !== 'razing') {
+            const hasStreamAtBase = playerStreams.some((ps) => {
+              const h = ps.trail[ps.trail.length - 1];
+              return h && Math.hypot(h.x - session.lamSonPos.x, h.y - session.lamSonPos.y) <= 0.35;
+            });
+            if (!hasStreamAtBase) {
+              ctx.fillStyle = 'rgba(20, 27, 45, 0.72)';
+              ctx.strokeStyle = '#fef08a';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.arc(lsPx.x, lsPx.y, 6, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.font = 'bold 9.5px serif';
+              ctx.textAlign = 'center';
+              ctx.strokeStyle = '#fcf4e4';
+              ctx.lineWidth = 2.6;
+              const resTag = `Lam Sơn (${Math.floor(session.baseReserveTroops ?? 0)})`;
+              ctx.strokeText(resTag, lsPx.x, lsPx.y + 16);
+              ctx.fillStyle = '#1e293b';
+              ctx.fillText(resTag, lsPx.x, lsPx.y + 16);
+            }
+          }
+
+          // Dấu hiệu GIẶC MINH ĐANG TÀN PHÁ LAM SƠN (3 canh giờ): vòng lửa bập bùng + thanh tiến độ cháy
+          if (session.baseRazeState === 'razing') {
+            const targetDays = session.baseRazeTargetDays ?? 0.25;
+            const frac = Math.min(1, (session.baseRazeDays ?? 0) / targetDays);
+            const canhDone = Math.min(3, Math.max(1, Math.ceil((session.baseRazeDays ?? 0) * 12)));
+            ctx.fillStyle = `rgba(220, 38, 38, ${(0.22 + pulse * 0.22).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(lsPx.x, lsPx.y, 20 + pulse * 8, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = '#f97316';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.arc(lsPx.x, lsPx.y, 14 + pulse * 5, 0, Math.PI * 2);
+            ctx.stroke();
+
+            const barW = 86;
+            ctx.fillStyle = 'rgba(28, 17, 10, 0.88)';
+            ctx.fillRect(lsPx.x - barW / 2, lsPx.y + 20, barW, 7);
+            ctx.fillStyle = '#ef4444';
+            ctx.fillRect(lsPx.x - barW / 2 + 1, lsPx.y + 21, (barW - 2) * frac, 5);
+
+            ctx.font = 'bold 10px serif';
+            ctx.textAlign = 'center';
+            ctx.strokeStyle = '#1c110a';
+            ctx.lineWidth = 3;
+            const razeLabel = `🔥 TÀN PHÁ LAM SƠN (${canhDone}/3 Canh)`;
+            ctx.strokeText(razeLabel, lsPx.x, lsPx.y + 39);
+            ctx.fillStyle = '#fef08a';
+            ctx.fillText(razeLabel, lsPx.x, lsPx.y + 39);
           }
           ctx.restore();
         }
@@ -651,10 +694,11 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             ctx.fill();
             ctx.stroke();
           } else {
-            ctx.strokeStyle = `rgba(217, 119, 6, ${Math.min(0.85, ping.revealTimer * 0.4).toFixed(2)})`;
-            ctx.lineWidth = 1.6;
+            // Sóng nhỏ báo thám mã đã thu mảnh xong (KHÔNG vẽ vòng tròn lớn mở sáng bản đồ)
+            ctx.strokeStyle = `rgba(217, 119, 6, ${Math.min(0.85, ping.revealTimer * 1.2).toFixed(2)})`;
+            ctx.lineWidth = 1.5;
             ctx.beginPath();
-            ctx.arc(tp.x, tp.y, 1.15 * pxPerPct, 0, Math.PI * 2);
+            ctx.arc(tp.x, tp.y, 10 + (0.65 - ping.revealTimer) * 18, 0, Math.PI * 2);
             ctx.stroke();
           }
           ctx.restore();
@@ -663,11 +707,8 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
         // Danh sách nhãn quân số sẽ được vẽ ở TẦNG CAO NHẤT (sau vòng giao chiến để không bao giờ bị che!)
         const pendingLabels: PendingTroopLabel[] = [];
 
-        // 3. Ming ink streams (VISIBLE inside player vision, placed torn fragments, or completed scout ping)
-        if (
-          mingStreams.length > 0 &&
-          (playerStreams.length > 0 || placedRects.length > 0 || completedPings.length > 0)
-        ) {
+        // 3. Ming ink streams (CHỈ hiện trong tầm nhìn nghĩa quân hoặc trong mảnh giấy rách đã ghép khớp!)
+        if (mingStreams.length > 0 && (playerStreams.length > 0 || placedRects.length > 0)) {
           ctx.save();
           ctx.beginPath();
           for (const ps of playerStreams) {
@@ -677,12 +718,6 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             const hp = toPx(head);
             ctx.moveTo(hp.x + m.visionRadiusPct * pxPerPct, hp.y);
             ctx.arc(hp.x, hp.y, m.visionRadiusPct * pxPerPct, 0, Math.PI * 2);
-          }
-          for (const ping of completedPings) {
-            const tp = toPx(ping.target);
-            const rad = 1.25 * pxPerPct;
-            ctx.moveTo(tp.x + rad, tp.y);
-            ctx.arc(tp.x, tp.y, rad, 0, Math.PI * 2);
           }
           for (const rect of placedRects) {
             ctx.rect(rect.x, rect.y, rect.w, rect.h);
@@ -701,7 +736,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             const head = ms.trail[ms.trail.length - 1];
             if (head) {
               const hp = toPx(head);
-              // Chỉ hiện nhãn quân Minh nếu đầu đạo quân nằm trong vùng quan sát / mảnh ghép
+              // Chỉ hiện nhãn quân Minh nếu đầu đạo quân nằm trong tầm nhìn nghĩa quân hoặc mảnh đã ghép
               const inVision =
                 playerStreams.some((ps) => {
                   const ph = ps.trail[ps.trail.length - 1];
@@ -709,9 +744,6 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
                   const pm = computeStreamVisualMetrics(ps);
                   return Math.hypot(head.x - ph.x, head.y - ph.y) <= pm.visionRadiusPct;
                 }) ||
-                completedPings.some(
-                  (ping) => Math.hypot(head.x - ping.target.x, head.y - ping.target.y) <= 1.25
-                ) ||
                 placedRects.some(
                   (r) => hp.x >= r.x && hp.x <= r.x + r.w && hp.y >= r.y && hp.y <= r.y + r.h
                 );
@@ -829,11 +861,25 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             ctx.restore();
           }
 
-          drawInkRibbon(ctx, s.trail, toPx, headWidthPx, '20, 27, 45', alpha, false);
+          // Khi đang Ẩn Phục (không di chuyển): chỉ vẽ 1 chấm tròn gọn, KHÔNG còn đuôi mực!
+          const hiddenAmbush = isStreamHiddenAmbush(s);
+          const renderTrail = hiddenAmbush && s.trail.length > 0 ? [s.trail[s.trail.length - 1]] : s.trail;
+          drawInkRibbon(ctx, renderTrail, toPx, headWidthPx, '20, 27, 45', alpha, false);
 
           const head = s.trail[s.trail.length - 1];
           if (head) {
             const hp = toPx(head);
+
+            if (hiddenAmbush) {
+              ctx.save();
+              ctx.strokeStyle = 'rgba(22, 101, 52, 0.72)';
+              ctx.lineWidth = 1.5;
+              ctx.setLineDash([3, 3]);
+              ctx.beginPath();
+              ctx.arc(hp.x, hp.y, headWidthPx * 0.68 + 4, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
 
             if (s.isGarrisonedAtBase) {
               ctx.save();
@@ -861,18 +907,21 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
                 : '';
             const badge = s.isGarrisonedAtBase
               ? ` [CỐ THỦ +${Math.round((s.fortificationBonus ?? 0.45) * 100)}%]`
-              : m.isStealthedAmbush
+              : hiddenAmbush
               ? ` [ẨN PHỤC]`
+              : s.speedMode === 'retreat'
+              ? ` [RÚT LUI]`
               : '';
-            const label = `${Math.ceil(s.troops)}${delayTag}${badge}`;
+            const crownPrefix = s.isLeLoi ? '👑 ' : '';
+            const label = `${crownPrefix}${Math.ceil(s.troops)}${delayTag}${badge}`;
             pendingLabels.push({
               x: hp.x,
               y: hp.y - headWidthPx * 0.65 - 12,
               text: label,
-              fill: s.isGarrisonedAtBase ? '#7c2d12' : '#141b2d',
+              fill: s.isLeLoi ? '#7c2d12' : s.isGarrisonedAtBase ? '#7c2d12' : '#141b2d',
               stroke: '#fcf4e4',
-              bg: 'rgba(252, 244, 228, 0.92)',
-              border: s.id === selectedId ? '#d97706' : '#334155',
+              bg: s.isLeLoi ? 'rgba(254, 243, 199, 0.95)' : 'rgba(252, 244, 228, 0.92)',
+              border: s.isLeLoi ? '#d97706' : s.id === selectedId ? '#d97706' : '#334155',
               faction: 'lam_son',
             });
           }
@@ -880,6 +929,49 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
 
         for (const s of playerStreams) {
           drawPlayerStream(s);
+        }
+
+        // Vẽ dây cung liên kết thế Gọng Kìm khi có 2 đội đang Ẩn Phục đủ gần nhau
+        const hiddenAmbushers = playerStreams.filter((s) => isStreamHiddenAmbush(s) && s.trail.length > 0);
+        if (hiddenAmbushers.length >= 2) {
+          let pairA: InkStream | null = null;
+          let pairB: InkStream | null = null;
+          let bestD = 3.4;
+          for (let i = 0; i < hiddenAmbushers.length; i++) {
+            const hA = hiddenAmbushers[i].trail[hiddenAmbushers[i].trail.length - 1];
+            for (let j = i + 1; j < hiddenAmbushers.length; j++) {
+              const hB = hiddenAmbushers[j].trail[hiddenAmbushers[j].trail.length - 1];
+              const d = Math.hypot(hA.x - hB.x, hA.y - hB.y);
+              if (d <= bestD) {
+                bestD = d;
+                pairA = hiddenAmbushers[i];
+                pairB = hiddenAmbushers[j];
+              }
+            }
+          }
+          if (pairA && pairB) {
+            const pA = toPx(pairA.trail[pairA.trail.length - 1]);
+            const pB = toPx(pairB.trail[pairB.trail.length - 1]);
+            const mx = (pA.x + pB.x) * 0.5;
+            const my = (pA.y + pB.y) * 0.5;
+            ctx.save();
+            ctx.strokeStyle = `rgba(180, 83, 9, ${(0.55 + pulse * 0.35).toFixed(2)})`;
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.lineTo(pB.x, pB.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.font = 'bold 9.5px serif';
+            ctx.textAlign = 'center';
+            ctx.strokeStyle = '#fcf4e4';
+            ctx.lineWidth = 2.8;
+            ctx.strokeText('⚔️ Gọng Kìm', mx, my - 5);
+            ctx.fillStyle = '#92400e';
+            ctx.fillText('⚔️ Gọng Kìm', mx, my - 5);
+            ctx.restore();
+          }
         }
 
         // 5. Vòng giao chiến tinh tế (dưới tầng chữ quân số) + Nhãn chiến thuật đặt PHÍA DƯỚI điểm va chạm
@@ -1383,7 +1475,8 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
       } else if (resolvedMode === 'draw_flow' || resolvedMode === 'split_flow') {
         if (forcedStreamId) {
           if (resolvedMode === 'split_flow' || useShift) {
-            state.splitPlayerInkStream(forcedStreamId, 0.4, pts.slice(1));
+            const splitRes = state.splitPlayerInkStream(forcedStreamId, 0.4, pts.slice(1));
+            if (!splitRes.success) notify.warning(splitRes.message);
           } else if (forcedAppend) {
             state.appendInkStreamWaypoints(forcedStreamId, pts.slice(1));
           } else {
@@ -1436,7 +1529,8 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
 
         if (targetId) {
           if (resolvedMode === 'split_flow' || useShift) {
-            state.splitPlayerInkStream(targetId, 0.4, pts.slice(1));
+            const splitRes = state.splitPlayerInkStream(targetId, 0.4, pts.slice(1));
+            if (!splitRes.success) notify.warning(splitRes.message);
             if (activeToolRef.current === 'split_flow') onToolUsed?.();
           } else {
             state.setInkStreamWaypoints(targetId, pts.slice(1));

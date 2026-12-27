@@ -1,5 +1,5 @@
 export type InkFormMode = 'narrow' | 'balanced' | 'wide';
-export type InkSpeedMode = 'fast' | 'normal' | 'slow' | 'ambush';
+export type InkSpeedMode = 'retreat' | 'fast' | 'normal' | 'slow' | 'ambush';
 
 export interface InkPoint {
   x: number;
@@ -58,6 +58,14 @@ export interface InkStream {
   playerDepartDelayDays?: number;
   /** Tới đích cuối của lộ trình tự động ẩn phục */
   ambushOnArrive?: boolean;
+  /** Tướng lĩnh cầm đội (mỗi đội bắt buộc có 1 tướng; đội của Lê Lợi bị diệt = Thất bại ngay) */
+  generalId?: string;
+  generalName?: string;
+  isLeLoi?: boolean;
+  /** Thời gian xung phong gọng kìm từ thế ẩn phục (giữ thế gọng kìm, khiến địch không kịp quay đầu) */
+  pincerSpringTimer?: number;
+  /** Trạng thái địch bị bất ngờ khi lọt ổ phục kích (khóa quay đầu trong thời gian ngắn) */
+  shockTimer?: number;
   combatFeedback?: InkCombatFeedback;
 }
 
@@ -212,6 +220,12 @@ export interface WarRoomSessionMeta {
   foodLostPct: number;
   harassAlertLevel: number;
   watchtowerScanCooldown: number;
+  /** Quân dự bị còn lại tại Bản Doanh Lam Sơn có thể huy động tạo thêm đội quân ngay trong sa bàn */
+  baseReserveTroops?: number;
+  /** Trạng thái giặc Minh tàn phá căn cứ khi Lê Lợi đã rút lui an toàn (3 canh giờ = 0.25 ngày rồi rút) */
+  baseRazeState?: 'none' | 'razing' | 'razed_withdrawing';
+  baseRazeDays?: number;
+  baseRazeTargetDays?: number;
   outcome: 'ongoing' | 'victory' | 'defeat' | 'evacuated_survived';
   outcomeTitle?: string;
   outcomeSummary?: string;

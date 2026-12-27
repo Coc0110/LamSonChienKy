@@ -117,6 +117,39 @@ function getHighestWatchtowerLevel(state: GameStore): number {
   return maxLv;
 }
 
+function getAvailableWarRoomGenerals(
+  state: GameStore,
+  usedGeneralIds: Set<string>
+): Array<{ id: string; name: string; isLeLoi: boolean; combat: number }> {
+  const unlocked = (state.generals || []).filter(
+    (g) => g.unlocked && !usedGeneralIds.has(g.id)
+  );
+  return unlocked
+    .map((g) => ({
+      id: g.id,
+      name: g.name,
+      isLeLoi: g.id === 'le_loi',
+      combat: (g.stats?.martial ?? 70) + (g.stats?.command ?? 70),
+    }))
+    .sort((a, b) => {
+      if (a.isLeLoi && !b.isLeLoi) return -1;
+      if (!a.isLeLoi && b.isLeLoi) return 1;
+      return b.combat - a.combat;
+    });
+}
+
+function computeInitialBaseReserve(state: GameStore, choice: 'ambush' | 'defense' | 'evacuate'): number {
+  const lamSonBase =
+    state.cities.find((c) => c.id === 'lam_son') ||
+    state.cities.find((c) => c.faction === 'lam_son') ||
+    state.cities[0];
+  const idleLaborers = Math.max(0, lamSonBase?.population?.idleLaborers ?? 0);
+  // Dân đinh/tráng phu còn ở lại bản doanh có thể huy động khẩn cấp thành đội quân bổ sung
+  if (choice === 'defense') return Math.round(idleLaborers * 0.35);
+  if (choice === 'evacuate') return Math.round(idleLaborers * 0.25);
+  return Math.max(40, Math.round(idleLaborers * 0.5));
+}
+
 function buildPlayerStreamsForRaid(
   state: GameStore,
   lamSonPos: InkPoint,
@@ -127,6 +160,19 @@ function buildPlayerStreamsForRaid(
     state.cities.find((c) => c.id === 'lam_son') ||
     state.cities.find((c) => c.faction === 'lam_son') ||
     state.cities[0];
+
+  const usedGenerals = new Set<string>();
+  const takeGeneral = (preferLeLoi = false): { id: string; name: string; isLeLoi: boolean } => {
+    const avail = getAvailableWarRoomGenerals(state, usedGenerals);
+    let pick = preferLeLoi ? avail.find((g) => g.isLeLoi) ?? avail[0] : avail.find((g) => !g.isLeLoi) ?? avail[0];
+    if (!pick) {
+      pick = preferLeLoi
+        ? { id: 'le_loi', name: 'Lê Lợi', isLeLoi: true, combat: 180 }
+        : { id: 'le_lai', name: 'Lê Lai', isLeLoi: false, combat: 170 };
+    }
+    usedGenerals.add(pick.id);
+    return { id: pick.id, name: pick.name, isLeLoi: pick.isLeLoi };
+  };
 
   const playerFormations = state.formations.filter(
     (f) => (f.faction ?? 'lam_son') === 'lam_son' && f.totalTroops > 0
@@ -142,9 +188,10 @@ function buildPlayerStreamsForRaid(
   const effectiveTotal = Math.max(30, totalAvailable);
   const reserveKey = `__base_reserve_${lamSonBase?.id ?? 'lam_son'}`;
 
-  // Đối sách 2 (Cố thủ): gom lực lượng thành 1 chấm mực phòng thủ lớn, đậm đặc ngay tại Bản doanh Lam Sơn
+  // Đối sách 2 (Cố thủ): gom lực lượng thành 1 chấm mực phòng thủ lớn, đậm đặc ngay tại Bản doanh Lam Sơn (Lê Lợi cầm đầu)
   if (choice === 'defense') {
     const primaryFormId = playerFormations[0]?.id ?? reserveKey;
+    const cmd = takeGeneral(true);
     return [
       {
         id: 'ink_ls_garrison_main',
@@ -152,6 +199,9 @@ function buildPlayerStreamsForRaid(
         faction: 'lam_son',
         role: 'combat',
         formationId: primaryFormId,
+        generalId: cmd.id,
+        generalName: cmd.name,
+        isLeLoi: cmd.isLeLoi,
         troops: effectiveTotal,
         maxTroops: effectiveTotal,
         morale: Math.max(50, Math.round(state.resources.morale ?? 90)),
@@ -170,9 +220,10 @@ function buildPlayerStreamsForRaid(
     ];
   }
 
-  // Đối sách 3 (Rút lui lên Chí Linh): toàn quân tụ thành 1 vệt mực rút gấp từ Lam Sơn lên Núi Chí Linh
+  // Đối sách 3 (Rút lui lên Chí Linh): toàn quân tụ thành 1 vệt mực rút gấp từ Lam Sơn lên Núi Chí Linh (Lê Lợi cầm đầu)
   if (choice === 'evacuate') {
     const primaryFormId = playerFormations[0]?.id ?? reserveKey;
+    const cmd = takeGeneral(true);
     const midRetreat: InkPoint = {
       x: (lamSonPos.x + CHI_LINH_POS.x) * 0.5,
       y: (lamSonPos.y + CHI_LINH_POS.y) * 0.5 - 0.15,
@@ -184,13 +235,16 @@ function buildPlayerStreamsForRaid(
         faction: 'lam_son',
         role: 'combat',
         formationId: primaryFormId,
+        generalId: cmd.id,
+        generalName: cmd.name,
+        isLeLoi: cmd.isLeLoi,
         troops: effectiveTotal,
         maxTroops: effectiveTotal,
         morale: Math.max(45, Math.round((state.resources.morale ?? 85) - 4)),
         supplyLevel: 95,
         stamina: 100,
         formMode: 'narrow',
-        speedMode: 'fast',
+        speedMode: 'retreat',
         trail: [{ ...lamSonPos }],
         waypoints: [midRetreat, { ...CHI_LINH_POS }],
         ambushCharge: 0,
@@ -200,17 +254,21 @@ function buildPlayerStreamsForRaid(
     ];
   }
 
-  // Đối sách 1 (Nghênh chiến): chia thành các đạo quân thực tế hoặc Trung Quân + Tiền Quân sẵn sàng dàn trận 3 ngày
+  // Đối sách 1 (Nghênh chiến): chia thành các đạo quân thực tế hoặc Trung Quân (Lê Lợi) + Tiền Quân (tướng khác)
   const streams: InkStream[] = [];
   if (playerFormations.length >= 2) {
-    for (const f of playerFormations) {
+    playerFormations.forEach((f, idx) => {
       const pos = getFormationMapPos(f, state.cities);
+      const cmd = takeGeneral(idx === 0);
       streams.push({
         id: `ink_ls_${f.id}`,
         name: f.name,
         faction: 'lam_son',
         role: 'combat',
         formationId: f.id,
+        generalId: cmd.id,
+        generalName: cmd.name,
+        isLeLoi: cmd.isLeLoi,
         troops: f.totalTroops,
         maxTroops: Math.max(f.totalTroops, 200),
         morale: f.morale ?? 95,
@@ -224,14 +282,18 @@ function buildPlayerStreamsForRaid(
         isSupplyCut: false,
         isTrapped: false,
       });
-    }
+    });
     if (reservePool >= 30) {
+      const cmd = takeGeneral(false);
       streams.push({
         id: 'ink_ls_reserve',
         name: 'Quân Dự Bị Lam Sơn',
         faction: 'lam_son',
         role: 'combat',
         formationId: reserveKey,
+        generalId: cmd.id,
+        generalName: cmd.name,
+        isLeLoi: cmd.isLeLoi,
         troops: reservePool,
         maxTroops: reservePool,
         morale: Math.max(60, Math.round(state.resources.morale ?? 90)),
@@ -249,6 +311,7 @@ function buildPlayerStreamsForRaid(
     return streams;
   }
 
+  const mainCmd = takeGeneral(true);
   const mainTroops = Math.max(20, Math.round(effectiveTotal * 0.62));
   const vanguardTroops = Math.max(0, effectiveTotal - mainTroops);
   streams.push({
@@ -257,6 +320,9 @@ function buildPlayerStreamsForRaid(
     faction: 'lam_son',
     role: 'combat',
     formationId: playerFormations[0]?.id ?? reserveKey,
+    generalId: mainCmd.id,
+    generalName: mainCmd.name,
+    isLeLoi: mainCmd.isLeLoi,
     troops: mainTroops,
     maxTroops: mainTroops,
     morale: Math.max(60, Math.round(state.resources.morale ?? 92)),
@@ -271,12 +337,16 @@ function buildPlayerStreamsForRaid(
     isTrapped: false,
   });
   if (vanguardTroops >= 15) {
+    const vanCmd = takeGeneral(false);
     streams.push({
       id: 'ink_ls_vanguard',
       name: 'Tiền Quân Phục Kích',
       faction: 'lam_son',
       role: 'combat',
       formationId: reserveKey,
+      generalId: vanCmd.id,
+      generalName: vanCmd.name,
+      isLeLoi: vanCmd.isLeLoi,
       troops: vanguardTroops,
       maxTroops: vanguardTroops,
       morale: Math.max(65, Math.round(state.resources.morale ?? 95)),
@@ -340,10 +410,20 @@ export interface InkWarSlice {
   ) => void;
   toggleLastWaypointWait: (streamId: string) => void;
   cycleWaypointWaitAt: (streamId: string, waypointIndex: number) => void;
+  setWaypointWaitAt: (streamId: string, waypointIndex: number, waitDays: number) => void;
   splitPlayerInkStream: (
     streamId: string,
     ratio?: number,
-    branchWaypoints?: InkPoint[]
+    branchWaypoints?: InkPoint[],
+    options?: { branchTroops?: number; generalId?: string }
+  ) => { success: boolean; message: string };
+  spawnReserveArmyFromBase: (
+    troops: number,
+    generalId?: string
+  ) => { success: boolean; message: string };
+  triggerPincerAmbush: (
+    streamIds: [string, string],
+    delayDays?: number
   ) => { success: boolean; message: string };
   mergePlayerInkStreams: (
     targetId: string,
@@ -466,6 +546,10 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       foodLostPct: 0,
       harassAlertLevel: 0,
       watchtowerScanCooldown: 0,
+      baseReserveTroops: computeInitialBaseReserve(state, 'ambush'),
+      baseRazeState: 'none',
+      baseRazeDays: 0,
+      baseRazeTargetDays: 0.25,
       outcome: 'ongoing',
     };
 
@@ -584,6 +668,10 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       foodLostPct: 0,
       harassAlertLevel: 0,
       watchtowerScanCooldown: 0,
+      baseReserveTroops: computeInitialBaseReserve(state, choice),
+      baseRazeState: 'none',
+      baseRazeDays: 0,
+      baseRazeTargetDays: 0.25,
       outcome: 'ongoing',
     };
 
@@ -726,15 +814,27 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
 
   setInkStreamModes: (streamId, modes) =>
     set((state) => ({
-      inkStreams: state.inkStreams.map((s) =>
-        s.id === streamId && s.faction === 'lam_son'
-          ? {
-              ...s,
-              formMode: modes.formMode ?? s.formMode,
-              speedMode: modes.speedMode ?? s.speedMode,
-            }
-          : s
-      ),
+      inkStreams: state.inkStreams.map((s) => {
+        if (s.id !== streamId || s.faction !== 'lam_son') return s;
+        const nextSpeed = modes.speedMode ?? s.speedMode;
+        const head = s.trail[s.trail.length - 1];
+        // Vào Ẩn Phục lập tức thu gọn đuôi mực về 1 chấm duy nhất và xóa lộ trình đang đi
+        if (modes.speedMode === 'ambush') {
+          return {
+            ...s,
+            formMode: modes.formMode ?? s.formMode,
+            speedMode: 'ambush' as InkSpeedMode,
+            waypoints: [],
+            trail: head ? [{ ...head }] : s.trail,
+            ambushCharge: Math.max(s.ambushCharge, 0.85),
+          };
+        }
+        return {
+          ...s,
+          formMode: modes.formMode ?? s.formMode,
+          speedMode: nextSpeed,
+        };
+      }),
     })),
 
   setInkStreamSchedule: (streamId, schedule) =>
@@ -784,18 +884,54 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       }),
     })),
 
-  splitPlayerInkStream: (streamId, ratio = 0.4, branchWaypoints = []) => {
+  setWaypointWaitAt: (streamId, waypointIndex, waitDays) =>
+    set((state) => ({
+      inkStreams: state.inkStreams.map((s) => {
+        if (
+          s.id !== streamId ||
+          s.faction !== 'lam_son' ||
+          waypointIndex < 0 ||
+          waypointIndex >= s.waypoints.length
+        ) {
+          return s;
+        }
+        const wps = s.waypoints.map((w) => ({ ...w }));
+        wps[waypointIndex].waitDays = Math.max(0, Number(waitDays.toFixed(2)));
+        return { ...s, waypoints: wps };
+      }),
+    })),
+
+  splitPlayerInkStream: (streamId, ratio = 0.4, branchWaypoints = [], options) => {
     const state = get();
     const target = state.inkStreams.find((s) => s.id === streamId && s.faction === 'lam_son');
     if (!target) {
       return { success: false, message: 'Không tìm thấy dòng mực để tách nhánh.' };
     }
-    const res = splitInkStream(target, ratio, branchWaypoints);
+
+    // Ràng buộc tướng cầm đội: phải còn ít nhất 1 danh tướng rảnh chưa cầm đội nào ngoài sa bàn
+    const usedIds = new Set(
+      state.inkStreams
+        .filter((s) => s.faction === 'lam_son' && s.troops > 0 && s.generalId)
+        .map((s) => s.generalId!)
+    );
+    const avail = getAvailableWarRoomGenerals(state, usedIds);
+    const chosenGen = options?.generalId
+      ? avail.find((g) => g.id === options.generalId)
+      : avail.find((g) => !g.isLeLoi) ?? avail[0];
+    if (!chosenGen) {
+      return { success: false, message: 'Hết tướng rảnh để cầm đội tách lẻ!' };
+    }
+
+    const res = splitInkStream(target, ratio, branchWaypoints, {
+      branchTroops: options?.branchTroops,
+      generalId: chosenGen.id,
+      generalName: chosenGen.name,
+      isLeLoi: chosenGen.isLeLoi,
+    });
     if (!res) {
-      return { success: false, message: 'Quân số quá ít (cần tối thiểu 40 quân) để tách nhánh.' };
+      return { success: false, message: 'Quân số quá ít (cần tối thiểu 30 quân) để tách nhánh.' };
     }
     const [primary, branch] = res;
-    // Nhánh tách ra đi đánh ngoài không giữ trạng thái cố thủ trong thành nếu đã có lộ trình ra ngoài
     if (branchWaypoints.length > 0) {
       branch.isGarrisonedAtBase = false;
     }
@@ -803,7 +939,150 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       inkStreams: state.inkStreams.flatMap((s) => (s.id === streamId ? [primary, branch] : [s])),
       selectedInkStreamId: branch.id,
     });
-    return { success: true, message: `Đã tách nhánh ${branch.name} (${branch.troops} quân).` };
+    return {
+      success: true,
+      message: `${chosenGen.name} dẫn ${branch.troops} quân tách nhánh!`,
+    };
+  },
+
+  spawnReserveArmyFromBase: (troops, generalId) => {
+    const state = get();
+    const session = state.warRoomSession;
+    const availReserve = Math.floor(session?.baseReserveTroops ?? 0);
+    if (session?.baseRazeState === 'razing') {
+      return { success: false, message: 'Bản doanh đang bị giặc tàn phá, không thể xuất binh!' };
+    }
+    if (availReserve < 20) {
+      return { success: false, message: 'Bản doanh không còn đủ nhân lực dự bị (cần >= 20)!' };
+    }
+
+    const usedIds = new Set(
+      state.inkStreams
+        .filter((s) => s.faction === 'lam_son' && s.troops > 0 && s.generalId)
+        .map((s) => s.generalId!)
+    );
+    const avail = getAvailableWarRoomGenerals(state, usedIds);
+    const chosenGen = generalId
+      ? avail.find((g) => g.id === generalId)
+      : avail.find((g) => !g.isLeLoi) ?? avail[0];
+    if (!chosenGen) {
+      return { success: false, message: 'Hết tướng rảnh để cầm đội mới!' };
+    }
+
+    const qty = Math.max(20, Math.min(availReserve, Math.round(troops)));
+    const lamPos = session?.lamSonPos ?? LAM_SON_FALLBACK_POS;
+    const newStream: InkStream = {
+      id: `ink_ls_base_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`,
+      name: `Đội ${chosenGen.name}`,
+      faction: 'lam_son',
+      role: 'combat',
+      generalId: chosenGen.id,
+      generalName: chosenGen.name,
+      isLeLoi: chosenGen.isLeLoi,
+      troops: qty,
+      maxTroops: qty,
+      morale: Math.max(65, Math.round(state.resources.morale ?? 88)),
+      supplyLevel: 100,
+      stamina: 100,
+      formMode: 'balanced',
+      speedMode: 'normal',
+      trail: [{ ...lamPos }],
+      waypoints: [],
+      ambushCharge: 0,
+      isSupplyCut: false,
+      isTrapped: false,
+    };
+
+    set({
+      inkStreams: [...state.inkStreams, newStream],
+      selectedInkStreamId: newStream.id,
+      ...(session
+        ? {
+            warRoomSession: {
+              ...session,
+              baseReserveTroops: Math.max(0, availReserve - qty),
+            },
+          }
+        : {}),
+    });
+    return { success: true, message: `${chosenGen.name} xuất quân từ Lam Sơn (${qty} binh)!` };
+  },
+
+  triggerPincerAmbush: (streamIds, delayDays = 0) => {
+    const state = get();
+    const [idA, idB] = streamIds;
+    const sA = state.inkStreams.find((s) => s.id === idA && s.faction === 'lam_son' && s.troops > 0);
+    const sB = state.inkStreams.find((s) => s.id === idB && s.faction === 'lam_son' && s.troops > 0);
+    if (!sA || !sB || sA.trail.length === 0 || sB.trail.length === 0) {
+      return { success: false, message: 'Cần 2 đạo quân đang ẩn phục hợp lệ để kẹp gọng kìm!' };
+    }
+
+    const hA = sA.trail[sA.trail.length - 1];
+    const hB = sB.trail[sB.trail.length - 1];
+    const mid: InkPoint = { x: (hA.x + hB.x) * 0.5, y: (hA.y + hB.y) * 0.5 };
+
+    // Tìm cánh quân Minh gần trung điểm 2 đội phục kích nhất
+    let nearestMing: InkStream | null = null;
+    let bestD = Infinity;
+    for (const ms of state.inkStreams) {
+      if (ms.faction !== 'ming' || ms.role !== 'combat' || ms.troops < 0.5 || ms.trail.length === 0) continue;
+      const mh = ms.trail[ms.trail.length - 1];
+      const d = Math.hypot(mh.x - mid.x, mh.y - mid.y);
+      if (d < bestD) {
+        bestD = d;
+        nearestMing = ms;
+      }
+    }
+
+    // Nhắm thẳng vào 2 điểm trên thân cánh quân Minh (hoặc trung điểm nếu địch chưa tới gần)
+    const targetA: InkPoint =
+      nearestMing && bestD <= 3.0
+        ? nearestMing.trail[Math.max(0, Math.floor((nearestMing.trail.length - 1) * 0.65))]
+        : mid;
+    const targetB: InkPoint =
+      nearestMing && bestD <= 3.0
+        ? nearestMing.trail[Math.max(0, Math.floor((nearestMing.trail.length - 1) * 0.35))]
+        : mid;
+
+    const cleanDelay = Math.max(0, Number(delayDays.toFixed(2)));
+    const immediateShock = cleanDelay <= 0.01 && nearestMing && bestD <= 2.4 ? nearestMing.id : null;
+
+    set({
+      inkStreams: state.inkStreams.map((s) => {
+        if (s.id === idA || s.id === idB) {
+          const tgt = s.id === idA ? targetA : targetB;
+          return {
+            ...s,
+            speedMode: 'fast' as InkSpeedMode,
+            waypoints: [{ ...tgt }],
+            ambushCharge: 1.0,
+            pincerSpringTimer: 2.8,
+            playerDepartDelayDays: cleanDelay,
+            ambushOnArrive: false,
+            isGarrisonedAtBase: false,
+          };
+        }
+        if (immediateShock && s.id === immediateShock) {
+          return {
+            ...s,
+            shockTimer: Math.max(s.shockTimer ?? 0, 1.8),
+          };
+        }
+        return s;
+      }),
+    });
+
+    if (cleanDelay <= 0.01 && state.isPaused) {
+      state.togglePause();
+    }
+    sounds.playDrum();
+    return {
+      success: true,
+      message:
+        cleanDelay > 0.01
+          ? `Đã hẹn gọng kìm sau ${cleanDelay}N (${sA.name} & ${sB.name})!`
+          : `XÔNG LÊN GỌNG KÌM! ${sA.name} & ${sB.name} đồng loạt đánh úp!`,
+    };
   },
 
   mergePlayerInkStreams: (targetId, sourceId) => {
@@ -1357,15 +1636,17 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
             ALL_DISTRICTS,
             spawnPos
           );
+          // Thám mã chỉ đem mảnh giấy rách về Kho Mảnh — KHÔNG mở sáng vòng tròn làm vô nghĩa việc ghép mảnh!
+          fragment.inTray = true;
           newClues.push(clue);
           newFragments.push(fragment);
-          notify.success(`Thám mã về từ ${ping.districtName}! Đã nhận mảnh bản đồ thủy mặc mới.`);
+          notify.success(`Thám mã về từ ${ping.districtName}! Mảnh bản đồ đã vào Kho Mảnh.`);
           updatedPings.push({
             ...ping,
             current: { ...ping.target },
             progress: 1,
             completed: true,
-            revealTimer: 2.8,
+            revealTimer: 0.65,
           });
         } else {
           updatedPings.push({ ...ping, current: curPt, progress: nextProg });
@@ -1563,17 +1844,27 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
 
     let pauseAfterOutcome = false;
     if (nextSession && nextSession.mode !== 'free_skirmish' && nextSession.outcome === 'ongoing') {
-      const aliveLamSon = nextStreams
-        .filter((s) => s.faction === 'lam_son' && s.role === 'combat' && s.troops >= 0.5)
-        .reduce((sum, s) => sum + s.troops, 0);
-      const aliveMing = nextStreams
-        .filter((s) => s.faction === 'ming' && s.role === 'combat' && s.troops >= 0.5)
-        .reduce((sum, s) => sum + s.troops, 0);
+      const aliveLamSonStreams = nextStreams.filter(
+        (s) => s.faction === 'lam_son' && s.role === 'combat' && s.troops >= 0.5
+      );
+      const aliveLamSon = aliveLamSonStreams.reduce((sum, s) => sum + s.troops, 0);
+      const aliveMingStreams = nextStreams.filter(
+        (s) => s.faction === 'ming' && s.role === 'combat' && s.troops >= 0.5
+      );
+      const aliveMing = aliveMingStreams.reduce((sum, s) => sum + s.troops, 0);
 
-      if (aliveLamSon <= 0) {
+      // Quy tắc Chúa công Lê Lợi: mọi trận chiến đều có Lê Lợi cầm quân; nếu đội của Lê Lợi bị tiêu diệt -> THẤT BẠI NGAY!
+      const leLoiStillAlive = aliveLamSonStreams.some((s) => s.isLeLoi);
+
+      if (!leLoiStillAlive) {
         nextSession.outcome = 'defeat';
-        nextSession.outcomeTitle = 'Bản Doanh Lam Sơn Thất Thủ!';
-        nextSession.outcomeSummary = `Toàn bộ lực lượng nghênh địch đã tan rã trước ${nextSession.sourceName}. Căn cứ Lam Sơn rơi vào tay giặc Minh!`;
+        nextSession.outcomeTitle = 'Chúa Công Lê Lợi Chiến Tử!';
+        nextSession.outcomeSummary = `Đội quân của Chúa công Lê Lợi đã bị giặc Minh từ ${nextSession.sourceName} tiêu diệt hoàn toàn! Đại nghiệp Lam Sơn đành dang dở...`;
+        pauseAfterOutcome = true;
+      } else if (aliveLamSon <= 0) {
+        nextSession.outcome = 'defeat';
+        nextSession.outcomeTitle = 'Nghĩa Quân Lam Sơn Tan Rã!';
+        nextSession.outcomeSummary = `Toàn bộ lực lượng nghênh địch đã tan rã trước ${nextSession.sourceName}.`;
         pauseAfterOutcome = true;
       } else if (aliveMing <= 0) {
         nextSession.outcome = 'victory';
@@ -1586,25 +1877,67 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
         nextSession.outcomeSummary = `Đã đập tan hoàn toàn ${nextSession.enemyInitialTroops.toLocaleString()} quân Minh xuất phát từ ${nextSession.sourceName}, còn lại ${Math.round(aliveLamSon).toLocaleString()} nghĩa binh!`;
         pauseAfterOutcome = true;
       } else if (nextSession.mode === 'raid_intercept' || nextSession.mode === 'raid_defense') {
-        // Nếu địch tràn vào tận Lam Sơn mà không có quân ta giữ/ứng cứu trong bán kính 0.7% -> tích lũy hư hại; chiếm quá 2.5 ngày -> thất thủ!
-        const mingAtBase = nextStreams.some((s) => {
-          if (s.faction !== 'ming' || s.role !== 'combat' || s.troops < 10) return false;
+        // Nếu Lê Lợi rút lui an toàn khỏi Lam Sơn và giặc Minh tràn vào bản doanh:
+        // Giặc tàn phá căn cứ trong 3 canh giờ (0.25 ngày) có dấu hiệu cháy đỏ, rồi rút về thành để người chơi dẫn quân về tiếp tục sự nghiệp!
+        const mingAtBase = aliveMingStreams.some((s) => {
           const h = s.trail[s.trail.length - 1];
-          return h && Math.hypot(h.x - nextSession!.lamSonPos.x, h.y - nextSession!.lamSonPos.y) <= 0.45;
+          return h && Math.hypot(h.x - nextSession!.lamSonPos.x, h.y - nextSession!.lamSonPos.y) <= 0.48;
         });
-        const lsDefendingBase = nextStreams.some((s) => {
-          if (s.faction !== 'lam_son' || s.role !== 'combat' || s.troops < 1) return false;
+        const lsDefendingBase = aliveLamSonStreams.some((s) => {
           const h = s.trail[s.trail.length - 1];
           return h && Math.hypot(h.x - nextSession!.lamSonPos.x, h.y - nextSession!.lamSonPos.y) <= 0.85;
         });
-        if (mingAtBase && !lsDefendingBase) {
-          nextSession.mingOccupationDays += deltaDays;
-          nextSession.baseDamagePct = Math.min(100, nextSession.baseDamagePct + deltaDays * 35);
-          if (nextSession.mingOccupationDays >= 2.5) {
-            nextSession.outcome = 'defeat';
-            nextSession.outcomeTitle = 'Lam Sơn Bỏ Trống — Thất Thủ!';
-            nextSession.outcomeSummary = `Quân Minh từ ${nextSession.sourceName} đã tràn vào san phẳng Bản doanh Lam Sơn khi không có nghĩa quân ứng cứu!`;
+
+        const razeTarget = nextSession.baseRazeTargetDays ?? 0.25; // 3 canh giờ = 3/12 ngày = 0.25 ngày
+        if (nextSession.baseRazeState === 'razed_withdrawing') {
+          const allMingReturned = aliveMingStreams.every((s) => {
+            const h = s.trail[s.trail.length - 1];
+            return (
+              !h ||
+              Math.hypot(h.x - nextSession!.sourcePos.x, h.y - nextSession!.sourcePos.y) <= 0.85 ||
+              s.waypoints.length === 0
+            );
+          });
+          if (allMingReturned) {
+            nextSession.outcome = 'evacuated_survived';
+            nextSession.outcomeTitle = 'Giặc Minh Đã Rút Lui — Bảo Toàn Chủ Lực';
+            nextSession.outcomeSummary = `Chúa công Lê Lợi đã bảo toàn lực lượng (${Math.round(aliveLamSon).toLocaleString()} binh). Quân Minh tàn phá Lam Sơn xong đã lui về ${nextSession.sourceName} (hư hại công trình ~${Math.round(nextSession.baseDamagePct)}%, tổn thất lương ~${Math.round(nextSession.foodLostPct)}%).`;
             pauseAfterOutcome = true;
+          }
+        } else if (mingAtBase && !lsDefendingBase) {
+          if (nextSession.baseRazeState !== 'razing') {
+            nextSession.baseRazeState = 'razing';
+            nextSession.baseRazeDays = 0;
+            notify.warning(
+              `🔥 CẢNH BÁO: Giặc Minh đã tràn vào Lam Sơn và đang tàn phá căn cứ (3 canh giờ)!`
+            );
+          }
+          nextSession.baseRazeDays = (nextSession.baseRazeDays ?? 0) + deltaDays;
+          nextSession.mingOccupationDays = nextSession.baseRazeDays;
+          const razeFrac = Math.min(1, nextSession.baseRazeDays / razeTarget);
+          nextSession.baseDamagePct = Math.max(nextSession.baseDamagePct, Math.round(razeFrac * 42));
+          nextSession.foodLostPct = Math.max(nextSession.foodLostPct, Math.round(razeFrac * 24));
+          // Giữ giặc dừng lại tàn phá tại bản doanh trong đúng 3 canh giờ
+          nextStreams = nextStreams.map((s) =>
+            s.faction === 'ming' && s.role === 'combat'
+              ? { ...s, waypoints: [{ ...nextSession!.lamSonPos }] }
+              : s
+          );
+
+          if (nextSession.baseRazeDays >= razeTarget) {
+            nextSession.baseRazeState = 'razed_withdrawing';
+            nextStreams = nextStreams.map((s) =>
+              s.faction === 'ming' && s.role === 'combat'
+                ? {
+                    ...s,
+                    waypoints: [{ ...nextSession!.sourcePos }],
+                    speedMode: 'normal' as InkSpeedMode,
+                  }
+                : s
+            );
+            notify.info(
+              `Quân Minh đã tàn phá Lam Sơn xong và đang rút lui về ${nextSession.sourceName}! Hãy dẫn quân trở về căn cứ hoặc thừa cơ truy kích!`
+            );
           }
         } else if (mingAtBase && lsDefendingBase && nextSession.mode === 'raid_defense') {
           nextSession.baseDamagePct = Math.min(28, nextSession.baseDamagePct + deltaDays * 4.5);

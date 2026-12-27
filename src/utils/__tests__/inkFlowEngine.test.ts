@@ -83,7 +83,8 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     faction: 'lam_son',
     troops: 600,
     ambushCharge: 0.9,
-    speedMode: 'ambush',
+    speedMode: 'fast',
+    pincerSpringTimer: 1.8,
     trail: [{ x: 50, y: 49.96 }],
   });
   const ls2 = makeStream({ id: 'ls2', faction: 'lam_son', troops: 600, trail: [{ x: 50.08, y: 50.04 }] });
@@ -203,7 +204,7 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
       troops: 500,
       formMode: 'narrow',
       ambushCharge: 0.9,
-      speedMode: 'ambush',
+      speedMode: 'normal',
       trail: [{ x: 50, y: 50 }],
     }),
     makeStream({
@@ -649,4 +650,114 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(sched.waypoints.length === 0 && sched.speedMode === 'ambush', `Arrival with ambushOnArrive must switch to ambush (got ${sched.speedMode})`);
 }
 
-console.log('PASS: inkFlowEngine.test.ts (all 23 test suites passed)');
+// 24. Stationary ambush collapses tail to 1 dot AND is never attacked passively by nearby Ming
+{
+  const lsAmb = makeStream({
+    id: 'ls_amb_dot',
+    faction: 'lam_son',
+    troops: 150,
+    speedMode: 'ambush',
+    trail: [{ x: 50, y: 49.4 }, { x: 50.2, y: 49.6 }, { x: 50.4, y: 49.85 }],
+    waypoints: [],
+  });
+  const mingClose = makeStream({
+    id: 'ming_close',
+    faction: 'ming',
+    troops: 420,
+    trail: [{ x: 50.1, y: 50 }, { x: 50.42, y: 50 }],
+    waypoints: [{ x: 54, y: 50 }],
+  });
+  const stepRes = stepInkStreams([lsAmb, mingClose], 0.1, () => 'plains');
+  const ambAfter = stepRes.streams.find(s => s.id === 'ls_amb_dot')!;
+  const mingAfter = stepRes.streams.find(s => s.id === 'ming_close')!;
+  assert(ambAfter.trail.length === 1, `Ambush stream must collapse tail to 1 dot, got ${ambAfter.trail.length}`);
+  assert(Math.round(ambAfter.troops) === 150, `Hidden ambush stream must NOT take passive combat damage (troops=${ambAfter.troops})`);
+  assert(Math.abs(mingAfter.waypoints[0].y - 50) < 1e-4, `Ming must NOT turn toward hidden ambush unit (wp.y=${mingAfter.waypoints[0].y})`);
+}
+
+// 25. Retreat speed mode (2.05x) decisively outruns Ming fast pursuit (1.55x)
+{
+  const lsRetreat = makeStream({
+    id: 'ls_retreat',
+    faction: 'lam_son',
+    troops: 120,
+    speedMode: 'retreat',
+    trail: [{ x: 50, y: 50 }],
+    waypoints: [{ x: 60, y: 50 }],
+  });
+  const mingBlitz = makeStream({
+    id: 'ming_blitz',
+    faction: 'ming',
+    troops: 400,
+    speedMode: 'fast',
+    trail: [{ x: 49.5, y: 50 }],
+    waypoints: [{ x: 60, y: 50 }],
+  });
+  const res = stepInkStreams([lsRetreat, mingBlitz], 0.5, () => 'plains');
+  const lsX = res.streams.find(s => s.id === 'ls_retreat')!.trail.at(-1)!.x;
+  const mX = res.streams.find(s => s.id === 'ming_blitz')!.trail.at(-1)!.x;
+  assert(lsX - mX > 0.65, `Retreat mode must widen gap over Ming fast pursuit (gap=${(lsX - mX).toFixed(3)})`);
+}
+
+// 26. Coordinated Pincer Spring (pincerSpringTimer) locks Ming heading and triggers pincer bonus
+{
+  const mingCol = makeStream({
+    id: 'ming_pincered',
+    faction: 'ming',
+    troops: 600,
+    trail: [{ x: 49.7, y: 50 }, { x: 50.0, y: 50 }, { x: 50.3, y: 50 }],
+    waypoints: [{ x: 54, y: 50 }],
+    shockTimer: 1.5,
+  });
+  const wingN = makeStream({
+    id: 'ls_wing_n',
+    faction: 'lam_son',
+    troops: 180,
+    speedMode: 'fast',
+    pincerSpringTimer: 2.0,
+    ambushCharge: 1.0,
+    trail: [{ x: 50.05, y: 49.94 }],
+    waypoints: [{ x: 50.05, y: 50.0 }],
+  });
+  const wingS = makeStream({
+    id: 'ls_wing_s',
+    faction: 'lam_son',
+    troops: 180,
+    speedMode: 'fast',
+    pincerSpringTimer: 2.0,
+    ambushCharge: 1.0,
+    trail: [{ x: 50.15, y: 50.06 }],
+    waypoints: [{ x: 50.15, y: 50.0 }],
+  });
+  const pRes = stepInkStreams([mingCol, wingN, wingS], 0.15, () => 'plains');
+  const mAfter = pRes.streams.find(s => s.id === 'ming_pincered')!;
+  assert(mAfter.combatFeedback?.kind === 'pincer', `Coordinated ambush wings must trigger pincer feedback (got ${mAfter.combatFeedback?.kind})`);
+  assert(Math.abs(mAfter.waypoints[0].y - 50) < 1e-4, 'Shocked/pincered Ming must NOT pivot head away to snipe 1 branch');
+}
+
+// 27. Custom splitInkStream respects branchTroops & general metadata, and merge preserves isLeLoi
+{
+  const main = makeStream({
+    id: 'ls_le_loi',
+    faction: 'lam_son',
+    troops: 200,
+    generalId: 'le_loi',
+    generalName: 'Lê Lợi',
+    isLeLoi: true,
+    trail: [{ x: 55, y: 48 }],
+  });
+  const splitOut = splitInkStream(main, 0.4, [], {
+    branchTroops: 65,
+    generalId: 'le_lai',
+    generalName: 'Lê Lai',
+    isLeLoi: false,
+  });
+  assert(splitOut !== null, 'Custom split must succeed');
+  const [rem, br] = splitOut!;
+  assert(rem.troops === 135 && br.troops === 65, `Expected 135/65 split, got ${rem.troops}/${br.troops}`);
+  assert(br.generalId === 'le_lai' && !br.isLeLoi, 'Branch must carry assigned general');
+  const mergedBack = mergeInkStreams(br, rem);
+  assert(mergedBack.isLeLoi === true && mergedBack.generalId === 'le_loi', 'Merging with Lê Lợi stream must preserve Lê Lợi as commander');
+}
+
+console.log('PASS: inkFlowEngine.test.ts (all 27 test suites passed)');
