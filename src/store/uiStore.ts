@@ -49,7 +49,13 @@ interface UIState {
   active3DBuildType: BaseBuildingType | null;
   active3DSelectedBuildingType: BaseBuildingType | null;
   isGeneralPickerOpen: boolean;
+  pickerTutorialStage: {
+    sortStat: 'command' | 'martial' | 'intellect' | null;
+    previewGeneralId: string | null;
+    flippedOnce: boolean;
+  };
   tutorialAcks: {
+    supervisorStatExplained: boolean;
     farmExplained: boolean;
     gateExplained: boolean;
   };
@@ -96,7 +102,14 @@ interface UIState {
   setActive3DBuildType: (type: BaseBuildingType | null) => void;
   setActive3DSelectedBuildingType: (type: BaseBuildingType | null) => void;
   setGeneralPickerOpen: (open: boolean) => void;
-  markTutorialAck: (key: 'farmExplained' | 'gateExplained') => void;
+  setPickerTutorialStage: (
+    patch: Partial<{
+      sortStat: 'command' | 'martial' | 'intellect' | null;
+      previewGeneralId: string | null;
+      flippedOnce: boolean;
+    }>
+  ) => void;
+  markTutorialAck: (key: 'supervisorStatExplained' | 'farmExplained' | 'gateExplained') => void;
   resetTutorialAcks: () => void;
   openDistrictMarket: (districtId: string) => void;
   setFlyToTarget: (target: { x: number; y: number } | null) => void;
@@ -161,7 +174,13 @@ export const useUIStore = create<UIState>((set) => ({
   active3DBuildType: null,
   active3DSelectedBuildingType: null,
   isGeneralPickerOpen: false,
+  pickerTutorialStage: {
+    sortStat: null,
+    previewGeneralId: null,
+    flippedOnce: false,
+  },
   tutorialAcks: {
+    supervisorStatExplained: false,
     farmExplained: false,
     gateExplained: false,
   },
@@ -256,14 +275,31 @@ export const useUIStore = create<UIState>((set) => ({
   setActive3DBuildTab: (tab) => set({ active3DBuildTab: tab }),
   setActive3DBuildType: (type) => set({ active3DBuildType: type }),
   setActive3DSelectedBuildingType: (type) => set({ active3DSelectedBuildingType: type }),
-  setGeneralPickerOpen: (open) => set({ isGeneralPickerOpen: open }),
+  setGeneralPickerOpen: (open) =>
+    set((state) => ({
+      isGeneralPickerOpen: open,
+      ...(!open
+        ? {
+            pickerTutorialStage: {
+              sortStat: null,
+              previewGeneralId: null,
+              flippedOnce: false,
+            },
+          }
+        : { pickerTutorialStage: state.pickerTutorialStage }),
+    })),
+  setPickerTutorialStage: (patch) =>
+    set((state) => ({
+      pickerTutorialStage: { ...state.pickerTutorialStage, ...patch },
+    })),
   markTutorialAck: (key) =>
     set((state) => ({
       tutorialAcks: { ...state.tutorialAcks, [key]: true },
     })),
   resetTutorialAcks: () =>
     set({
-      tutorialAcks: { farmExplained: false, gateExplained: false },
+      tutorialAcks: { supervisorStatExplained: false, farmExplained: false, gateExplained: false },
+      pickerTutorialStage: { sortStat: null, previewGeneralId: null, flippedOnce: false },
     }),
   toggleEditMode: () => set((state) => ({ 
     isEditMode: !state.isEditMode, 

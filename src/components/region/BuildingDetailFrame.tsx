@@ -143,7 +143,10 @@ export const BuildingDetailFrame: React.FC<BuildingDetailFrameProps> = ({
             </div>
 
             {/* Khung 2: Buff dựa theo chỉ số của tướng */}
-            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar rounded-lg border border-[#8c6b44]/35 bg-white/45 p-2 text-left flex flex-col justify-center gap-1">
+            <div
+              data-tutorial-target="building-stat-hint"
+              className="flex-1 min-h-0 overflow-y-auto no-scrollbar rounded-lg border border-[#8c6b44]/35 bg-white/45 p-2 text-left flex flex-col justify-center gap-1"
+            >
               <div className="flex items-center justify-between border-b border-[#8c6b44]/20 pb-1">
                 <span className="text-[10px] font-black uppercase tracking-wider text-[#6e4927]">
                   Bổ Trợ ({buff.statLabel})

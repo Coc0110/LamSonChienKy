@@ -2443,7 +2443,12 @@ export const RegionBuildHUD: React.FC<RegionBuildHUDProps> = ({
               ? `Cắt Cử Tướng Giám Sát · ${BASE_BUILDING_CATALOG[selectedBuilding.type].name}`
               : 'Chọn Danh Tướng Lĩnh Đội Săn Bảo Vật'
           }
-          subtitle="Nhấn vào thẻ bài danh tướng để chỉ định"
+          subtitle="Nhấn 1 lần để sáng thẻ & lật xem chỉ số · Nhấn thêm lần nữa để xác nhận chọn"
+          recommendedStat={
+            generalPickerMode === 'supervisor'
+              ? getSupervisorBuildingBuff(selectedBuilding.type, null).statKey
+              : 'martial'
+          }
           selectedGeneralId={
             generalPickerMode === 'supervisor'
               ? selectedBuilding.supervisorGeneralId ?? null

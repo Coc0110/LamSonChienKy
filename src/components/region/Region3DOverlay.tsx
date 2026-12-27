@@ -249,18 +249,20 @@ export const Region3DOverlay: React.FC = () => {
         return;
       }
 
-      // Trong chế độ xây dựng: nhấn vào công trình sẽ vào thẳng chế độ di dời, không mở thông tin chi tiết
-      if (is3DBuildPaletteOpen && building) {
-        setSelectedBuildingId(building.id);
-        setIsMovingBuilding(true);
-        setBuildRotation(building.rotation ?? 0);
-        return;
-      }
+      // Trong chế độ xây dựng: click nhanh vào công trình VẪN mở bảng chi tiết bình thường (nhấn giữ ~0.55s mới di dời)
     }
 
     setSelectedBuildingId(building ? building.id : null);
     setPendingSelectBuildingType(null);
     setIsMovingBuilding(false);
+  };
+
+  const handleHoldMoveBuilding = (building: BaseBuilding) => {
+    if (activeRegion3D.mode !== 'base_build') return;
+    setSelectedBuildingId(building.id);
+    setIsMovingBuilding(true);
+    setBuildRotation(building.rotation ?? 0);
+    notify.info(`Đã nhấc ${BASE_BUILDING_CATALOG[building.type].name} — chọn vị trí mới để đặt.`);
   };
 
   const barracksSpec = getBarracksTrainingSpec(layout ?? undefined, generals);
@@ -308,6 +310,14 @@ export const Region3DOverlay: React.FC = () => {
         movingBuildingId={isMovingBuilding ? selectedBuilding?.id ?? null : null}
         placementPreview={placementPreview}
         showBuildGrid={is3DBuildPaletteOpen || Boolean(placementPreview)}
+        canHoldMoveBuildings={
+          activeRegion3D.mode === 'base_build' &&
+          is3DBuildPaletteOpen &&
+          !isDemolishMode &&
+          !isMovingBuilding &&
+          !activeBuildType
+        }
+        onHoldMoveBuilding={handleHoldMoveBuilding}
         onClickCell={handleClickCell}
         onZoomOutThreshold={handleZoomOut}
         onSceneReady={() => {

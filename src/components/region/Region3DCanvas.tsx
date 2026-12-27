@@ -57,6 +57,9 @@ interface Region3DCanvasProps {
     building: BaseBuilding | null,
     unit: RegionCombatUnit | null
   ) => void;
+  /** Cho phép nhấn giữ chuột trái (~0.55s) lên công trình để nhấc vào chế độ di dời (click nhanh vẫn mở bảng công trình bình thường) */
+  canHoldMoveBuildings?: boolean;
+  onHoldMoveBuilding?: (building: BaseBuilding) => void;
   onZoomOutThreshold?: () => void;
   onSceneReady?: () => void;
 }
@@ -76,9 +79,17 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
   deployZoneHighlight = false,
   onHoverCell,
   onClickCell,
+  canHoldMoveBuildings = false,
+  onHoldMoveBuilding,
   onSceneReady,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [holdIndicator, setHoldIndicator] = useState<{
+    x: number;
+    y: number;
+    progress: number;
+    label: string;
+  } | null>(null);
 
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -109,6 +120,12 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
 
   const onClickCellRef = useRef(onClickCell);
   onClickCellRef.current = onClickCell;
+
+  const canHoldMoveBuildingsRef = useRef(canHoldMoveBuildings);
+  canHoldMoveBuildingsRef.current = canHoldMoveBuildings;
+
+  const onHoldMoveBuildingRef = useRef(onHoldMoveBuilding);
+  onHoldMoveBuildingRef.current = onHoldMoveBuilding;
 
   const onSceneReadyRef = useRef(onSceneReady);
   onSceneReadyRef.current = onSceneReady;
@@ -1313,10 +1330,54 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       }
     };
 
+    const HOLD_MOVE_DURATION_MS = 550;
+    const HOLD_SHOW_DELAY_MS = 110;
+    let holdBuildingTarget: BaseBuilding | null = null;
+    let holdStartMs = 0;
+    let holdScreenX = 0;
+    let holdScreenY = 0;
+    let holdRafId = 0;
+    let didTriggerHoldMove = false;
+
+    const cancelHoldMove = () => {
+      holdBuildingTarget = null;
+      if (holdRafId) {
+        cancelAnimationFrame(holdRafId);
+        holdRafId = 0;
+      }
+      setHoldIndicator(null);
+    };
+
+    const tickHoldMove = (now: number) => {
+      if (!holdBuildingTarget || !isPointerDown || isDraggingView) {
+        cancelHoldMove();
+        return;
+      }
+      const elapsed = now - holdStartMs;
+      if (elapsed >= HOLD_MOVE_DURATION_MS) {
+        const picked = holdBuildingTarget;
+        didTriggerHoldMove = true;
+        cancelHoldMove();
+        onHoldMoveBuildingRef.current?.(picked);
+        return;
+      }
+      if (elapsed >= HOLD_SHOW_DELAY_MS) {
+        const progress = Math.min(1, (elapsed - HOLD_SHOW_DELAY_MS) / (HOLD_MOVE_DURATION_MS - HOLD_SHOW_DELAY_MS));
+        setHoldIndicator({
+          x: holdScreenX,
+          y: holdScreenY,
+          progress,
+          label: `Giữ để di dời ${BASE_BUILDING_CATALOG[holdBuildingTarget.type]?.shortName ?? 'công trình'}`,
+        });
+      }
+      holdRafId = requestAnimationFrame(tickHoldMove);
+    };
+
     const handlePointerMove = (e: PointerEvent) => {
       if (isPointerDown && !isDraggingView) {
         if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) {
           isDraggingView = true;
+          cancelHoldMove();
         }
       }
       if (isDraggingView && !placementPreviewRef.current) {
@@ -1332,12 +1393,41 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       downY = e.clientY;
       isPointerDown = true;
       isDraggingView = false;
+      didTriggerHoldMove = false;
+      cancelHoldMove();
+
+      // Trong chế độ xây dựng: nhấn giữ chuột trái (~0.55s) lên công trình có tín hiệu vòng tròn mới nhấc để di dời
+      if (e.button === 0 && canHoldMoveBuildingsRef.current && !placementPreviewRef.current) {
+        const tutFocus = useUIStore.getState().tutorialCameraFocus;
+        if (!tutFocus?.lockCamera) {
+          const cell = getCellFromPointer(e.clientX, e.clientY);
+          if (cell) {
+            const hitB =
+              layoutRef.current.buildings.find(
+                (b) =>
+                  b.status !== 'destroyed' &&
+                  cell.col >= b.col &&
+                  cell.col < b.col + b.spanCols &&
+                  cell.row >= b.row &&
+                  cell.row < b.row + b.spanRows
+              ) || null;
+            if (hitB) {
+              holdBuildingTarget = hitB;
+              holdStartMs = performance.now();
+              holdScreenX = e.clientX;
+              holdScreenY = e.clientY;
+              holdRafId = requestAnimationFrame(tickHoldMove);
+            }
+          }
+        }
+      }
     };
 
     const handlePointerCancelOrLeave = () => {
       isPointerDown = false;
       isDraggingView = false;
       pendingPointer = null;
+      cancelHoldMove();
     };
 
     const dispatchForestWork = (
@@ -1450,6 +1540,11 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     const handlePointerUp = (e: PointerEvent) => {
       isPointerDown = false;
       isDraggingView = false;
+      cancelHoldMove();
+      if (didTriggerHoldMove) {
+        didTriggerHoldMove = false;
+        return;
+      }
       const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
       if (dist > 6) return; // Đang xoay camera, không tính là click
 
@@ -2262,6 +2357,7 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       domEl.removeEventListener('pointermove', handlePointerMove);
       domEl.removeEventListener('pointerdown', handlePointerDown);
       domEl.removeEventListener('pointerup', handlePointerUp);
+      cancelHoldMove();
       domEl.removeEventListener('pointercancel', handlePointerCancelOrLeave);
       domEl.removeEventListener('pointerleave', handlePointerCancelOrLeave);
       domEl.removeEventListener('wheel', handleWheel, { capture: true });
@@ -2315,5 +2411,35 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     }
   }, [showBuildGrid]);
 
-  return <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing select-none" />;
+  return (
+    <div className="relative w-full h-full select-none">
+      <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing select-none" />
+      {holdIndicator && (
+        <div
+          aria-hidden="true"
+          style={{ left: holdIndicator.x, top: holdIndicator.y }}
+          className="pointer-events-none fixed z-[2620] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1"
+        >
+          <svg width="54" height="54" viewBox="0 0 54 54" className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+            <circle cx="27" cy="27" r="21" fill="rgba(28, 17, 10, 0.58)" stroke="rgba(254, 240, 138, 0.3)" strokeWidth="4" />
+            <circle
+              cx="27"
+              cy="27"
+              r="21"
+              fill="none"
+              stroke="#facc15"
+              strokeWidth="4.5"
+              strokeLinecap="round"
+              strokeDasharray={2 * Math.PI * 21}
+              strokeDashoffset={2 * Math.PI * 21 * (1 - holdIndicator.progress)}
+              transform="rotate(-90 27 27)"
+            />
+          </svg>
+          <span className="rounded bg-[#1c110a]/90 border border-amber-300/60 px-2 py-0.5 text-[10px] font-serif font-bold text-[#fef08a] whitespace-nowrap shadow">
+            {holdIndicator.label}
+          </span>
+        </div>
+      )}
+    </div>
+  );
 };

@@ -59,6 +59,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
   const active3DBuildType = useUIStore((s) => s.active3DBuildType);
   const active3DSelectedBuildingType = useUIStore((s) => s.active3DSelectedBuildingType);
   const isGeneralPickerOpen = useUIStore((s) => s.isGeneralPickerOpen);
+  const pickerTutorialStage = useUIStore((s) => s.pickerTutorialStage);
   const tutorialAcks = useUIStore((s) => s.tutorialAcks);
   const markTutorialAck = useUIStore((s) => s.markTutorialAck);
   const activeModal = useUIStore((s) => s.activeModal);
@@ -310,19 +311,96 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
       });
     }
 
-    // === BƯỚC 5: CẮT CỬ TƯỚNG & CANH TÁC VỤ ĐẦU TIÊN (GIẢI THÍCH 2 VỤ MÙA) ===
+    // === BƯỚC 5: CẮT CỬ TƯỚNG (CHỈ RÕ CHỈ SỐ -> LỌC -> SÁNG THẺ -> LẬT XEM -> CHỌN) & CANH TÁC VỤ ĐẦU TIÊN ===
     if (!farm.supervisorGeneralId || !tutorialAcks.farmExplained) {
       const isModalOpen = active3DSelectedBuildingType === 'farm';
       if (!farm.supervisorGeneralId) {
+        // 5A: Trong bảng Đồn Điền, chỉ rõ khung Bổ Trợ (Mưu Lược) trước khi bấm Cắt cử
+        if (isModalOpen && !tutorialAcks.supervisorStatExplained && !isGeneralPickerOpen) {
+          return {
+            stepNumber: 5,
+            totalSteps: TOTAL_STEPS,
+            title: 'Xem Chỉ Số Công Trình Cần Trước Khi Cắt Cử',
+            advisorName: 'Quân Sư Nguyễn Trãi',
+            instruction:
+              'Trước khi cắt cử tướng, Chúa công hãy nhìn vào khung "Bổ Trợ (Mưu Lược)" bên trái! Mỗi công trình cần một sở trường riêng — Đồn Điền cần tướng có Mưu Lược cao để tăng sản lượng thu hoạch mùa vụ.',
+            hint: 'Về sau: Lò Rèn cần Mưu Lược, Trại Luyện Binh cần Võ Nghệ, còn Chòi Canh & Cổng Thành cần Thống Lĩnh.',
+            cameraFocus: { buildingType: 'farm', lockCamera: true },
+            domTargets: ['building-stat-hint'],
+            lockOutsideClicks: true,
+            actionLabel: 'Đã Hiểu · Vào Cắt Cử',
+            onAction: () => markTutorialAck('supervisorStatExplained'),
+          };
+        }
+
+        // 5C: Bên trong bảng Chọn Tướng — chỉ tận tay Lọc chỉ số -> Nhấn 1 lần sáng thẻ -> Bấm nút Lật -> Nhấn lần 2 chốt chọn!
+        if (isGeneralPickerOpen) {
+          if (pickerTutorialStage.sortStat !== 'intellect') {
+            return {
+              stepNumber: 5,
+              totalSteps: TOTAL_STEPS,
+              title: 'Lọc Danh Tướng Theo Mưu Lược',
+              advisorName: 'Quân Sư Nguyễn Trãi',
+              instruction:
+                'Đồn Điền cần Mưu Lược! Chúa công hãy bấm nút lọc "Mưu Lược" ở phía trên để xếp những vị tướng Mưu Lược cao nhất lên hàng đầu.',
+              hint: 'Ba nút phía trên cho phép lọc nhanh theo Thống Lĩnh, Võ Nghệ hoặc Mưu Lược tùy công trình.',
+              cameraFocus: { buildingType: 'farm', lockCamera: true },
+              domTargets: ['picker-filter-intellect'],
+              lockOutsideClicks: true,
+            };
+          }
+          if (!pickerTutorialStage.previewGeneralId) {
+            return {
+              stepNumber: 5,
+              totalSteps: TOTAL_STEPS,
+              title: 'Nhấn 1 Lần Để Chọn Sáng Thẻ Tướng',
+              advisorName: 'Quân Sư Nguyễn Trãi',
+              instruction:
+                'Hãy nhấn 1 lần vào thẻ vị tướng đầu tiên! Lần nhấn đầu chỉ làm sáng viền thẻ và hiện nút Lật ở góc trên bên phải để Chúa công kiểm tra chỉ số trước khi quyết định.',
+              hint: 'Nhấn 1 lần = xem trước (sáng viền); nhấn thêm 1 lần nữa mới xác nhận cắt cử.',
+              cameraFocus: { buildingType: 'farm', lockCamera: true },
+              domTargets: ['picker-first-card'],
+              lockOutsideClicks: false,
+            };
+          }
+          if (!pickerTutorialStage.flippedOnce) {
+            return {
+              stepNumber: 5,
+              totalSteps: TOTAL_STEPS,
+              title: 'Bấm Nút Lật Xem Chỉ Số Mặt Sau',
+              advisorName: 'Quân Sư Nguyễn Trãi',
+              instruction:
+                'Thẻ đã sáng viền! Hãy bấm nút "Lật" ở góc trên bên phải thẻ để xem rõ ba chỉ số Thống Lĩnh, Võ Nghệ và Mưu Lược ở mặt sau.',
+              hint: 'Lật thẻ giúp so sánh chính xác sở trường từng danh tướng trước khi giao trọng trách.',
+              cameraFocus: { buildingType: 'farm', lockCamera: true },
+              domTargets: ['picker-card-flip-btn'],
+              lockOutsideClicks: true,
+            };
+          }
+          return {
+            stepNumber: 5,
+            totalSteps: TOTAL_STEPS,
+            title: 'Nhấn Lần Nữa Để Xác Nhận Cắt Cử',
+            advisorName: 'Quân Sư Nguyễn Trãi',
+            instruction:
+              'Tuyệt vời! Sau khi đã xem rõ chỉ số, Chúa công chỉ cần nhấn thêm 1 lần nữa vào thẻ đang sáng này để chính thức cắt cử tướng về giám sát Đồn Điền.',
+            hint: 'Nếu muốn đổi sang tướng khác, cứ nhấn 1 lần vào thẻ tướng khác để so sánh.',
+            cameraFocus: { buildingType: 'farm', lockCamera: true },
+            domTargets: ['picker-previewed-card'],
+            lockOutsideClicks: false,
+          };
+        }
+
+        // 5B: Bấm mở Đồn Điền hoặc bấm nút Cắt cử
         return {
           stepNumber: 5,
           totalSteps: TOTAL_STEPS,
           title: 'Cắt Cử Tướng Giám Sát Đồn Điền',
           advisorName: 'Quân Sư Nguyễn Trãi',
           instruction: isModalOpen
-            ? 'Hãy bấm nút "Cắt cử" bên trái để chọn một vị danh tướng (nên ưu tiên người có Mưu Lược cao) về đốc thúc việc đồng áng.'
-            : 'Đồn Điền đã hoàn thành! Hãy bấm mở Đồn Điền để cắt cử danh tướng giám sát và khởi canh vụ lúa đầu tiên.',
-          hint: 'Tướng có Mưu Lược càng cao, sản lượng thóc thu hoạch mỗi vụ mùa càng dồi dào.',
+            ? 'Nay đã biết Đồn Điền cần Mưu Lược, Chúa công hãy bấm nút "Cắt cử" bên trái để mở sổ danh tướng!'
+            : 'Đồn Điền đã hoàn thành! Hãy bấm mở Đồn Điền để xem chỉ số bổ trợ và cắt cử danh tướng giám sát (click nhanh sẽ mở công trình ngay, ngay cả khi đang mở bảng xây dựng).',
+          hint: 'Muốn di dời công trình khi đang mở bảng xây dựng, chỉ cần nhấn giữ chuột vào công trình đó nửa giây.',
           cameraFocus: { buildingType: 'farm', lockCamera: true },
           domTargets: isModalOpen ? ['assign-supervisor-btn'] : [],
           lockOutsideClicks: true,
@@ -579,6 +657,8 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
     active3DBuildTab,
     active3DBuildType,
     active3DSelectedBuildingType,
+    isGeneralPickerOpen,
+    pickerTutorialStage,
     tutorialAcks,
     isPaused,
     hasPendingRefugees,
@@ -595,13 +675,16 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
     setTutorialDismissed,
   ]);
 
+  // Cho phép hướng dẫn hiển thị ngay trên bảng Chọn Tướng khi đang ở Bước 5 (cắt cử tướng đầu tiên cho Đồn Điền)
+  const allowDuringGeneralPicker = Boolean(isGeneralPickerOpen && stepSpec?.stepNumber === 5);
+
   const isOverlayHidden = Boolean(
     showMainMenu ||
       showIntroCinematic ||
       tutorialDismissed ||
       gameStatus !== 'playing' ||
       activeModal ||
-      isGeneralPickerOpen ||
+      (isGeneralPickerOpen && !allowDuringGeneralPicker) ||
       isMilitaryBookOpen ||
       pendingMingRaid ||
       activeSiegeBattle ||
@@ -782,7 +865,12 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
     <>
       {/* Lớp Spotlight 4 mảnh: khóa thao tác ngoài mục tiêu khi đang khóa hướng dẫn */}
       {spotlightHole && (
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[2640]">
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed inset-0 ${
+            allowDuringGeneralPicker ? 'z-[2670]' : 'z-[2640]'
+          }`}
+        >
           {spotlightHole.holeTop > 0 && (
             <div
               onPointerDown={swallowOutsideInteraction}
@@ -838,7 +926,9 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
       {activeAnchor && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none fixed z-[2645] border-2 border-[#facc15] ring-2 ring-[#8c2d19]/85 animate-tutorial-pulse transition-all duration-150 motion-reduce:transition-none motion-reduce:animate-none ${
+          className={`pointer-events-none fixed ${
+            allowDuringGeneralPicker ? 'z-[2675]' : 'z-[2645]'
+          } border-2 border-[#facc15] ring-2 ring-[#8c2d19]/85 animate-tutorial-pulse transition-all duration-150 motion-reduce:transition-none motion-reduce:animate-none ${
             activeAnchor.isDom ? 'rounded-sm' : 'rounded-full'
           }`}
           style={{
@@ -854,7 +944,9 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
       {handGuide && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-[2646]"
+          className={`pointer-events-none fixed ${
+            allowDuringGeneralPicker ? 'z-[2676]' : 'z-[2646]'
+          }`}
           style={{
             left: `${handGuide.left}px`,
             top: `${handGuide.top}px`,
@@ -894,7 +986,9 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
       <aside
         aria-label="Hướng dẫn tân thủ"
         style={{ left: `${cardLeft}px`, top: `${cardTop}px`, width: `${CALLOUT_WIDTH}px` }}
-        className="pointer-events-auto fixed z-[2650] max-w-[calc(100vw-32px)] font-serif text-[#261304] select-none filter drop-shadow-[0_14px_28px_rgba(0,0,0,0.75)] transition-all duration-200 motion-reduce:transition-none"
+        className={`pointer-events-auto fixed ${
+          allowDuringGeneralPicker ? 'z-[2680]' : 'z-[2650]'
+        } max-w-[calc(100vw-32px)] font-serif text-[#261304] select-none filter drop-shadow-[0_14px_28px_rgba(0,0,0,0.75)] transition-all duration-200 motion-reduce:transition-none`}
       >
         <div className="relative">
           <img

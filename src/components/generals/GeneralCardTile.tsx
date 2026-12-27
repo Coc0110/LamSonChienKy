@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, RotateCw, X } from 'lucide-react';
 import type { General } from '../../types';
 import { BronzePlaqueCard } from './BronzePlaqueCard';
 
@@ -8,6 +8,13 @@ export interface GeneralCardTileProps {
   size?: 'xs' | 'sm' | 'md';
   selected?: boolean;
   flippable?: boolean;
+  /** Trạng thái lật điều khiển từ bên ngoài (dùng cùng nút lật góc trên bên phải) */
+  flipped?: boolean;
+  showFlipButton?: boolean;
+  onToggleFlip?: () => void;
+  cardTutorialTarget?: string;
+  flipTutorialTarget?: string;
+  confirmHint?: string;
   badgeText?: string;
   badgeTone?: 'red' | 'emerald' | 'amber' | 'neutral';
   subLabel?: string;
@@ -42,6 +49,12 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
   size = 'md',
   selected = false,
   flippable = false,
+  flipped: controlledFlipped,
+  showFlipButton = false,
+  onToggleFlip,
+  cardTutorialTarget,
+  flipTutorialTarget,
+  confirmHint,
   badgeText,
   badgeTone = 'neutral',
   subLabel: _subLabel,
@@ -51,11 +64,12 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
   title,
   className = '',
 }) => {
-  const [isFlipped, setIsFlipped] = useState(false);
+  const [internalFlipped, setInternalFlipped] = useState(false);
+  const isFlipped = controlledFlipped !== undefined ? controlledFlipped : flippable && internalFlipped;
 
   const handleCardClick = () => {
-    if (flippable) {
-      setIsFlipped((prev) => !prev);
+    if (controlledFlipped === undefined && flippable) {
+      setInternalFlipped((prev) => !prev);
     }
     onClick?.();
   };
@@ -63,7 +77,12 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
   return (
     <div
       title={title}
-      className={`group relative flex flex-col items-center select-none shrink-0 ${TILE_WIDTH_CLASSES[size]} ${className}`}
+      data-tutorial-target={cardTutorialTarget}
+      className={`group relative flex flex-col items-center select-none shrink-0 rounded-xl transition-all ${
+        selected && showFlipButton
+          ? 'ring-2 ring-[#facc15] shadow-[0_0_22px_rgba(250,204,21,0.75)] bg-amber-300/15 p-1 -m-1'
+          : ''
+      } ${TILE_WIDTH_CLASSES[size]} ${className}`}
     >
       {onRemove && (
         <button
@@ -77,6 +96,28 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
           className="absolute -right-1.5 -top-1.5 z-30 flex h-5 w-5 items-center justify-center rounded-full border border-[#fff3db]/80 bg-[#8c2d19] text-[#fff3db] shadow hover:bg-[#6e1e0d] cursor-pointer"
         >
           <X className="h-3 w-3" />
+        </button>
+      )}
+
+      {/* Nút Lật Thẻ ở góc trên bên phải — chỉ hiện khi thẻ được chọn sáng */}
+      {showFlipButton && (
+        <button
+          type="button"
+          data-plain-btn=""
+          data-tutorial-target={flipTutorialTarget}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onToggleFlip) {
+              onToggleFlip();
+            } else {
+              setInternalFlipped((prev) => !prev);
+            }
+          }}
+          title="Lật xem chỉ số mặt sau"
+          className="absolute right-0.5 top-5 z-30 flex items-center gap-0.5 rounded-full border-2 border-[#fef08a] bg-[#8c2d19] px-2 py-1 text-[10px] font-black text-[#fef08a] shadow-[0_3px_10px_rgba(0,0,0,0.65)] hover:bg-[#b91c1c] hover:scale-105 active:scale-95 transition cursor-pointer"
+        >
+          <RotateCw className="h-3 w-3" />
+          <span>Lật</span>
         </button>
       )}
 
@@ -94,8 +135,8 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
             <BronzePlaqueCard
               general={general}
               size="md"
-              selected={selected || (flippable && isFlipped)}
-              flipped={flippable && isFlipped}
+              selected={selected || isFlipped}
+              flipped={isFlipped}
               onClick={flippable || onClick ? handleCardClick : undefined}
             />
           </div>
@@ -104,10 +145,16 @@ export const GeneralCardTile: React.FC<GeneralCardTileProps> = ({
         <BronzePlaqueCard
           general={general}
           size="md"
-          selected={selected || (flippable && isFlipped)}
-          flipped={flippable && isFlipped}
+          selected={selected || isFlipped}
+          flipped={isFlipped}
           onClick={flippable || onClick ? handleCardClick : undefined}
         />
+      )}
+
+      {confirmHint && (
+        <div className="mt-1 rounded-full bg-[#8c2d19] border border-[#fde047] px-2.5 py-0.5 text-[9.5px] font-black text-[#fef08a] shadow pointer-events-none">
+          {confirmHint}
+        </div>
       )}
     </div>
   );

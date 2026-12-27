@@ -496,20 +496,23 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
         updatedCities.find(c => c.faction === 'lam_son' && (c.hasBase || c.type === 'camp'));
 
       if (baseCity) {
-        const garrisonStrengthFactor = triggeredGarrison.id === 'tay_do' ? 1.25 : 0.95;
-        const enemyRaiders = Math.min(
-          triggeredGarrison.troops,
-          Math.max(
-            80,
-            Math.round(
-              (110 +
-                (state.campaignStats?.raidsRepelled ?? 0) * 45 +
-                Math.max(0, newYear - 1416) * 55 +
-                Math.round(totalCombatTroops * 0.35)) *
-                garrisonStrengthFactor
-            )
+        // Quy mô quân Minh xuất trận phụ thuộc tòa thành phát binh (cao nhất là Thành Tây Đô 1.400 quân)
+        const citadelExpeditionBase: Record<string, number> = {
+          tay_do: 1400,
+          da_cang: 1150,
+          kinh_long: 1050,
+          nga_lac: 1000,
+          quan_du: 950,
+        };
+        const baseExpedition = citadelExpeditionBase[triggeredGarrison.id] ?? 1000;
+        const scaledForce = Math.max(
+          Math.round(baseExpedition * 0.72),
+          Math.min(
+            baseExpedition,
+            Math.round(totalCombatTroops * 1.45 + (state.campaignStats?.raidsRepelled ?? 0) * 120)
           )
         );
+        const enemyRaiders = Math.min(triggeredGarrison.troops, 1400, Math.max(300, scaledForce));
         nextPendingMingRaid = {
           cityId: baseCity.id,
           cityName: baseCity.name,
