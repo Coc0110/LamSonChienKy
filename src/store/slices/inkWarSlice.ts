@@ -254,12 +254,17 @@ function buildPlayerStreamsForRaid(
     ];
   }
 
-  // Đối sách 1 (Nghênh chiến): chia thành các đạo quân thực tế hoặc Trung Quân (Lê Lợi) + Tiền Quân (tướng khác)
+  // Đối sách 1 (Nghênh chiến): Chúa công Lê Lợi luôn ở lại Bản Doanh Lam Sơn (1 chấm mực đen tại căn cứ để phòng thủ hoặc rút lui khi tình hình không ổn);
+  // các cánh quân xuất chiến tiền phương do các danh tướng khác (Lê Lai, Đinh Lễ, Nguyễn Xí...) cầm quân!
   const streams: InkStream[] = [];
+  const leLoiCmd = takeGeneral(true);
+  const idleLaborers = Math.max(0, lamSonBase?.population?.idleLaborers ?? 0);
+  const campGarrisonTroops = Math.max(35, Math.min(80, Math.round(idleLaborers * 0.25) || 40));
+
   if (playerFormations.length >= 2) {
-    playerFormations.forEach((f, idx) => {
+    playerFormations.forEach((f) => {
       const pos = getFormationMapPos(f, state.cities);
-      const cmd = takeGeneral(idx === 0);
+      const cmd = takeGeneral(false);
       streams.push({
         id: `ink_ls_${f.id}`,
         name: f.name,
@@ -268,7 +273,7 @@ function buildPlayerStreamsForRaid(
         formationId: f.id,
         generalId: cmd.id,
         generalName: cmd.name,
-        isLeLoi: cmd.isLeLoi,
+        isLeLoi: false,
         troops: f.totalTroops,
         maxTroops: Math.max(f.totalTroops, 200),
         morale: f.morale ?? 95,
@@ -283,46 +288,47 @@ function buildPlayerStreamsForRaid(
         isTrapped: false,
       });
     });
-    if (reservePool >= 30) {
-      const cmd = takeGeneral(false);
-      streams.push({
-        id: 'ink_ls_reserve',
-        name: 'Quân Dự Bị Lam Sơn',
-        faction: 'lam_son',
-        role: 'combat',
-        formationId: reserveKey,
-        generalId: cmd.id,
-        generalName: cmd.name,
-        isLeLoi: cmd.isLeLoi,
-        troops: reservePool,
-        maxTroops: reservePool,
-        morale: Math.max(60, Math.round(state.resources.morale ?? 90)),
-        supplyLevel: 100,
-        stamina: 100,
-        formMode: 'balanced',
-        speedMode: 'normal',
-        trail: [{ ...lamSonPos }],
-        waypoints: [],
-        ambushCharge: 0,
-        isSupplyCut: false,
-        isTrapped: false,
-      });
-    }
+    // Chấm mực đen tại Bản Doanh Lam Sơn do Chúa công Lê Lợi giữ doanh trại (tiện rút lui nếu bất lợi)
+    streams.push({
+      id: 'ink_ls_base_le_loi',
+      name: 'Bản Doanh Lam Sơn',
+      faction: 'lam_son',
+      role: 'combat',
+      formationId: reserveKey,
+      generalId: leLoiCmd.id,
+      generalName: leLoiCmd.name,
+      isLeLoi: true,
+      troops: Math.max(campGarrisonTroops, reservePool),
+      maxTroops: Math.max(campGarrisonTroops, reservePool),
+      morale: Math.max(65, Math.round(state.resources.morale ?? 92)),
+      supplyLevel: 100,
+      stamina: 100,
+      formMode: 'balanced',
+      speedMode: 'normal',
+      trail: [{ ...lamSonPos }],
+      waypoints: [],
+      ambushCharge: 0,
+      isSupplyCut: false,
+      isTrapped: false,
+      isGarrisonedAtBase: true,
+      fortificationBonus,
+    });
     return streams;
   }
 
-  const mainCmd = takeGeneral(true);
-  const mainTroops = Math.max(20, Math.round(effectiveTotal * 0.62));
+  // Hai cánh quân xuất chiến tiền phương (tướng lĩnh cầm quân) + 1 chấm đen Bản Doanh Lam Sơn do Chúa công Lê Lợi trấn giữ
+  const mainCmd = takeGeneral(false);
+  const mainTroops = Math.max(20, Math.round(effectiveTotal * 0.56));
   const vanguardTroops = Math.max(0, effectiveTotal - mainTroops);
   streams.push({
     id: 'ink_ls_main',
-    name: 'Trung Quân Lam Sơn',
+    name: `Trung Quân (${mainCmd.name})`,
     faction: 'lam_son',
     role: 'combat',
     formationId: playerFormations[0]?.id ?? reserveKey,
     generalId: mainCmd.id,
     generalName: mainCmd.name,
-    isLeLoi: mainCmd.isLeLoi,
+    isLeLoi: false,
     troops: mainTroops,
     maxTroops: mainTroops,
     morale: Math.max(60, Math.round(state.resources.morale ?? 92)),
@@ -330,7 +336,7 @@ function buildPlayerStreamsForRaid(
     stamina: 100,
     formMode: 'balanced',
     speedMode: 'normal',
-    trail: [{ ...lamSonPos }],
+    trail: [{ x: Math.min(95, lamSonPos.x + 0.42), y: Math.max(5, lamSonPos.y - 0.12) }],
     waypoints: [],
     ambushCharge: 0,
     isSupplyCut: false,
@@ -340,13 +346,13 @@ function buildPlayerStreamsForRaid(
     const vanCmd = takeGeneral(false);
     streams.push({
       id: 'ink_ls_vanguard',
-      name: 'Tiền Quân Phục Kích',
+      name: `Tiền Quân (${vanCmd.name})`,
       faction: 'lam_son',
       role: 'combat',
       formationId: reserveKey,
       generalId: vanCmd.id,
       generalName: vanCmd.name,
-      isLeLoi: vanCmd.isLeLoi,
+      isLeLoi: false,
       troops: vanguardTroops,
       maxTroops: vanguardTroops,
       morale: Math.max(65, Math.round(state.resources.morale ?? 95)),
@@ -354,13 +360,37 @@ function buildPlayerStreamsForRaid(
       stamina: 100,
       formMode: 'narrow',
       speedMode: 'normal',
-      trail: [{ x: Math.min(95, lamSonPos.x + 0.55), y: Math.max(5, lamSonPos.y - 0.35) }],
+      trail: [{ x: Math.min(95, lamSonPos.x + 0.65), y: Math.max(5, lamSonPos.y - 0.42) }],
       waypoints: [],
       ambushCharge: 0,
       isSupplyCut: false,
       isTrapped: false,
     });
   }
+  // Chấm đen Bản Doanh Lam Sơn: Chúa công Lê Lợi luôn ở lại doanh trại cùng lực lượng hộ vệ, sẵn sàng cố thủ hoặc rút lui!
+  streams.push({
+    id: 'ink_ls_base_le_loi',
+    name: 'Bản Doanh Lam Sơn',
+    faction: 'lam_son',
+    role: 'combat',
+    generalId: leLoiCmd.id,
+    generalName: leLoiCmd.name,
+    isLeLoi: true,
+    troops: campGarrisonTroops,
+    maxTroops: campGarrisonTroops,
+    morale: Math.max(68, Math.round(state.resources.morale ?? 94)),
+    supplyLevel: 100,
+    stamina: 100,
+    formMode: 'balanced',
+    speedMode: 'normal',
+    trail: [{ ...lamSonPos }],
+    waypoints: [],
+    ambushCharge: 0,
+    isSupplyCut: false,
+    isTrapped: false,
+    isGarrisonedAtBase: true,
+    fortificationBonus,
+  });
   return streams;
 }
 
@@ -1045,7 +1075,6 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
         : mid;
 
     const cleanDelay = Math.max(0, Number(delayDays.toFixed(2)));
-    const immediateShock = cleanDelay <= 0.01 && nearestMing && bestD <= 2.4 ? nearestMing.id : null;
 
     set({
       inkStreams: state.inkStreams.map((s) => {
@@ -1060,12 +1089,6 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
             playerDepartDelayDays: cleanDelay,
             ambushOnArrive: false,
             isGarrisonedAtBase: false,
-          };
-        }
-        if (immediateShock && s.id === immediateShock) {
-          return {
-            ...s,
-            shockTimer: Math.max(s.shockTimer ?? 0, 1.8),
           };
         }
         return s;

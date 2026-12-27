@@ -46,8 +46,8 @@ export const HorizontalSpinDial: React.FC<HorizontalSpinDialProps> = ({
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     const dx = e.clientX - dragRef.current.startX;
-    // Kéo sang trái (như xoay bánh xe số về bên phải) hoặc kéo sang phải đều mượt: kéo phải tăng, kéo trái giảm
-    const deltaSteps = Math.round(dx / pxPerStep);
+    // Kéo dải thước sang trái để kéo giá trị lớn hơn vào kim tâm (tự nhiên như xoay bánh xe ngang)
+    const deltaSteps = Math.round(-dx / pxPerStep);
     const next = clampAndSnap(dragRef.current.startVal + deltaSteps * step);
     if (Math.abs(next - value) > 1e-6) {
       onChange(next);

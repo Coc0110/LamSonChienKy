@@ -136,7 +136,7 @@ const TERRAIN_SPEED_MULTIPLIER: Record<TerrainType, number> = {
 };
 
 const SPEED_MODE_MULTIPLIER: Record<InkSpeedMode, number> = {
-  retreat: 2.05,
+  retreat: 1.75,
   fast: 1.55,
   normal: 1.0,
   slow: 0.6,
@@ -646,20 +646,9 @@ export function stepInkStreams(
 
     const eng = engagedInfo.get(s.id);
     // Ming Tactical Awareness:
-    // - KHÔNG BAO GIỜ phát hiện quân Lam Sơn đang Ẩn Phục (isStreamHiddenAmbush) dù nằm sát đường hành quân!
-    // - Khi đang bị sốc phục kích (shockTimer > 0) hoặc bị 2 cánh gọng kìm đồng thời xông vào: KHÔNG kịp quay đầu đánh lẻ 1 cánh!
-    const incomingPincerCount =
-      s.faction === 'ming'
-        ? inputStreams.filter(
-            (o) =>
-              o.faction === 'lam_son' &&
-              o.troops >= 0.5 &&
-              (o.pincerSpringTimer ?? 0) > 0 &&
-              o.trail.length > 0 &&
-              distPt(head, o.trail[o.trail.length - 1]) <= 2.4
-          ).length
-        : 0;
-    if (s.faction === 'ming' && s.role === 'combat' && !eng && (s.shockTimer ?? 0) <= 0 && incomingPincerCount < 2) {
+    // - KHÔNG phát hiện quân Lam Sơn đang Ẩn Phục (isStreamHiddenAmbush) dù đứng sát đường hành quân.
+    // - Khi quân ta lộ diện tiến đánh, quân Minh luôn được phép phản ứng / quay đầu tự nhiên (không khóa di chuyển địch!).
+    if (s.faction === 'ming' && s.role === 'combat' && !eng) {
       const sM = computeStreamVisualMetrics(s);
       let closestVisible: { pt: InkPoint; troops: number; dist: number } | null = null;
       let totalSpottedTroops = 0;
@@ -823,10 +812,28 @@ export function stepInkStreams(
     contactDist: number;
   }
 
+  interface HeadClashPair {
+    i: number;
+    j: number;
+  }
+
+  const headClashes: HeadClashPair[] = [];
   const flankHits: FlankHit[] = [];
   const flankersByTarget = new Map<string, number>();
   const pendingSplits: Array<{ targetId: string; segIdx: number; attackerId: string }> = [];
   const engagedIds = new Set<string>();
+  // Ghi nhận mọi cánh tấn công chạm vào 1 mục tiêu (cả đầu lẫn mạn sườn) để xác định thế Gọng Kìm dù địch có quay đầu đối mặt 1 cánh!
+  const allAttackersOnTarget = new Map<
+    string,
+    Array<{ attackerIdx: number; hitPt: InkPoint; isHeadContact: boolean }>
+  >();
+  const registerAttacker = (targetId: string, attackerIdx: number, hitPt: InkPoint, isHeadContact: boolean) => {
+    const arr = allAttackersOnTarget.get(targetId) ?? [];
+    if (!arr.some((x) => x.attackerIdx === attackerIdx)) {
+      arr.push({ attackerIdx, hitPt, isHeadContact });
+      allAttackersOnTarget.set(targetId, arr);
+    }
+  };
 
   for (let i = 0; i < movedStreams.length; i++) {
     const a = movedStreams[i];
@@ -872,63 +879,20 @@ export function stepInkStreams(
 
       if (a.role === 'supply') continue;
 
-      // Rule A: Head-to-Head clash (nhưng nếu 1 đội đang xông gọng kìm vào địch thì đẩy sang Rule B để nhận thưởng Gọng Kìm!)
+      // Rule A (pass 1): Ghi nhận va chạm đầu-đầu; sẽ kiểm tra xem 1 bên có đang nằm trong thế Gọng Kìm hay không ở bước tiếp theo!
       const headDist = distPt(aHead, bHead);
-      const aIsSpringingPincer = a.faction === 'lam_son' && (a.pincerSpringTimer ?? 0) > 0;
-      const bIsSpringingPincer = b.faction === 'lam_son' && (b.pincerSpringTimer ?? 0) > 0;
-      if (headDist <= contactDist && !aIsSpringingPincer && !bIsSpringingPincer) {
+      if (headDist <= contactDist) {
+        engagedIds.add(a.id);
+        engagedIds.add(b.id);
+        registerAttacker(b.id, i, bHead, true);
         if (i < j) {
-          engagedIds.add(a.id);
-          engagedIds.add(b.id);
-          const aPower = computeEffectivePower(a, aMetrics);
-          const bPower = computeEffectivePower(b, bMetrics);
-          const aRoutVuln = a.morale <= 15 ? 1.4 : 1.0;
-          const bRoutVuln = b.morale <= 15 ? 1.4 : 1.0;
-          const aDefMitigation = a.isGarrisonedAtBase ? 0.58 : 1.0;
-          const bDefMitigation = b.isGarrisonedAtBase ? 0.58 : 1.0;
-          const aRetreatOffense = a.speedMode === 'retreat' ? 0.35 : 1.0;
-          const bRetreatOffense = b.speedMode === 'retreat' ? 0.35 : 1.0;
-
-          const dmgToB =
-            BASE_BATTLE_RATE *
-            aRetreatOffense *
-            clamp(aPower / Math.max(4, bPower), 0.02, 4.0) *
-            clamp(a.troops / Math.max(20, b.troops * 0.25), 0.12, 1.0) *
-            (0.65 + aMetrics.density * 0.5) *
-            bRoutVuln *
-            bDefMitigation *
-            deltaDays;
-          const dmgToA =
-            BASE_BATTLE_RATE *
-            bRetreatOffense *
-            clamp(bPower / Math.max(4, aPower), 0.02, 4.0) *
-            clamp(b.troops / Math.max(20, a.troops * 0.25), 0.12, 1.0) *
-            (0.65 + bMetrics.density * 0.5) *
-            aRoutVuln *
-            aDefMitigation *
-            deltaDays;
-
-          const moraleLossB = (dmgToB / Math.max(20, b.troops)) * 180 + 4 * deltaDays;
-          const moraleLossA = (dmgToA / Math.max(20, a.troops)) * 180 + 4 * deltaDays;
-
-          addDamage(b.id, dmgToB, moraleLossB);
-          addDamage(a.id, dmgToA, moraleLossA);
-
-          a.combatFeedback = {
-            kind: a.isGarrisonedAtBase ? 'fortified' : 'head',
-            timer: 0.7,
-            point: lerpPt(aHead, bHead, 0.5),
-          };
-          b.combatFeedback = {
-            kind: b.isGarrisonedAtBase ? 'fortified' : 'head',
-            timer: 0.7,
-            point: lerpPt(aHead, bHead, 0.5),
-          };
+          headClashes.push({ i, j });
         }
         continue;
       }
 
-      // Rule B (pass 1): Collect all flank/body hits (bao gồm cả cú xông gọng kìm từ thế ẩn phục)
+      // Rule B (pass 1): Collect all flank/body hits so pincer count is symmetric for both branches
+      const aIsSpringingPincer = a.faction === 'lam_son' && (a.pincerSpringTimer ?? 0) > 0;
       if (b.trail.length >= 3 || (aIsSpringingPincer && headDist <= contactDist * 1.25)) {
         let bestDist = Infinity;
         let bestSeg = 0;
@@ -952,6 +916,7 @@ export function stepInkStreams(
         if (bestDist <= contactDist * (aIsSpringingPincer ? 1.25 : 1.0)) {
           engagedIds.add(a.id);
           engagedIds.add(b.id);
+          registerAttacker(b.id, i, bestPt, false);
           flankersByTarget.set(b.id, (flankersByTarget.get(b.id) ?? 0) + 1);
           flankHits.push({
             attackerIdx: i,
@@ -966,34 +931,63 @@ export function stepInkStreams(
     }
   }
 
-  // Rule B (pass 2) & Rule C: Apply genuine flank soaking, geometric pincer check, ambush burst, and counter-damage
-  const flankHitsByTarget = new Map<string, FlankHit[]>();
-  for (const hit of flankHits) {
-    const targetId = movedStreams[hit.defenderIdx].id;
-    const arr = flankHitsByTarget.get(targetId) ?? [];
-    arr.push(hit);
-    flankHitsByTarget.set(targetId, arr);
-  }
-
+  // Xác định thế Gọng Kìm tổng hợp (tính cả trường hợp địch quay đầu đối mặt 1 cánh trong khi cánh thứ 2 đang kẹp từ phía khác!)
   const pincerTargets = new Map<string, boolean>();
-  for (const [targetId, hits] of flankHitsByTarget.entries()) {
-    const defender = movedStreams.find(s => s.id === targetId);
-    if (!defender || hits.length < 2) {
-      pincerTargets.set(targetId, false);
-      continue;
-    }
-    const combinedFlankTroops = hits.reduce((sum, h) => sum + movedStreams[h.attackerIdx].troops, 0);
-    if (combinedFlankTroops < defender.troops * 0.35) {
+  for (const [targetId, attackers] of allAttackersOnTarget.entries()) {
+    const defender = movedStreams.find((s) => s.id === targetId);
+    if (!defender || defender.trail.length === 0) {
       pincerTargets.set(targetId, false);
       continue;
     }
 
-    // Vector hướng tấn công từ điểm chạm tới đầu mũi công (fallback sang hướng đuôi -> đầu nếu nằm trùng đoạn)
-    const getApproachVec = (h: FlankHit): { vx: number; vy: number; len: number } => {
-      const att = movedStreams[h.attackerIdx];
-      const head = att.trail[att.trail.length - 1] ?? h.bestPt;
-      let vx = head.x - h.bestPt.x;
-      let vy = head.y - h.bestPt.y;
+    // Kiểm tra thêm đồng đội đang xông gọng kìm (pincerSpringTimer > 0) tiến sát mục tiêu trong bán kính 1.8%
+    const defCenter = defender.trail[Math.floor((defender.trail.length - 1) * 0.5)];
+    const effectiveAttackers = [...attackers];
+    for (let idx = 0; idx < movedStreams.length; idx++) {
+      const cand = movedStreams[idx];
+      if (
+        cand.faction === defender.faction ||
+        cand.role !== 'combat' ||
+        cand.troops < 0.5 ||
+        (cand.pincerSpringTimer ?? 0) <= 0 ||
+        cand.trail.length === 0 ||
+        effectiveAttackers.some((a) => a.attackerIdx === idx)
+      ) {
+        continue;
+      }
+      const ch = cand.trail[cand.trail.length - 1];
+      if (distPt(ch, defCenter) <= 1.8) {
+        effectiveAttackers.push({ attackerIdx: idx, hitPt: defCenter, isHeadContact: false });
+      }
+    }
+
+    if (effectiveAttackers.length < 2) {
+      pincerTargets.set(targetId, false);
+      continue;
+    }
+    const combinedTroops = effectiveAttackers.reduce(
+      (sum, a) => sum + movedStreams[a.attackerIdx].troops,
+      0
+    );
+    if (combinedTroops < defender.troops * 0.35) {
+      pincerTargets.set(targetId, false);
+      continue;
+    }
+
+    // Nếu cả 2 cánh đều đang trong pha xông lên gọng kìm (pincerSpringTimer > 0) -> xác lập Gọng Kìm ngay!
+    const springingCount = effectiveAttackers.filter(
+      (a) => (movedStreams[a.attackerIdx].pincerSpringTimer ?? 0) > 0
+    ).length;
+    if (springingCount >= 2) {
+      pincerTargets.set(targetId, true);
+      continue;
+    }
+
+    const getApproachVec = (entry: { attackerIdx: number; hitPt: InkPoint }): { vx: number; vy: number; len: number } => {
+      const att = movedStreams[entry.attackerIdx];
+      const head = att.trail[att.trail.length - 1] ?? entry.hitPt;
+      let vx = head.x - entry.hitPt.x;
+      let vy = head.y - entry.hitPt.y;
       let len = Math.hypot(vx, vy);
       if (len <= 1e-4 && att.trail.length >= 2) {
         const prev = att.trail[att.trail.length - 2];
@@ -1004,35 +998,26 @@ export function stepInkStreams(
       return { vx, vy, len };
     };
 
-    const getNormalAtSeg = (segIdx: number): { nx: number; ny: number } => {
-      const pA = defender.trail[Math.max(0, segIdx - 1)];
-      const pB = defender.trail[Math.min(defender.trail.length - 1, segIdx)];
-      const tx = pB.x - pA.x;
-      const ty = pB.y - pA.y;
-      const tLen = Math.hypot(tx, ty);
-      if (tLen <= 1e-5) return { nx: 0, ny: 1 };
-      return { nx: -ty / tLen, ny: tx / tLen };
-    };
+    const pTail = defender.trail[0];
+    const pHead = defender.trail[defender.trail.length - 1];
+    const tx = pHead.x - pTail.x;
+    const ty = pHead.y - pTail.y;
+    const tLen = Math.hypot(tx, ty);
+    const nx = tLen > 1e-5 ? -ty / tLen : 0;
+    const ny = tLen > 1e-5 ? tx / tLen : 1;
 
     let hasTruePincer = false;
-    for (let x = 0; x < hits.length && !hasTruePincer; x++) {
-      const h1 = hits[x];
-      const v1 = getApproachVec(h1);
-      const n1 = getNormalAtSeg(h1.bestSeg);
-      const side1 = v1.vx * n1.nx + v1.vy * n1.ny;
-
-      for (let y = x + 1; y < hits.length; y++) {
-        const h2 = hits[y];
-        const v2 = getApproachVec(h2);
-        const n2 = getNormalAtSeg(h2.bestSeg);
-        const side2 = v2.vx * n2.nx + v2.vy * n2.ny;
-
-        // Hai mũi đánh từ 2 bên mạn sườn đối diện (Bắc vs Nam / Trái vs Phải)
+    for (let x = 0; x < effectiveAttackers.length && !hasTruePincer; x++) {
+      const v1 = getApproachVec(effectiveAttackers[x]);
+      const side1 = v1.vx * nx + v1.vy * ny;
+      for (let y = x + 1; y < effectiveAttackers.length; y++) {
+        const v2 = getApproachVec(effectiveAttackers[y]);
+        const side2 = v2.vx * nx + v2.vy * ny;
         const oppositeFlanks = side1 * side2 < -1e-6;
         if (v1.len > 1e-4 && v2.len > 1e-4) {
           const dot = (v1.vx / v1.len) * (v2.vx / v2.len) + (v1.vy / v1.len) * (v2.vy / v2.len);
-          // Góc hội tụ >= ~75 độ (dot <= 0.25) hoặc đánh 2 sườn đối diện
-          if (dot <= 0.25 || (oppositeFlanks && dot <= 0.45)) {
+          // Hội tụ >= ~70° (dot <= 0.34) hoặc đánh từ 2 bên mạn đối diện
+          if (dot <= 0.34 || (oppositeFlanks && dot <= 0.5)) {
             hasTruePincer = true;
             break;
           }
@@ -1045,6 +1030,75 @@ export function stepInkStreams(
     pincerTargets.set(targetId, hasTruePincer);
   }
 
+  // Rule A (pass 2): Giải quyết các cặp chạm đầu — NẾU 1 bên đang nằm trong thế Gọng Kìm (dù đã quay đầu đối mặt cánh này!), vẫn tính sát thương Gọng Kìm thay vì Đối Đầu thường!
+  for (const pair of headClashes) {
+    const a = movedStreams[pair.i];
+    const b = movedStreams[pair.j];
+    const aMetrics = computeStreamVisualMetrics(a);
+    const bMetrics = computeStreamVisualMetrics(b);
+    const aHead = a.trail[a.trail.length - 1];
+    const bHead = b.trail[b.trail.length - 1];
+    const aPower = computeEffectivePower(a, aMetrics);
+    const bPower = computeEffectivePower(b, bMetrics);
+    const aRoutVuln = a.morale <= 15 ? 1.4 : 1.0;
+    const bRoutVuln = b.morale <= 15 ? 1.4 : 1.0;
+    const aDefMitigation = a.isGarrisonedAtBase ? 0.58 : 1.0;
+    const bDefMitigation = b.isGarrisonedAtBase ? 0.58 : 1.0;
+    const aRetreatOffense = a.speedMode === 'retreat' ? 0.35 : 1.0;
+    const bRetreatOffense = b.speedMode === 'retreat' ? 0.35 : 1.0;
+
+    const bIsPincered = Boolean(pincerTargets.get(b.id));
+    const aIsPincered = Boolean(pincerTargets.get(a.id));
+
+    // Nếu địch bị kẹp gọng kìm (dù đã quay đầu sang đánh 1 cánh): cánh này vẫn hưởng thưởng Gọng Kìm, và địch phân tán hỏa lực phản trả giảm mạnh!
+    const aPincerOffense = bIsPincered ? 2.15 * (a.ambushCharge >= 0.75 || (a.pincerSpringTimer ?? 0) > 0 ? 1.35 : 1.0) : 1.0;
+    const bPincerOffense = aIsPincered ? 2.15 * (b.ambushCharge >= 0.75 || (b.pincerSpringTimer ?? 0) > 0 ? 1.35 : 1.0) : 1.0;
+    const bCounterInPincer = bIsPincered ? 0.32 : 1.0;
+    const aCounterInPincer = aIsPincered ? 0.32 : 1.0;
+
+    const dmgToB =
+      BASE_BATTLE_RATE *
+      aRetreatOffense *
+      aPincerOffense *
+      aCounterInPincer *
+      clamp(aPower / Math.max(4, bPower), 0.02, 4.0) *
+      clamp(a.troops / Math.max(20, b.troops * 0.25), 0.12, 1.0) *
+      (0.65 + aMetrics.density * 0.5) *
+      bRoutVuln *
+      bDefMitigation *
+      deltaDays;
+    const dmgToA =
+      BASE_BATTLE_RATE *
+      bRetreatOffense *
+      bPincerOffense *
+      bCounterInPincer *
+      clamp(bPower / Math.max(4, aPower), 0.02, 4.0) *
+      clamp(b.troops / Math.max(20, a.troops * 0.25), 0.12, 1.0) *
+      (0.65 + bMetrics.density * 0.5) *
+      aRoutVuln *
+      aDefMitigation *
+      deltaDays;
+
+    const moraleLossB = (dmgToB / Math.max(20, b.troops)) * 180 + (bIsPincered ? 28 : 4) * deltaDays;
+    const moraleLossA = (dmgToA / Math.max(20, a.troops)) * 180 + (aIsPincered ? 28 : 4) * deltaDays;
+
+    addDamage(b.id, dmgToB, moraleLossB);
+    addDamage(a.id, dmgToA, moraleLossA);
+
+    const midPt = lerpPt(aHead, bHead, 0.5);
+    a.combatFeedback = {
+      kind: aIsPincered ? 'pincer' : a.isGarrisonedAtBase ? 'fortified' : bIsPincered ? 'pincer' : 'head',
+      timer: bIsPincered || aIsPincered ? 1.2 : 0.7,
+      point: midPt,
+    };
+    b.combatFeedback = {
+      kind: bIsPincered ? 'pincer' : b.isGarrisonedAtBase ? 'fortified' : aIsPincered ? 'pincer' : 'head',
+      timer: bIsPincered || aIsPincered ? 1.2 : 0.7,
+      point: midPt,
+    };
+  }
+
+  // Rule B (pass 2) & Rule C: Apply genuine flank soaking, geometric pincer check, ambush burst, and counter-damage
   for (const hit of flankHits) {
     const a = movedStreams[hit.attackerIdx];
     const b = movedStreams[hit.defenderIdx];
@@ -1056,20 +1110,7 @@ export function stepInkStreams(
     const bRoutVuln = b.morale <= 15 ? 1.4 : 1.0;
 
     const totalFlankers = flankersByTarget.get(b.id) ?? 1;
-    // Nếu đang xông gọng kìm từ thế ẩn phục (pincerSpringTimer > 0) và có đồng đội khác cũng đang xông vào cùng mục tiêu -> công nhận Gọng Kìm ngay cả khi 1 cánh tới sớm hơn 1 nhịp!
-    const alliedSpringingNearby =
-      (a.pincerSpringTimer ?? 0) > 0 &&
-      movedStreams.some(
-        (other) =>
-          other.id !== a.id &&
-          other.faction === a.faction &&
-          other.troops >= 0.5 &&
-          (other.pincerSpringTimer ?? 0) > 0 &&
-          other.trail.length > 0 &&
-          b.trail.length > 0 &&
-          distPt(other.trail[other.trail.length - 1], b.trail[b.trail.length - 1]) <= 1.8
-      );
-    const isPincer = Boolean(pincerTargets.get(b.id)) || alliedSpringingNearby;
+    const isPincer = Boolean(pincerTargets.get(b.id));
     const isAmbush = a.ambushCharge >= 0.75 || (a.pincerSpringTimer ?? 0) > 0;
     const ambushMul = isAmbush ? 1.45 : 1.0;
     const pincerMul = isPincer ? 1.85 : 1.0;
@@ -1077,8 +1118,6 @@ export function stepInkStreams(
     const swarmDampening = totalFlankers > 2 ? Math.sqrt(2 / totalFlankers) : 1.0;
     const massScaleAB = clamp(a.troops / Math.max(20, b.troops * 0.25), 0.12, 1.0);
 
-    // Flank attack hits the weak side body (2.1x damage, weak 0.48x counter-fire while un-turned);
-    // once Ming's head turns and meets head-to-head (Rule A), full frontal strength crushes a lone small force.
     const powerRatioAB = clamp(aPower / Math.max(4, bPower), 0.02, 3.6);
     const powerRatioBA = clamp(bPower / Math.max(4, aPower), 0.02, 4.0);
 
@@ -1093,7 +1132,6 @@ export function stepInkStreams(
     addDamage(a.id, dmgToA, moraleLossA);
 
     if (isPincer) {
-      b.shockTimer = Math.max(b.shockTimer ?? 0, 1.6);
       b.combatFeedback = { kind: 'pincer', timer: 1.3, point: hit.bestPt };
       if (isAmbush) {
         a.ambushCharge = 0.2;
@@ -1108,14 +1146,8 @@ export function stepInkStreams(
       b.combatFeedback = { kind: 'flank', timer: 0.9, point: hit.bestPt };
     }
 
-    // Ming reactive counter-turn: KHÔNG quay đầu nếu đang bị Gọng Kìm hoặc đang bị Sốc Phục Kích!
-    if (
-      b.faction === 'ming' &&
-      !isPincer &&
-      (b.shockTimer ?? 0) <= 0 &&
-      a.troops >= b.troops * 0.15 &&
-      a.trail.length > 0
-    ) {
+    // Quân Minh tự do quay đầu phản ứng khi bị đánh vào mạn sườn (KHÔNG khóa di chuyển); nếu đã bị 2 cánh kẹp gọng kìm thì việc quay đầu vẫn giữ nguyên thế trận Gọng Kìm ở trên!
+    if (b.faction === 'ming' && a.troops >= b.troops * 0.15 && a.trail.length > 0) {
       const aHeadPt = a.trail[a.trail.length - 1];
       const curWp = b.waypoints[0];
       if (!curWp || distPt(curWp, aHeadPt) > 0.15) {

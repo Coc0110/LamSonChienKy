@@ -675,7 +675,7 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(Math.abs(mingAfter.waypoints[0].y - 50) < 1e-4, `Ming must NOT turn toward hidden ambush unit (wp.y=${mingAfter.waypoints[0].y})`);
 }
 
-// 25. Retreat speed mode (2.05x) decisively outruns Ming fast pursuit (1.55x)
+// 25. Retreat speed mode (1.75x) smoothly outruns Ming fast pursuit (1.55x)
 {
   const lsRetreat = makeStream({
     id: 'ls_retreat',
@@ -696,10 +696,10 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   const res = stepInkStreams([lsRetreat, mingBlitz], 0.5, () => 'plains');
   const lsX = res.streams.find(s => s.id === 'ls_retreat')!.trail.at(-1)!.x;
   const mX = res.streams.find(s => s.id === 'ming_blitz')!.trail.at(-1)!.x;
-  assert(lsX - mX > 0.65, `Retreat mode must widen gap over Ming fast pursuit (gap=${(lsX - mX).toFixed(3)})`);
+  assert(lsX - mX > 0.57 && lsX - mX < 0.62, `Retreat mode (1.75x) must smoothly widen gap over Ming fast (1.55x) (gap=${(lsX - mX).toFixed(3)})`);
 }
 
-// 26. Coordinated Pincer Spring (pincerSpringTimer) locks Ming heading and triggers pincer bonus
+// 26. Pincer combat stays PINCER even when Ming freely turns head-on into one of the two wings!
 {
   const mingCol = makeStream({
     id: 'ming_pincered',
@@ -707,32 +707,33 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     troops: 600,
     trail: [{ x: 49.7, y: 50 }, { x: 50.0, y: 50 }, { x: 50.3, y: 50 }],
     waypoints: [{ x: 54, y: 50 }],
-    shockTimer: 1.5,
   });
-  const wingN = makeStream({
-    id: 'ls_wing_n',
+  // Wing 1 hits Ming's head directly (as if Ming turned head-first into Wing 1), while Wing 2 strikes Ming's opposite flank/rear!
+  const wingHead = makeStream({
+    id: 'ls_wing_head',
     faction: 'lam_son',
     troops: 180,
     speedMode: 'fast',
     pincerSpringTimer: 2.0,
     ambushCharge: 1.0,
-    trail: [{ x: 50.05, y: 49.94 }],
-    waypoints: [{ x: 50.05, y: 50.0 }],
+    trail: [{ x: 50.34, y: 49.98 }],
+    waypoints: [{ x: 50.3, y: 50.0 }],
   });
-  const wingS = makeStream({
-    id: 'ls_wing_s',
+  const wingFlank = makeStream({
+    id: 'ls_wing_flank',
     faction: 'lam_son',
     troops: 180,
     speedMode: 'fast',
     pincerSpringTimer: 2.0,
     ambushCharge: 1.0,
-    trail: [{ x: 50.15, y: 50.06 }],
-    waypoints: [{ x: 50.15, y: 50.0 }],
+    trail: [{ x: 49.95, y: 50.05 }],
+    waypoints: [{ x: 49.95, y: 50.0 }],
   });
-  const pRes = stepInkStreams([mingCol, wingN, wingS], 0.15, () => 'plains');
+  const pRes = stepInkStreams([mingCol, wingHead, wingFlank], 0.15, () => 'plains');
   const mAfter = pRes.streams.find(s => s.id === 'ming_pincered')!;
-  assert(mAfter.combatFeedback?.kind === 'pincer', `Coordinated ambush wings must trigger pincer feedback (got ${mAfter.combatFeedback?.kind})`);
-  assert(Math.abs(mAfter.waypoints[0].y - 50) < 1e-4, 'Shocked/pincered Ming must NOT pivot head away to snipe 1 branch');
+  const wHeadAfter = pRes.streams.find(s => s.id === 'ls_wing_head')!;
+  assert(mAfter.combatFeedback?.kind === 'pincer', `Even when Ming turns head-on into Wing 1, pincer must remain pincer (got ${mAfter.combatFeedback?.kind})`);
+  assert(wHeadAfter.combatFeedback?.kind === 'pincer', `Wing 1 facing Ming's turned head must still resolve as pincer, not head-on (got ${wHeadAfter.combatFeedback?.kind})`);
 }
 
 // 27. Custom splitInkStream respects branchTroops & general metadata, and merge preserves isLeLoi
