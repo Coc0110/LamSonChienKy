@@ -464,13 +464,13 @@ function isRetreatBlocked(
 }
 
 function computeEffectivePower(stream: InkStream, metrics: StreamVisualMetrics): number {
-  const routMul = stream.morale <= 15 ? 0.5 : 1.0;
+  const routMul = stream.morale <= 15 ? 0.7 : 1.0;
   const fortMul = stream.isGarrisonedAtBase ? 1 + (stream.fortificationBonus ?? 0.45) : 1.0;
   return (
     Math.pow(Math.max(1, stream.troops), 0.75) *
     (0.45 + 0.55 * metrics.density) *
-    (0.4 + 0.6 * (stream.morale / 100)) *
-    (0.55 + 0.45 * (stream.supplyLevel / 100)) *
+    (0.48 + 0.52 * (stream.morale / 100)) *
+    (0.7 + 0.3 * (stream.supplyLevel / 100)) *
     (0.7 + 0.3 * (stream.stamina / 100)) *
     routMul *
     fortMul
@@ -1040,8 +1040,8 @@ export function stepInkStreams(
     const bHead = b.trail[b.trail.length - 1];
     const aPower = computeEffectivePower(a, aMetrics);
     const bPower = computeEffectivePower(b, bMetrics);
-    const aRoutVuln = a.morale <= 15 ? 1.4 : 1.0;
-    const bRoutVuln = b.morale <= 15 ? 1.4 : 1.0;
+    const aRoutVuln = a.morale <= 15 ? 1.25 : 1.0;
+    const bRoutVuln = b.morale <= 15 ? 1.25 : 1.0;
     const aDefMitigation = a.isGarrisonedAtBase ? 0.58 : 1.0;
     const bDefMitigation = b.isGarrisonedAtBase ? 0.58 : 1.0;
     const aRetreatOffense = a.speedMode === 'retreat' ? 0.35 : 1.0;
@@ -1050,11 +1050,15 @@ export function stepInkStreams(
     const bIsPincered = Boolean(pincerTargets.get(b.id));
     const aIsPincered = Boolean(pincerTargets.get(a.id));
 
-    // Nếu địch bị kẹp gọng kìm (dù đã quay đầu sang đánh 1 cánh): cánh này vẫn hưởng thưởng Gọng Kìm, và địch phân tán hỏa lực phản trả giảm mạnh!
-    const aPincerOffense = bIsPincered ? 2.15 * (a.ambushCharge >= 0.75 || (a.pincerSpringTimer ?? 0) > 0 ? 1.35 : 1.0) : 1.0;
-    const bPincerOffense = aIsPincered ? 2.15 * (b.ambushCharge >= 0.75 || (b.pincerSpringTimer ?? 0) > 0 ? 1.35 : 1.0) : 1.0;
-    const bCounterInPincer = bIsPincered ? 0.32 : 1.0;
-    const aCounterInPincer = aIsPincered ? 0.32 : 1.0;
+    // Nếu địch bị kẹp gọng kìm (dù đã quay đầu sang đánh 1 cánh): cánh này vẫn hưởng thưởng Gọng Kìm, và địch phải chia lực lượng ứng phó nhiều mặt
+    const aPincerOffense = bIsPincered
+      ? 1.8 * (a.ambushCharge >= 0.75 ? 1.35 : (a.pincerSpringTimer ?? 0) > 0 ? 1.12 : 1.0)
+      : 1.0;
+    const bPincerOffense = aIsPincered
+      ? 1.8 * (b.ambushCharge >= 0.75 ? 1.35 : (b.pincerSpringTimer ?? 0) > 0 ? 1.12 : 1.0)
+      : 1.0;
+    const bCounterInPincer = bIsPincered ? 0.42 : 1.0;
+    const aCounterInPincer = aIsPincered ? 0.42 : 1.0;
 
     const dmgToB =
       BASE_BATTLE_RATE *
@@ -1106,15 +1110,17 @@ export function stepInkStreams(
     const bMetrics = computeStreamVisualMetrics(b);
     const aPower = computeEffectivePower(a, aMetrics);
     const bPower = computeEffectivePower(b, bMetrics);
-    const aRoutVuln = a.morale <= 15 ? 1.4 : 1.0;
-    const bRoutVuln = b.morale <= 15 ? 1.4 : 1.0;
+    const aRoutVuln = a.morale <= 15 ? 1.25 : 1.0;
+    const bRoutVuln = b.morale <= 15 ? 1.25 : 1.0;
 
     const totalFlankers = flankersByTarget.get(b.id) ?? 1;
     const isPincer = Boolean(pincerTargets.get(b.id));
-    const isAmbush = a.ambushCharge >= 0.75 || (a.pincerSpringTimer ?? 0) > 0;
-    const ambushMul = isAmbush ? 1.45 : 1.0;
-    const pincerMul = isPincer ? 1.85 : 1.0;
-    const baseFlankMul = isPincer ? 2.2 : 2.1;
+    const hasAmbushCharge = a.ambushCharge >= 0.75;
+    const hasPincerSpring = (a.pincerSpringTimer ?? 0) > 0;
+    const isAmbush = hasAmbushCharge;
+    const ambushMul = hasAmbushCharge ? 1.4 : hasPincerSpring ? 1.12 : 1.0;
+    const pincerMul = isPincer ? 1.45 : 1.0;
+    const baseFlankMul = isPincer ? 1.8 : 1.72;
     const swarmDampening = totalFlankers > 2 ? Math.sqrt(2 / totalFlankers) : 1.0;
     const massScaleAB = clamp(a.troops / Math.max(20, b.troops * 0.25), 0.12, 1.0);
 
@@ -1122,7 +1128,8 @@ export function stepInkStreams(
     const powerRatioBA = clamp(bPower / Math.max(4, aPower), 0.02, 4.0);
 
     const dmgToB = BASE_BATTLE_RATE * baseFlankMul * powerRatioAB * massScaleAB * swarmDampening * ambushMul * pincerMul * bRoutVuln * deltaDays;
-    const counterMul = isPincer ? 0.22 : 0.48;
+    // Khi địch bị kẹp gọng kìm nhiều hướng, hỏa lực phản kích phải chia đều cho các cánh tấn công
+    const counterMul = isPincer ? 0.66 / Math.max(2, totalFlankers) : 0.74;
     const dmgToA = BASE_BATTLE_RATE * counterMul * powerRatioBA * aRoutVuln * deltaDays;
 
     const moraleLossB = (dmgToB / Math.max(20, b.troops)) * 200 + (isPincer ? 32 : 10) * ambushMul * deltaDays;
