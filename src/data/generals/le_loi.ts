@@ -18,7 +18,7 @@ export const le_loi: General = {
   name: 'Lê Lợi',
   hanzi: '黎利',
   portraitUrl: '/generals/le_loi.png?v=4',
-  title: 'BÌNH ĐỊNH VƯƠNG',
+  title: 'HÀO TRƯỞNG LAM SƠN',
   epithet: 'Thống Lĩnh Nghĩa Quân Lam Sơn',
   group: 'lung_nhai_1416',
   unlocked: true,

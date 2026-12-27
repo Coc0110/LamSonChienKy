@@ -63,6 +63,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
   const markTutorialAck = useUIStore((s) => s.markTutorialAck);
   const activeModal = useUIStore((s) => s.activeModal);
   const isMilitaryBookOpen = useUIStore((s) => s.isMilitaryBookOpen);
+  const isWarRoomOpen = useUIStore((s) => s.isWarRoomOpen);
   const tutorialTargetAnchor = useUIStore((s) => s.tutorialTargetAnchor);
 
   const gameStatus = useGameStore((s) => s.gameStatus);
@@ -70,6 +71,7 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
   const regionLayouts = useGameStore((s) => s.regionLayouts);
   const isPaused = useGameStore((s) => s.isPaused);
   const pendingMingRaid = useGameStore((s) => s.pendingMingRaid);
+  const activeStoryEventId = useGameStore((s) => s.activeStoryEventId);
   const activeSiegeBattle = useGameStore((s) => s.activeSiegeBattle);
   const activeAmbushBattle = useGameStore((s) => s.activeAmbushBattle);
   const activeDefenseBattle = useGameStore((s) => s.activeDefenseBattle);
@@ -531,7 +533,9 @@ export const NewPlayerTutorialOverlay: React.FC = () => {
       activeModal ||
       (isGeneralPickerOpen && !allowDuringGeneralPicker) ||
       isMilitaryBookOpen ||
+      isWarRoomOpen ||
       pendingMingRaid ||
+      Boolean(activeStoryEventId) ||
       activeSiegeBattle ||
       activeAmbushBattle ||
       activeDefenseBattle ||

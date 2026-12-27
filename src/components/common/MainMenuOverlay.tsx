@@ -369,8 +369,16 @@ export const MainMenuOverlay: React.FC = () => {
             </p>
 
             <p className="mt-4 max-w-xl font-desc text-sm sm:text-base leading-relaxed text-[#B8AC96]">
-              Cùng Bình Định Vương Lê Lợi và 18 nghĩa sĩ dựng Bản Doanh 3D giữa núi rừng Thanh Hóa, âm thầm rèn binh
-              tích thảo, do thám thành trì và đánh tan các đợt càn quét của quân Minh trước ngày xuất chinh toàn cõi.
+              Cùng Hào trưởng Lê Lợi và 18 nghĩa sĩ Hội Thề Lũng Nhai dựng Bản Doanh 3D giữa núi rừng Thanh Hóa, âm thầm
+              rèn binh tích thảo, do thám thành trì và đánh tan các đợt càn quét của quân Minh trước ngày Phất Cờ Khởi
+              Nghĩa năm 1418.
+            </p>
+
+            {/* Ghi chú tính chất dã sử / hư cấu sáng tạo */}
+            <p className="mt-3 max-w-xl border-l-2 border-[#c9a463]/60 bg-[#14120F]/75 px-3 py-1.5 font-desc text-[11px] sm:text-xs leading-relaxed text-[#D8C7A6]/90">
+              <strong className="text-[#c9a463]">Lưu ý dã sử:</strong> Trò chơi lấy cảm hứng từ sử liệu Khởi nghĩa Lam
+              Sơn (1416–1418) và có bổ sung các tình huống, số liệu, cơ chế hư cấu sáng tạo nhằm phục vụ trải nghiệm
+              chiến lược; mọi danh nhân lịch sử đều được thể hiện với tinh thần tôn kính.
             </p>
 
             {/* Cụm CTA chính */}

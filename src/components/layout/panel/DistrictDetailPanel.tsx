@@ -43,7 +43,7 @@ const DISTRICT_LORE: Record<string, { desc: string; terrain: string; produce: st
     support: 60,
   },
   luong_giang: {
-    desc: 'Vựa lúa cổ trù phú dọc sông Chu. Nơi tụ họp hào kiệt bốn phương tìm về dâng cờ tụ nghĩa dưới trướng Bình Định Vương.',
+    desc: 'Vựa lúa cổ trù phú dọc sông Chu. Nơi tụ họp hào kiệt bốn phương tìm về tụ nghĩa dưới trướng Hào trưởng Lê Lợi.',
     terrain: 'Đồng bằng châu thổ màu mỡ',
     produce: 'Lúa nước 2 vụ, trâu bò cày cấy, cá tôm',
     pop: 32000,

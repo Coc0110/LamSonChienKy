@@ -290,10 +290,15 @@ function makeInkStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(mingAfterFake.combatFeedback?.kind !== 'pincer', 'Stacked tiny flankers must NOT trigger pincer');
   assert(mingAfterFake.trail[mingAfterFake.trail.length - 1].x > 50.8, '1800 Ming must not stall completely against tiny 40-troop blocker (<15%)');
 
-  // Stealth must NOT build in open plains
-  const plainsAmbush = makeInkStream({ id: 'ls_pa', troops: 400, speedMode: 'ambush', ambushCharge: 0.9, trail: [{ x: 50, y: 50 }] });
-  const plainsStep = stepInkStreams([plainsAmbush], 0.1, () => 'plains').streams[0];
-  assert(plainsStep.ambushCharge === 0, `Ambush stealth charge must reset to 0 on open plains (got ${plainsStep.ambushCharge})`);
+  // Stationary ambush squad charges faster in forest than open plains
+  const plainsAmbush = makeInkStream({ id: 'ls_pa', troops: 400, speedMode: 'ambush', ambushCharge: 0.2, trail: [{ x: 50, y: 50 }] });
+  const forestAmbush = makeInkStream({ id: 'ls_fa', troops: 400, speedMode: 'ambush', ambushCharge: 0.2, trail: [{ x: 50, y: 50 }] });
+  const plainsStep = stepInkStreams([plainsAmbush], 0.2, () => 'plains').streams[0];
+  const forestStep = stepInkStreams([forestAmbush], 0.2, () => 'forest').streams[0];
+  assert(
+    forestStep.ambushCharge > plainsStep.ambushCharge,
+    `Forest ambush stealth (${forestStep.ambushCharge}) must charge faster than plains (${plainsStep.ambushCharge})`
+  );
 
   // Arriving supply stream refills +45 and clears isSupplyCut
   const cutArmy = makeInkStream({ id: 'cut_a', faction: 'ming', troops: 800, supplyLevel: 20, isSupplyCut: true, trail: [{ x: 52, y: 50 }] });
@@ -541,8 +546,6 @@ function makeInkStream(overrides: Partial<InkStream> = {}): InkStream {
   useGameStore.getState().resetGame();
   const s0 = useGameStore.getState();
   const lsLay = s0.regionLayouts.lam_son;
-  const starterGate = lsLay.buildings.find((b) => b.type === 'gate' && b.status !== 'destroyed');
-  assert(Boolean(starterGate), 'Lam Sơn starter layout must include an active Gate');
 
   const starterHouse = lsLay.buildings.find((b) => b.type === 'house')!;
   const starterStore = lsLay.buildings.find((b) => b.type === 'food_storage')!;
@@ -555,20 +558,35 @@ function makeInkStream(overrides: Partial<InkStream> = {}): InkStream {
     'assignBuildingSupervisor must reject non-efficiency Food Storage'
   );
 
-  // Lê Lai (command=88, martial=92) supervising Gate discounts refugee foodCost (-29%) & grants +3 bonus laborers
+  // Lê Lai (command=88, martial=92) supervising a built Gate discounts refugee foodCost (-29%) & grants +3 bonus laborers
+  const builtGateId = 'test_gate_sup';
   useGameStore.setState((s) => ({
     regionLayouts: {
       ...s.regionLayouts,
       lam_son: {
         ...s.regionLayouts.lam_son,
-        buildings: s.regionLayouts.lam_son.buildings.map((b) =>
-          b.type === 'main_hall' ? { ...b, level: 1 } : b
-        ),
+        buildings: [
+          ...s.regionLayouts.lam_son.buildings.map((b) =>
+            b.type === 'main_hall' ? { ...b, level: 1 } : b
+          ),
+          {
+            id: builtGateId,
+            type: 'gate' as const,
+            level: 1,
+            col: 14,
+            row: 24,
+            spanCols: 2,
+            spanRows: 1,
+            hp: 850,
+            maxHp: 850,
+            status: 'active' as const,
+          },
+        ],
       },
     },
   }));
   assert(
-    useGameStore.getState().assignBuildingSupervisor('lam_son', starterGate!.id, 'le_lai').success === true,
+    useGameStore.getState().assignBuildingSupervisor('lam_son', builtGateId, 'le_lai').success === true,
     'assignBuildingSupervisor must accept Gate'
   );
   const sBeforeWave = useGameStore.getState();

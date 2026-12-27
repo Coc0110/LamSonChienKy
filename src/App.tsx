@@ -4,6 +4,8 @@ import { LeftPanel } from './components/layout/LeftPanel';
 import { WorldMap } from './components/map/WorldMap';
 import { ParchmentToastContainer } from './components/common/ParchmentToastContainer';
 import { ParchmentConfirmModal } from './components/common/ParchmentConfirmModal';
+import { StoryEventModal } from './components/common/StoryEventModal';
+import { PerformanceProfilerOverlay } from './components/common/PerformanceProfilerOverlay';
 import { EndgameModal } from './components/common/EndgameModal';
 import { RefugeeIntakeModal } from './components/common/RefugeeIntakeModal';
 import { TimelineWheelScrubber } from './components/layout/topbar/TimelineWheelScrubber';
@@ -175,9 +177,14 @@ function App() {
     return () => clearInterval(armyInterval);
   }, [isPaused, timeMode, isWarMode, gameSpeed, canhHour, stepArmies, stepScoutMissions, stepInkWar, isWarRoomOpen]);
 
-  // Phím tắt điều khiển nhanh: Space (Ngưng/Chạy), Esc (Đóng bảng), B (Căn cứ 3D), M (Quân Thư)
+  // Phím tắt điều khiển nhanh: Ctrl+Shift+P (Đo FPS/Heap), Space (Ngưng/Chạy), Esc (Đóng bảng), B (Căn cứ 3D), M (Quân Thư)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === 'P' || e.key === 'p')) {
+        e.preventDefault();
+        useUIStore.getState().togglePerfProfiler();
+        return;
+      }
       if (import.meta.env.DEV && e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) {
         e.preventDefault();
         setTestSandboxOpen(!useUIStore.getState().isTestSandboxOpen);
@@ -274,6 +281,7 @@ function App() {
       {isMilitaryBookOpen && <MilitaryBookPanel />}
       <ParchmentToastContainer />
       <ParchmentConfirmModal />
+      <StoryEventModal />
       <RefugeeIntakeModal />
       <EndgameModal />
       <MainMenuOverlay />
@@ -286,6 +294,7 @@ function App() {
       <DemoSessionFrame />
       <Region3DOverlay />
       <NewPlayerTutorialOverlay />
+      <PerformanceProfilerOverlay />
       {evacuationDaysRemaining > 0 && (
         <div className="pointer-events-auto fixed bottom-16 left-1/2 -translate-x-1/2 z-[2600] font-serif text-[#261304] filter drop-shadow-[0_14px_28px_rgba(0,0,0,0.75)]">
           <div className="relative px-7 py-4">

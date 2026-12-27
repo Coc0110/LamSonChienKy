@@ -24,7 +24,7 @@ export function createInitialRefugeeWave(): PendingRefugeeWave {
     foodCost: 36,
     goldContribution: 4,
     originName: 'Lương Giang',
-    story: 'Tráng đinh và dân làng Lương Giang nghe danh Bình Định Vương cắt máu ăn thề tại Lũng Nhai, lũ lượt băng rừng tìm về tụ nghĩa trước cổng Nam Lam Sơn.',
+    story: 'Tráng đinh và dân làng Lương Giang nghe danh Hào trưởng Lê Lợi cắt máu ăn thề tại Lũng Nhai, lũ lượt băng rừng tìm về tụ nghĩa trước cổng Nam Lam Sơn.',
     timestamp: 14160201,
     daysRemaining: 30,
   };
@@ -987,7 +987,7 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
     const origins = [
       { name: 'Triệu Hóa', story: 'Trốn chạy việc quan quân nhà Minh cưỡng bách dân phu đi đào vàng đãi bạc ở khe núi sâu...' },
       { name: 'Nông Cống', story: 'Trốn thuế khóa hà khắc và việc giặc vơ vét toàn bộ thóc giống đầu mùa...' },
-      { name: 'Quảng Hóa', story: 'Hào kiệt và trai tráng trong làng rủ nhau vượt sông Chu tìm về Lam Sơn quy tụ dưới trướng Bình Định Vương...' },
+      { name: 'Quảng Hóa', story: 'Hào kiệt và trai tráng trong làng rủ nhau vượt sông Chu tìm về Lam Sơn quy tụ dưới trướng Hào trưởng Lê Lợi...' },
       { name: 'Nga Sơn', story: 'Gia đình bị giặc Minh đốt phá lán trại vì không chịu nộp vải lụa, dắt díu nhau vượt núi tìm về nghĩa quân...' },
       { name: 'Cổ Lũng', story: 'Dân bản Mường cùng các tráng đinh nghe tiếng đức độ của Lê Lợi đã băng rừng tìm về nương náu...' },
       { name: 'Lương Giang', story: 'Thanh niên trai tráng căm thù giặc Minh tàn bạo, kết đoàn tìm đến căn cứ xin cầm gươm giáo giết giặc...' },

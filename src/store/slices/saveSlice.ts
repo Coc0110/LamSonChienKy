@@ -169,6 +169,8 @@ const buildSavePayload = (state: GameStore) => ({
   lastRefugeeRecruitDay: state.lastRefugeeRecruitDay ?? -99,
   evacuationLastActionDay: state.evacuationLastActionDay ?? -1,
   pendingMingRaid: state.pendingMingRaid ?? null,
+  activeStoryEventId: state.activeStoryEventId ?? null,
+  triggeredStoryEventIds: state.triggeredStoryEventIds || [],
   inkStreams: state.inkStreams || [],
   mingCampaigns: state.mingCampaigns || [],
   intelClues: state.intelClues || [],
@@ -270,6 +272,10 @@ const buildRestoredState = (saveData: any, currentState: GameStore): Partial<Gam
     questsClaimed: 0,
   },
   pendingMingRaid: saveData.pendingMingRaid ?? null,
+  activeStoryEventId: saveData.activeStoryEventId ?? null,
+  triggeredStoryEventIds: Array.isArray(saveData.triggeredStoryEventIds)
+    ? saveData.triggeredStoryEventIds
+    : [],
   activeSiegeBattle: null,
   activeAmbushBattle: null,
   activeDefenseBattle: null,
@@ -330,9 +336,16 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       set({ lastSavedAt: saveData.savedAt });
       notify.success(`Đã lưu quân cơ thành công! (${saveData.savedAt})`);
       return { success: true, message: `Lưu quân cơ thành công (${saveData.savedAt})` };
-    } catch {
-      notify.error('Lỗi khi ghi nhớ quân cơ vào bộ nhớ trình duyệt!');
-      return { success: false, message: 'Lỗi ghi nhớ quân cơ' };
+    } catch (err) {
+      const isQuota =
+        err instanceof Error &&
+        (err.name === 'QuotaExceededError' ||
+          err.message.toLowerCase().includes('quota'));
+      const msg = isQuota
+        ? 'Bộ nhớ trình duyệt (LocalStorage) đã đầy! Hãy xóa bớt dữ liệu cũ rồi lưu lại.'
+        : 'Lỗi khi ghi nhớ quân cơ vào bộ nhớ trình duyệt!';
+      notify.error(msg);
+      return { success: false, message: msg };
     }
   },
 
@@ -345,6 +358,18 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       }
 
       const saveData = JSON.parse(raw);
+      if (
+        !saveData ||
+        typeof saveData !== 'object' ||
+        typeof saveData.day !== 'number' ||
+        typeof saveData.month !== 'number' ||
+        typeof saveData.year !== 'number'
+      ) {
+        notify.error('Tệp quân cơ đã lưu bị hỏng hoặc thiếu trường dữ liệu cốt lõi!');
+        return { success: false, message: 'Tệp quân cơ bị hỏng' };
+      }
+
+      const saveVersion = typeof saveData.version === 'number' ? saveData.version : 1;
       resetArmyModuleState();
       set({
         ...buildRestoredState(saveData, get()),
@@ -352,8 +377,9 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       });
       syncTutorialDismissedOnRestore(saveData);
 
-      notify.success(`Đã phục hồi quân cơ ngày ${saveData.day}/${saveData.month}/${saveData.year}!`);
-      return { success: true, message: 'Phục hồi quân cơ thành công' };
+      const migNote = saveVersion < 2 ? ' (đã tự động chuyển đổi từ phiên bản lưu cũ v1)' : '';
+      notify.success(`Đã phục hồi quân cơ ngày ${saveData.day}/${saveData.month}/${saveData.year}${migNote}!`);
+      return { success: true, message: `Phục hồi quân cơ thành công${migNote}` };
     } catch {
       notify.error('Tệp quân cơ đã lưu bị hỏng hoặc không tương thích!');
       return { success: false, message: 'Tệp quân cơ bị hỏng' };
@@ -499,6 +525,8 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       defeatReason: null,
       uprisingResult: null,
       pendingMingRaid: null,
+      activeStoryEventId: null,
+      triggeredStoryEventIds: [],
       activeSiegeBattle: null,
       activeAmbushBattle: null,
       activeDefenseBattle: null,

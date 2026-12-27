@@ -20,6 +20,8 @@ import {
   findTriggeredRaidGarrison,
   resetTriggeredGarrisonSuspicion,
 } from '../../utils/suspicionUtils';
+import { CAMPAIGN_STORY_EVENTS, findCampaignStoryEventById } from '../../data/campaignEvents';
+import { useUIStore } from '../uiStore';
 
 export const getDaysInMonth = (month: number, year: number): number => {
   return new Date(year, month, 0).getDate();
@@ -260,7 +262,7 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
         const origins = [
           { name: 'Triệu Hóa', story: 'Trốn chạy việc quan quân nhà Minh cưỡng bức bắt phu đi đào vàng đãi bạc ở khe núi sâu...' },
           { name: 'Nông Cống', story: 'Trốn thuế khóa hà khắc và việc giặc vơ vét toàn bộ thóc giống đầu mùa...' },
-          { name: 'Quảng Hóa', story: 'Hào kiệt và trai tráng trong làng rủ nhau vượt sông Chu tìm về Lam Sơn quy tụ dưới cờ Bình Định Vương...' },
+          { name: 'Quảng Hóa', story: 'Hào kiệt và trai tráng trong làng rủ nhau vượt sông Chu tìm về Lam Sơn quy tụ dưới trướng Hào trưởng Lê Lợi...' },
           { name: 'Nga Sơn', story: 'Gia đình bị giặc Minh đốt nhà vì không chịu nộp vải lụa, dắt díu nhau vượt núi tìm về nghĩa quân...' },
           { name: 'Cổ Lũng', story: 'Dân bản Mường cùng các tráng đinh nghe tiếng đức độ của Lê Lợi đã băng rừng tìm về nương náu...' },
           { name: 'Lương Giang', story: 'Thanh niên trai tráng căm thù giặc Minh tàn bạo, kết đoàn tìm đến căn cứ xin cầm gươm giáo giết giặc...' },
@@ -602,7 +604,7 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
         type: 'general',
         title: 'Hào Kiệt Quy Phụ',
         dateStr: `Ngày ${newDay}/${newMonth}/${newYear}`,
-        description: `${newlyJoinedGenerals.join(', ')} đã tìm về dưới trướng Bình Định Vương.`,
+        description: `${newlyJoinedGenerals.join(', ')} đã tìm về dưới trướng Chúa công Lê Lợi.`,
         read: false,
         timestamp: Date.now(),
       });
@@ -645,6 +647,27 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
 
     if (nextPendingMingRaid) shouldPause = true;
     const hasLamSonBase = updatedCities.some(c => c.faction === 'lam_son' && (c.hasBase || c.type === 'camp'));
+
+    let nextActiveStoryEventId = state.activeStoryEventId ?? null;
+    if (
+      nextGameStatus === 'playing' &&
+      !nextPendingMingRaid &&
+      !nextActiveStoryEventId &&
+      !isEvacuating &&
+      hasLamSonBase
+    ) {
+      const dateVal = newYear * 10000 + newMonth * 100 + newDay;
+      const triggered = state.triggeredStoryEventIds ?? [];
+      const dueEvent = CAMPAIGN_STORY_EVENTS.find((evt) => {
+        if (triggered.includes(evt.id)) return false;
+        const triggerVal = evt.triggerYear * 10000 + evt.triggerMonth * 100 + evt.triggerDay;
+        return dateVal >= triggerVal && dateVal <= triggerVal + 14;
+      });
+      if (dueEvent) {
+        nextActiveStoryEventId = dueEvent.id;
+        shouldPause = true;
+      }
+    }
 
     if (nextGameStatus === 'playing') {
       if (nextZeroFoodDays >= 7) {
@@ -723,6 +746,7 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
       suspicionRateMultiplier: nextSuspicionRateMultiplier,
       bribeCount: nextBribeCount,
       pendingMingRaid: nextPendingMingRaid,
+      activeStoryEventId: nextActiveStoryEventId,
       zeroFoodDays: nextZeroFoodDays,
       lowMoraleDays: nextLowMoraleDays,
       defeatReason: nextDefeatReason,
@@ -755,6 +779,94 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
   isWarMode: true,
   isPaused: false,
   gameSpeed: 1,
+  activeStoryEventId: null,
+  triggeredStoryEventIds: [],
+
+  resolveStoryEvent: (eventId: string, choiceIndex: number) => {
+    const evt = findCampaignStoryEventById(eventId);
+    if (!evt) {
+      set({ activeStoryEventId: null });
+      return;
+    }
+    const choice = evt.choices[choiceIndex] ?? evt.choices[0];
+    const eff = choice.effects;
+
+    set((state) => {
+      const triggered = state.triggeredStoryEventIds.includes(eventId)
+        ? state.triggeredStoryEventIds
+        : [...state.triggeredStoryEventIds, eventId];
+
+      const nextSwords = Math.max(0, Math.round(state.resources.swords + (eff.swords ?? 0)));
+      const nextBows = Math.max(0, Math.round(state.resources.bows + (eff.bows ?? 0)));
+      const nextSpears = Math.max(0, Math.round(state.resources.spears + (eff.spears ?? 0)));
+      const nextResources = {
+        ...state.resources,
+        food: Math.max(0, Math.round(state.resources.food + (eff.food ?? 0))),
+        gold: Math.max(0, Math.round(state.resources.gold + (eff.gold ?? 0))),
+        wood: Math.max(0, Math.round((state.resources.wood ?? 0) + (eff.wood ?? 0))),
+        ironOre: Math.max(0, Math.round((state.resources.ironOre ?? 0) + (eff.ironOre ?? 0))),
+        swords: nextSwords,
+        bows: nextBows,
+        spears: nextSpears,
+        weapons: nextSwords + nextBows + nextSpears,
+        morale: Math.max(5, Math.min(100, Math.round(state.resources.morale + (eff.morale ?? 0)))),
+      };
+
+      const nextSuspicion = Math.max(0, Math.min(99, Math.round((state.suspicion + (eff.suspicion ?? 0)) * 10) / 10));
+      const nextCities =
+        eff.idleLaborers && eff.idleLaborers !== 0
+          ? state.cities.map((c) => {
+              if ((c.id === 'lam_son' || (c.faction === 'lam_son' && c.hasBase)) && c.population) {
+                return {
+                  ...c,
+                  population: {
+                    ...c.population,
+                    idleLaborers: Math.max(0, c.population.idleLaborers + eff.idleLaborers!),
+                  },
+                };
+              }
+              return c;
+            })
+          : state.cities;
+
+      const notice: MilitaryNotice = {
+        id: `story_evt_${eventId}_${Date.now()}`,
+        type: eff.launchInkSkirmish ? 'combat' : 'general',
+        title: evt.title,
+        dateStr: `Ngày ${state.day}/${state.month}/${state.year}`,
+        description: choice.outcomeLog,
+        read: false,
+        timestamp: Date.now(),
+      };
+
+      return {
+        resources: nextResources,
+        suspicion: nextSuspicion,
+        cities: nextCities,
+        activeStoryEventId: null,
+        triggeredStoryEventIds: triggered,
+        militaryNotices: [notice, ...state.militaryNotices].slice(0, 100),
+      };
+    });
+
+    notify.info(choice.outcomeLog);
+
+    if (eff.launchInkSkirmish) {
+      const sk = eff.launchInkSkirmish;
+      get().startRaidInWarRoom(
+        {
+          cityId: 'lam_son',
+          cityName: 'Lam Sơn',
+          enemyTroops: sk.enemyTroops,
+          sourceCityId: sk.sourceCityId,
+          sourceName: sk.sourceName,
+        },
+        'ambush'
+      );
+      useUIStore.getState().setActiveRegion3D(null);
+      useUIStore.getState().setWarRoomOpen(true);
+    }
+  },
 
   setTimeMode: (mode) => set(() => {
     if (mode === 'pause') {

@@ -3312,7 +3312,7 @@ function getBuildingParts(
 
       } else {
         // =========================================================================
-        // CẤP 4 (KIẾN TRÚC ĐỘC LẬP): ĐIỆN LAM KINH — TRÙNG THIỀM ĐIỆP ỐC & SONG LẦU
+        // CẤP 4 (KIẾN TRÚC ĐỘC LẬP): ĐẠI BẢN DOANH CẤP 4 — TRÙNG THIỀM ĐIỆP ỐC & SONG LẦU
         // Bố cục Hoàng Thành Lê Sơ: Đài đá 2 tầng lan can trắng + Thềm Rồng chính diện
         // + Tiền Đường & Chính Điện song mái 4 mặt đao cong Lưỡng Long Chầu Nguyệt + Lầu Trống & Lầu Lệnh 2 góc trước
         // =========================================================================

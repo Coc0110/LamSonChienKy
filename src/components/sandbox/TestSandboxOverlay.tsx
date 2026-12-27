@@ -1569,7 +1569,7 @@ export const TestSandboxOverlay: React.FC = () => {
     applyDemoBaseState({
       demoId: 'm9',
       demoBadge: 'Mốc 09',
-      demoTitle: 'Điện Lam Kinh Lv.4 & Phất Cờ Hạng S',
+      demoTitle: 'Đại Bản Doanh Lv.4 & Phất Cờ Hạng S',
       day: 2,
       month: 1,
       year: 1418,
@@ -2296,6 +2296,30 @@ export const TestSandboxOverlay: React.FC = () => {
                     Nghi ngờ = 95%
                   </button>
                 </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMainMenu(false);
+                      setShowIntroCinematic(false);
+                      useGameStore.setState({ activeStoryEventId: 'evt_1416_07_ming_patrol_skirmish' });
+                      setTestSandboxOpen(false);
+                    }}
+                    className="py-2 rounded bg-amber-900/50 hover:bg-amber-800/60 border border-amber-500/40 text-xs font-bold text-amber-100 cursor-pointer"
+                  >
+                    Mở Sự Kiện Vệt Mực Sớm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      useUIStore.getState().setPerfProfilerOpen(true);
+                      setTestSandboxOpen(false);
+                    }}
+                    className="py-2 rounded bg-emerald-900/50 hover:bg-emerald-800/60 border border-emerald-500/40 text-xs font-bold text-emerald-100 cursor-pointer"
+                  >
+                    Bật Đo FPS / Heap
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={scoutAllThanhHoa}
@@ -2434,7 +2458,7 @@ export const TestSandboxOverlay: React.FC = () => {
                 },
                 {
                   badge: 'Mốc 09 · 02/01/1418 · Hạng S',
-                  title: 'Điện Lam Kinh Lv.4 & Phất Cờ Thắng',
+                  title: 'Đại Bản Doanh Lv.4 & Phất Cờ Thắng',
                   desc: 'Đầy đủ 13 công trình nâng cấp tối đa, 18 thẻ đồng danh tướng hoàn chỉnh, 480 quân (90 Tinh Nhuệ), 8.500 lương, 680 binh khí — bấm "Phất Cờ Khởi Nghĩa" để xem Tổng Kết Hạng S!',
                   btn: 'Chạy Mốc 9 (Sẵn Sàng Phất Cờ)',
                   tone: 'bg-amber-600 hover:bg-amber-500 text-[#1a1209]',

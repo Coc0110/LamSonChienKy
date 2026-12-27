@@ -72,6 +72,7 @@ interface UIState {
   isWarRoomOpen: boolean;
   warRoomTool: SketchTool;
   isTestSandboxOpen: boolean;
+  isPerfProfilerOpen: boolean;
   testSandboxTab: 'models' | 'combat' | 'mechanics' | 'demo';
   activeDemoScenario: {
     id: string;
@@ -140,6 +141,8 @@ interface UIState {
   toggleWarRoom: () => void;
   setWarRoomTool: (tool: SketchTool) => void;
   setTestSandboxOpen: (open: boolean) => void;
+  setPerfProfilerOpen: (open: boolean) => void;
+  togglePerfProfiler: () => void;
   setTestSandboxTab: (tab: 'models' | 'combat' | 'mechanics' | 'demo') => void;
   setActiveDemoScenario: (
     scenario: {
@@ -196,6 +199,7 @@ export const useUIStore = create<UIState>((set) => ({
   isWarRoomOpen: false,       // Chế độ Sa Bàn Chiến Sự 2D (Dòng mực chảy & Tình báo sống)
   warRoomTool: 'select',      // Công cụ đang chọn trong Sa bàn Chiến sự
   isTestSandboxOpen: false,   // Khu vực Test Sandbox (Models 3D, Chiến đấu 3D, Cơ chế game)
+  isPerfProfilerOpen: false,  // Bảng đo hiệu năng thực tế (Ctrl+Shift+P)
   testSandboxTab: 'models',
   activeDemoScenario: null,
   endgameReplayKey: 0,
@@ -389,6 +393,8 @@ export const useUIStore = create<UIState>((set) => ({
   }),
   setWarRoomTool: (tool) => set({ warRoomTool: tool }),
   setTestSandboxOpen: (open) => set({ isTestSandboxOpen: open }),
+  setPerfProfilerOpen: (open) => set({ isPerfProfilerOpen: open }),
+  togglePerfProfiler: () => set((state) => ({ isPerfProfilerOpen: !state.isPerfProfilerOpen })),
   setTestSandboxTab: (tab) => set({ testSandboxTab: tab }),
   setActiveDemoScenario: (scenario) => set({ activeDemoScenario: scenario }),
   bumpEndgameReplay: () => set((state) => ({ endgameReplayKey: state.endgameReplayKey + 1 })),

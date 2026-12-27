@@ -14,7 +14,7 @@
 }
 
 /* ============================================================================
-   2. CÁC FONT DỰ PHÒNG KHÁC (Finch, Caster, Supa Mega, Brushwell, Product Sans)
+   2. CÁC FONT DỰ PHÒNG KHÁC (Finch, Caster, Supa Mega, Brushwell, Be Vietnam Pro / Noto Serif)
    ============================================================================ */
 @font-face {
   font-family: 'Finch';
@@ -49,21 +49,13 @@
   font-display: swap;
 }
 
-@font-face {
-  font-family: 'ProductSans';
-  src: url('/fonts/Product_Sans_Regular.otf') format('opentype');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
 @theme {
-  --font-serif: 'HanZiVH', Georgia, 'Times New Roman', serif;
-  --font-sans: 'ProductSans', system-ui, -apple-system, sans-serif;
-  --font-desc: 'ProductSans', system-ui, -apple-system, sans-serif;
+  --font-serif: 'HanZiVH', 'Noto Serif', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  --font-desc: 'Be Vietnam Pro', 'Noto Serif', system-ui, -apple-system, sans-serif;
   --font-brush: 'Brushwell', cursive;
-  --font-scroll: 'Finch', Georgia, serif;
-  --font-title: 'HanZiVH', Georgia, serif;
+  --font-scroll: 'Finch', 'Noto Serif', Georgia, serif;
+  --font-title: 'HanZiVH', 'Noto Serif', Georgia, serif;
 }
 
 /* Chống trình duyệt tự ý đảo màu sang Dark Mode làm trắng chữ trên nền giấy vàng */
@@ -95,11 +87,11 @@ html, body, #root {
 .font-product,
 .font-standard,
 .font-normal-text {
-  font-family: 'ProductSans', system-ui, -apple-system, sans-serif !important;
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif !important;
 }
 
 .font-standard-bold {
-  font-family: 'ProductSans', system-ui, -apple-system, sans-serif !important;
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif !important;
   font-weight: 700;
 }
 

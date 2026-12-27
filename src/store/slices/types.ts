@@ -43,6 +43,8 @@ export interface TimeSlice {
   isWarMode: boolean; // Che do Chien Su (dem theo Canh gio)
   isPaused: boolean;
   gameSpeed: number;
+  activeStoryEventId: string | null;
+  triggeredStoryEventIds: string[];
   setTimeMode: (mode: TimeMode) => void;
   enterAutoPause: () => void;
   exitAutoPause: () => void;
@@ -53,6 +55,7 @@ export interface TimeSlice {
   tick: () => void;
   tickCanh: () => void;
   setTimeDate: (day: number, month: number, year: number) => void;
+  resolveStoryEvent: (eventId: string, choiceIndex: number) => void;
 }
 
 export interface CitySlice {
