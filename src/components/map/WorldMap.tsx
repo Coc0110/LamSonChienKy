@@ -335,8 +335,9 @@ export const WorldMap: React.FC = React.memo(() => {
           isOnUnplacedFrag = frags.some(
             f =>
               !f.placed &&
-              Math.abs(pct.x - f.center.x) <= (f.widthPct || 1.45) * 0.58 &&
-              Math.abs(pct.y - f.center.y) <= (f.heightPct || 1.15) * 0.58
+              !f.inTray &&
+              Math.abs(pct.x - f.center.x) <= (f.widthPct || 1.02) * 0.65 &&
+              Math.abs(pct.y - f.center.y) <= (f.heightPct || 0.36) * 0.75
           );
           if (!isOnUnplacedFrag && uiState.warRoomTool === 'select') {
             for (const s of gameSt.inkStreams) {
@@ -1225,6 +1226,7 @@ export const WorldMap: React.FC = React.memo(() => {
             onToolUsed={() => setWarRoomTool('select')}
           />
           <WarRoomHUD
+            map={mapInstance}
             activeTool={warRoomTool}
             onChangeTool={setWarRoomTool}
           />
@@ -1241,14 +1243,27 @@ export const WorldMap: React.FC = React.memo(() => {
         }}
         onDrop={(e) => {
           e.preventDefault();
+          const map = mapInstanceRef.current;
+          const container = mapContainerRef.current;
+          if (!map || !container) return;
+
+          // Kéo thả mảnh bản đồ trực tiếp từ Kho Mảnh ra Sa Bàn 2D
+          const fragId = e.dataTransfer.getData('application/x-lamson-fragment');
+          if (fragId) {
+            const rect = container.getBoundingClientRect();
+            const pt = L.point(e.clientX - rect.left, e.clientY - rect.top);
+            const dropPct = latLngToPercent(map.containerPointToLatLng(pt));
+            const st = useGameStore.getState();
+            st.pullFragmentFromTray(fragId, dropPct);
+            st.dropMapFragment(fragId, dropPct);
+            return;
+          }
+
           const raw = e.dataTransfer.getData('text/plain');
           if (!raw) return;
           try {
             const data = JSON.parse(raw);
             if (!data.type || !data.cityId) return;
-            const map = mapInstanceRef.current;
-            const container = mapContainerRef.current;
-            if (!map || !container) return;
             const rect = container.getBoundingClientRect();
             const pt = L.point(e.clientX - rect.left, e.clientY - rect.top);
             const latlng = map.containerPointToLatLng(pt);

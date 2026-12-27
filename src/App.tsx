@@ -43,7 +43,6 @@ function App() {
   const stepArmies = useGameStore(state => state.stepArmies);
   const stepScoutMissions = useGameStore(state => state.stepScoutMissions);
   const stepInkWar = useGameStore(state => state.stepInkWar);
-  const warRoomRealtime = useGameStore(state => state.warRoomRealtime);
   const formations = useGameStore(state => state.formations);
   const activeSiegeBattle = useGameStore(state => state.activeSiegeBattle);
   const resolveSiege3D = useGameStore(state => state.resolveSiege3D);
@@ -82,7 +81,7 @@ function App() {
   const setTestSandboxOpen = useUIStore(state => state.setTestSandboxOpen);
 
   // Tự động ngưng thời gian khi mở các chế độ toàn màn hình không xem bản đồ
-  // (menu chính, đoạn dẫn đầu game, khu thử nghiệm, xây dựng ô lưới, di dời căn cứ, xem danh tướng toàn màn hình, sa bàn)
+  // (Sa Bàn Chiến Sự 2D dùng CHUNG 1 hệ thống thời gian Canh Giờ/Ngưng thống nhất với toàn game)
   const isOutOfTime = Boolean(
     showMainMenu ||
     showIntroCinematic ||
@@ -92,8 +91,7 @@ function App() {
     activeModal === 'generals' ||
     activeModal === 'tactical_grid' ||
     selectedStructureModal ||
-    activeForgeModalStructureId ||
-    (isWarRoomOpen && !warRoomRealtime)
+    activeForgeModalStructureId
   );
 
   const prevOutOfTimeRef = useRef(false);
@@ -124,12 +122,20 @@ function App() {
     prevMarchingRef.current = hasActiveMarching;
   }, [hasActiveMarching, timeMode, setTimeMode]);
 
-  // Vòng lặp thời gian:
-  // - Chế độ Giờ: Mỗi 5000ms / gameSpeed trôi qua 1 Canh Giờ
-  // - Chế độ Ngày: Mỗi 1000ms / gameSpeed trôi qua 1 Ngày
+  // Vòng lặp thời gian thống nhất:
+  // - Sa Bàn Chiến Sự 2D: Canh Giờ trôi chậm hơn để điều binh (2000ms = 1 Canh Giờ -> 24s = 1 ngày, khớp 1:1 với stepInkWar)
+  // - Chế độ Giờ thường: Mỗi 5000ms / gameSpeed trôi qua 1 Canh Giờ
+  // - Chế độ Ngày (Dev): Mỗi 1000ms / gameSpeed trôi qua 1 Ngày
   useEffect(() => {
     if (isPaused) return;
     const spd = Math.max(1, gameSpeed || 1);
+
+    if (isWarRoomOpen) {
+      const intervalId = setInterval(() => {
+        tickCanh();
+      }, 2000);
+      return () => clearInterval(intervalId);
+    }
 
     if (timeMode === 'hour' || isWarMode) {
       const intervalId = setInterval(() => {
@@ -142,32 +148,32 @@ function App() {
       }, Math.max(80, Math.round(1000 / spd)));
       return () => clearInterval(intervalId);
     }
-  }, [isPaused, timeMode, isWarMode, gameSpeed, tick, tickCanh]);
+  }, [isPaused, isWarRoomOpen, timeMode, isWarMode, gameSpeed, tick, tickCanh]);
 
-  // Vòng lặp bước đi mượt mà của đạo quân (đồng bộ tốc độ theo Canh Giờ khi ở Chế độ Giờ)
-  // Ban đêm (3 Canh nửa đêm: Giờ Tý 0, Sửu 1, Dần 2): chỉ nghĩa quân Lam Sơn hạ trại nghỉ, quân Minh & thám mã vẫn di chuyển
+  // Vòng lặp bước đi mượt mà của đạo quân (dùng chung trạng thái isPaused thống nhất với toàn game)
   useEffect(() => {
-    const canRunWarRoom = isWarRoomOpen && warRoomRealtime;
-    if (isPaused && !canRunWarRoom) return;
+    if (isPaused) return;
 
     const spd = Math.max(1, gameSpeed || 1);
-    const isHourMode = timeMode === 'hour' || isWarMode || canRunWarRoom;
-    const isNightTime = isHourMode && !canRunWarRoom && (canhHour >= 0 && canhHour <= 2);
+    const isHourMode = timeMode === 'hour' || isWarMode || isWarRoomOpen;
+    const isNightTime = isHourMode && !isWarRoomOpen && (canhHour >= 0 && canhHour <= 2);
 
     const stepMs = 50; // Tần số 20 FPS cho bước di chuyển mượt mà
-    const dayFractionPerSec = (canRunWarRoom ? (1 / 24) : isHourMode ? (1 / 60) : 1) * (canRunWarRoom ? 1 : spd);
+    const dayFractionPerSec = isWarRoomOpen
+      ? 1 / 24
+      : (isHourMode ? 1 / 60 : 1) * spd;
     const deltaDays = (stepMs / 1000) * dayFractionPerSec;
 
     const armyInterval = setInterval(() => {
       if (!isWarRoomOpen) {
         stepArmies(deltaDays, isNightTime);
         stepScoutMissions(deltaDays);
-      } else if (canRunWarRoom && useGameStore.getState().inkStreams.length > 0) {
+      } else if (useGameStore.getState().inkStreams.length > 0) {
         stepInkWar(deltaDays);
       }
     }, stepMs);
     return () => clearInterval(armyInterval);
-  }, [isPaused, timeMode, isWarMode, gameSpeed, canhHour, stepArmies, stepScoutMissions, stepInkWar, isWarRoomOpen, warRoomRealtime]);
+  }, [isPaused, timeMode, isWarMode, gameSpeed, canhHour, stepArmies, stepScoutMissions, stepInkWar, isWarRoomOpen]);
 
   // Phím tắt điều khiển nhanh: Space (Ngưng/Chạy), Esc (Đóng bảng), B (Căn cứ 3D), M (Quân Thư)
   useEffect(() => {
@@ -186,11 +192,7 @@ function App() {
       if (e.code === 'Space') {
         if (pendingMingRaid || activeSiegeBattle || activeAmbushBattle || activeDefenseBattle) return;
         e.preventDefault();
-        if (isWarRoomOpen) {
-          useGameStore.getState().toggleWarRoomRealtime();
-        } else {
-          togglePause();
-        }
+        togglePause();
       } else if (e.key === 'Escape') {
         if (isWarRoomOpen) {
           const sess = useGameStore.getState().warRoomSession;
@@ -351,67 +353,53 @@ function App() {
               className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
               draggable={false}
             />
-            <div className="relative z-10 p-7 md:p-8">
+            <div className="relative z-10 p-7 md:p-8 text-center">
               <h3 className="text-xl font-black text-[#8c2d19] border-b border-[#8c6b44]/35 pb-2">
-                Giặc Minh Xuất Binh Dẹp Loạn!
+                Giặc Minh Xuất Binh
               </h3>
-              <p className="mt-2.5 text-xs leading-relaxed text-[#3a220f]">
-                Độ nghi ngờ đã chạm ngưỡng báo động! <strong className="text-[#8c2d19]">{pendingMingRaid.enemyTroops.toLocaleString()} quân Minh</strong> từ <strong>{pendingMingRaid.sourceName}</strong> đang kéo tới đánh <strong>{pendingMingRaid.cityName}</strong>. Hãy chọn đối sách:
+              <p className="mt-2.5 text-xs font-bold text-[#3a220f]">
+                <strong className="text-[#8c2d19]">{pendingMingRaid.enemyTroops.toLocaleString()} quân</strong> từ{' '}
+                <strong>{pendingMingRaid.sourceName}</strong> tiến đánh <strong>{pendingMingRaid.cityName}</strong>.
               </p>
-              <div className="mt-4 space-y-2.5">
+              <div className="mt-5 space-y-2.5">
                 <button
                   onClick={() => chooseMingRaidResponse('ambush')}
-                  className="relative group w-full px-4 py-3 text-left transition-transform hover:scale-[1.01] active:scale-95 cursor-pointer"
+                  className="relative group w-full px-4 py-3 text-center transition-transform hover:scale-[1.02] active:scale-95 cursor-pointer"
                 >
                   <img
                     src="/ink_stroke_red.png"
                     alt=""
                     className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)] group-hover:brightness-110"
                   />
-                  <div className="relative z-10 text-[#fcf4e4]">
-                    <div className="text-sm font-black drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-                      1. Nghênh Chiến Trên Sa Bàn (Trước 3 ngày xuất quân)
-                    </div>
-                    <div className="text-[11px] opacity-90">
-                      Vào Sa Bàn Chiến Sự 2D trước 3 ngày địch rời {pendingMingRaid.sourceName}. Tự do cử thám mã, bày thế phục kích, đánh gọng kìm hoặc cắt mạch lương!
-                    </div>
-                  </div>
+                  <span className="relative z-10 text-base font-black text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                    Nghênh chiến
+                  </span>
                 </button>
                 <button
                   onClick={() => chooseMingRaidResponse('defense')}
-                  className="relative group w-full px-4 py-3 text-left transition-transform hover:scale-[1.01] active:scale-95 cursor-pointer"
+                  className="relative group w-full px-4 py-3 text-center transition-transform hover:scale-[1.02] active:scale-95 cursor-pointer"
                 >
                   <img
                     src="/ink_stroke_brown.png"
                     alt=""
                     className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)] group-hover:brightness-110"
                   />
-                  <div className="relative z-10 text-[#fcf4e4]">
-                    <div className="text-sm font-black drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-                      2. Cố Thủ Bản Doanh Lam Sơn (Sa Bàn 2D)
-                    </div>
-                    <div className="text-[11px] opacity-90">
-                      Nghĩa quân tụ thành chấm mực phòng thủ lớn ngay trong Lam Sơn (hưởng thưởng Tường, Cổng, Chòi Canh, Chông bẫy) — vẫn có thể kéo nhánh xuất kích bất cứ lúc nào.
-                    </div>
-                  </div>
+                  <span className="relative z-10 text-base font-black text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                    Cố thủ
+                  </span>
                 </button>
                 <button
                   onClick={() => chooseMingRaidResponse('evacuate')}
-                  className="relative group w-full px-4 py-3 text-left transition-transform hover:scale-[1.01] active:scale-95 cursor-pointer"
+                  className="relative group w-full px-4 py-3 text-center transition-transform hover:scale-[1.02] active:scale-95 cursor-pointer"
                 >
                   <img
                     src="/ink_stroke_1.png"
                     alt=""
                     className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)] group-hover:brightness-125"
                   />
-                  <div className="relative z-10 text-[#fcf4e4]">
-                    <div className="text-sm font-black drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
-                      3. Rút Lui Lên Núi Chí Linh (Du Kích Sa Bàn 2D)
-                    </div>
-                    <div className="text-[11px] opacity-90">
-                      Toàn quân kéo thành vệt mực rút lên Chí Linh khi địch tràn vào đóng giữ Lam Sơn. Chọn Ẩn mình chờ giặc cạn lương, Quấy rối cắt lương hay Phản công!
-                    </div>
-                  </div>
+                  <span className="relative z-10 text-base font-black text-[#fcf4e4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                    Rút lui về Chí Linh
+                  </span>
                 </button>
               </div>
             </div>

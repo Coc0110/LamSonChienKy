@@ -551,45 +551,27 @@ button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], 
   animation: sealStampSlam 460ms cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
 }
 
-/* Cờ khởi nghĩa thủy mặc: toàn bộ lá cờ phất vòng cung quét trọn màn hình + phấp phới */
+/* Cờ khởi nghĩa thủy mặc: quét vòng cung từ Phải -> Trái để cán giáo dẫn đầu và thân cờ bay tự nhiên phía sau */
 @keyframes uprisingFlagArcSweep {
   0% {
-    transform: translate3d(-44vw, 18vh, 0) rotate(-38deg) scale(0.92);
+    transform: translate3d(48vw, 18vh, 0) rotate(34deg) scale(0.92);
     opacity: 0;
   }
   12% {
-    transform: translate3d(-24vw, 4vh, 0) rotate(-22deg) scale(1.02);
+    transform: translate3d(26vw, 4vh, 0) rotate(20deg) scale(1.02);
     opacity: 1;
   }
-  46% {
-    transform: translate3d(2vw, -5vh, 0) rotate(2deg) scale(1.08);
+  48% {
+    transform: translate3d(-2vw, -5vh, 0) rotate(-2deg) scale(1.08);
     opacity: 1;
   }
   78% {
-    transform: translate3d(28vw, 3vh, 0) rotate(22deg) scale(1.03);
+    transform: translate3d(-28vw, 3vh, 0) rotate(-20deg) scale(1.03);
     opacity: 0.96;
   }
   100% {
-    transform: translate3d(54vw, 20vh, 0) rotate(40deg) scale(0.94);
+    transform: translate3d(-52vw, 18vh, 0) rotate(-36deg) scale(0.94);
     opacity: 0;
-  }
-}
-
-@keyframes flagClothFlutter {
-  0% {
-    transform: perspective(900px) rotateY(-5deg) skewY(-2.4deg) scaleX(1) scaleY(1);
-  }
-  25% {
-    transform: perspective(900px) rotateY(7deg) skewY(2.8deg) scaleX(0.965) scaleY(1.02);
-  }
-  50% {
-    transform: perspective(900px) rotateY(-6deg) skewY(-1.8deg) scaleX(1.02) scaleY(0.985);
-  }
-  75% {
-    transform: perspective(900px) rotateY(6deg) skewY(2.2deg) scaleX(0.97) scaleY(1.015);
-  }
-  100% {
-    transform: perspective(900px) rotateY(-5deg) skewY(-2.4deg) scaleX(1) scaleY(1);
   }
 }
 
@@ -615,12 +597,6 @@ button[class*="rounded"]:is([class^="bg-"], [class*=" bg-"], [class^="border"], 
   transform-origin: 50% 145%;
   animation: uprisingFlagArcSweep 2050ms cubic-bezier(0.28, 0.06, 0.22, 1) forwards;
   will-change: transform, opacity;
-}
-
-.animate-flag-flutter {
-  transform-origin: 18% 50%;
-  animation: flagClothFlutter 420ms ease-in-out infinite;
-  will-change: transform;
 }
 
 .animate-wind-arc {

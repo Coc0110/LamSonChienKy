@@ -221,4 +221,20 @@ assert(
   `Loud harassment near Lam Son without cutting supply must provoke Ming pursuit to Chi Linh (got ${useGameStore.getState().warRoomSession?.evacuationPhase})`
 );
 
+// 6. Direct Defeat transition when Lam Son is wiped out during a Ming raid
+useGameStore.getState().resetGame();
+useGameStore.getState().startRaidInWarRoom(
+  { cityId: 'lam_son', cityName: 'Lam Sơn', sourceCityId: 'tay_do', sourceName: 'Thành Tây Đô', enemyTroops: 300 },
+  'defense'
+);
+useGameStore.setState(s => ({
+  isPaused: false,
+  inkStreams: s.inkStreams.filter(st => st.faction === 'ming'),
+}));
+useGameStore.getState().stepInkWar(0.1);
+assert(
+  useGameStore.getState().gameStatus === 'defeat' && useGameStore.getState().warRoomSession === null,
+  'Losing all Lam Son streams in a Ming raid must transition directly into campaign defeat ending'
+);
+
 console.log('suspicionAndDayPrecision tests passed!');

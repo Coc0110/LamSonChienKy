@@ -604,7 +604,7 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                 preserveAspectRatio="none"
               >
                 <defs>
-                  <linearGradient id="flagWindArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <linearGradient id="flagWindArcGrad" x1="100%" y1="100%" x2="0%" y2="0%">
                     <stop offset="0%" stopColor="#7f1d1d" stopOpacity="0" />
                     <stop offset="28%" stopColor="#b91c1c" stopOpacity="0.6" />
                     <stop offset="65%" stopColor="#facc15" stopOpacity="0.88" />
@@ -612,7 +612,7 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                   </linearGradient>
                 </defs>
                 <path
-                  d="M -60 720 Q 720 -40 1500 540"
+                  d="M 1500 540 Q 720 -40 -60 720"
                   fill="none"
                   stroke="url(#flagWindArcGrad)"
                   strokeWidth="34"
@@ -620,7 +620,7 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                   className="animate-wind-arc"
                 />
                 <path
-                  d="M 20 790 Q 720 70 1520 620"
+                  d="M 1520 620 Q 720 70 20 790"
                   fill="none"
                   stroke="url(#flagWindArcGrad)"
                   strokeWidth="12"
@@ -629,13 +629,13 @@ const EndgameModalContent: React.FC<{ isVictory: boolean }> = ({ isVictory }) =>
                 />
               </svg>
 
-              {/* Toàn bộ lá cờ thủy mặc (cán giáo + thân cờ phấp phới) quét trọn màn hình */}
+              {/* Toàn bộ lá cờ thủy mặc quét trọn vòng cung từ Phải sang Trái (không lắc) */}
               <div className="animate-flag-arc-sweep w-[94vw] max-w-[1180px] aspect-[16/9] flex items-center justify-center">
                 <img
                   src="/ui/uprising_flag_inkwash.png"
                   alt="Cờ khởi nghĩa Lam Sơn thủy mặc"
                   draggable={false}
-                  className="w-full h-full object-contain animate-flag-flutter select-none"
+                  className="w-full h-full object-contain select-none"
                   style={{
                     filter:
                       'drop-shadow(0 24px 48px rgba(0,0,0,0.88)) drop-shadow(0 0 28px rgba(220,38,38,0.38))',

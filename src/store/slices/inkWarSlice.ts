@@ -334,6 +334,11 @@ export interface InkWarSlice {
     streamId: string,
     modes: { formMode?: InkFormMode; speedMode?: InkSpeedMode }
   ) => void;
+  setInkStreamSchedule: (
+    streamId: string,
+    schedule: { playerDepartDelayDays?: number; ambushOnArrive?: boolean }
+  ) => void;
+  toggleLastWaypointWait: (streamId: string) => void;
   splitPlayerInkStream: (
     streamId: string,
     ratio?: number,
@@ -346,6 +351,8 @@ export interface InkWarSlice {
   dispatchMapScoutPing: (target: InkPoint) => { success: boolean; message: string };
   dispatchWatchtowerIntelScout: () => { success: boolean; message: string };
   decodeIntelClue: (clueId: string, spawnNearPos?: InkPoint) => InkPoint | null;
+  pullFragmentFromTray: (fragmentId: string, dropCenter: InkPoint) => void;
+  returnFragmentToTray: (fragmentId: string) => void;
   moveMapFragment: (fragmentId: string, nextCenter: InkPoint) => void;
   dropMapFragment: (fragmentId: string, dropCenter: InkPoint) => boolean;
   addSketchStroke: (stroke: Omit<SketchStroke, 'id'>) => void;
@@ -546,6 +553,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       originFrag.center = { ...sourcePos };
       originFrag.targetCenter = { ...sourcePos };
       originFrag.placed = true;
+      originFrag.inTray = false;
       originFrag.liveReveal = true;
       initialFragments.push(originFrag);
       clues[0] = { ...initialClue, decoded: true, fragmentId: originFrag.id };
@@ -579,6 +587,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     };
 
     sounds.playDrum();
+    const startRunning = choice === 'evacuate';
     set({
       cities: nextCities,
       pendingMingRaid: null,
@@ -592,7 +601,11 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       warRoomSession: session,
       warRoomSpeed: 1,
       selectedInkStreamId: playerStreams[0]?.id ?? null,
-      warRoomRealtime: choice === 'evacuate', // Rút lui chạy ngay để thấy dòng mực rút lên Chí Linh; Nghênh chiến / Cố thủ tạm dừng để bày trận
+      warRoomRealtime: startRunning,
+      isPaused: !startRunning,
+      timeMode: startRunning ? 'hour' : 'pause',
+      previousActiveTimeMode: 'hour',
+      isWarMode: true,
       inkPassiveClueTimer: 0,
       inkCampaignSeed: nextSeed,
     });
@@ -608,17 +621,11 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     );
 
     if (choice === 'ambush') {
-      notify.info(
-        `Vào Sa Bàn Nghênh Chiến! Còn 3 ngày trước khi ${actualMingTroops} quân Minh rời ${session.sourceName} — Hãy dàn quân phục kích và cử thám mã!`
-      );
+      notify.info(`Còn 3 ngày trước khi ${session.sourceName} xuất quân.`);
     } else if (choice === 'defense') {
-      notify.info(
-        `Vào Sa Bàn Cố Thủ! Chấm mực Lam Sơn nhận ${fort.summary} khi giữ thành — có thể kéo quân xuất kích nếu muốn.`
-      );
+      notify.info(`Cố thủ Lam Sơn (${fort.summary}).`);
     } else {
-      notify.warning(
-        `Toàn quân bắt đầu rút lên Núi Chí Linh! Quân Minh từ ${session.sourceName} đang tiến vào Lam Sơn.`
-      );
+      notify.warning(`Toàn quân rút về Núi Chí Linh.`);
     }
   },
 
@@ -729,6 +736,35 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       ),
     })),
 
+  setInkStreamSchedule: (streamId, schedule) =>
+    set((state) => ({
+      inkStreams: state.inkStreams.map((s) =>
+        s.id === streamId && s.faction === 'lam_son'
+          ? {
+              ...s,
+              ...(schedule.playerDepartDelayDays !== undefined
+                ? { playerDepartDelayDays: Math.max(0, schedule.playerDepartDelayDays) }
+                : {}),
+              ...(schedule.ambushOnArrive !== undefined
+                ? { ambushOnArrive: schedule.ambushOnArrive }
+                : {}),
+            }
+          : s
+      ),
+    })),
+
+  toggleLastWaypointWait: (streamId) =>
+    set((state) => ({
+      inkStreams: state.inkStreams.map((s) => {
+        if (s.id !== streamId || s.faction !== 'lam_son' || s.waypoints.length === 0) return s;
+        const wps = s.waypoints.map((w) => ({ ...w }));
+        const last = wps[wps.length - 1];
+        const curWait = last.waitDays ?? 0;
+        last.waitDays = curWait === 0 ? 1 : curWait === 1 ? 2 : 0;
+        return { ...s, waypoints: wps };
+      }),
+    })),
+
   splitPlayerInkStream: (streamId, ratio = 0.4, branchWaypoints = []) => {
     const state = get();
     const target = state.inkStreams.find((s) => s.id === streamId && s.faction === 'lam_son');
@@ -806,23 +842,18 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       revealTimer: 0,
     };
 
-    // Nếu đang tạm dừng, vẫn xử lý thám mã tới ngay nếu rất gần, hoặc báo người chơi bấm Chạy / tự động gửi nếu muốn
-    if (!state.warRoomRealtime) {
-      // Để người chơi chủ động trong lúc lên kế hoạch, thám mã phóng tới ngay lập tức ở trạng thái Tạm Dừng (tạo mảnh ghép tại chỗ!)
+    // Khi đang tạm dừng, thám mã báo tin ngay và cất mảnh vào Kho Mảnh (không ném ra map, không giật camera)
+    if (state.isPaused) {
       const dateLabel = formatDateLabel(state.day, state.month, state.year);
-      const unplacedCount = state.mapFragments.filter((f) => !f.placed).length;
       const lamPos = state.warRoomSession?.lamSonPos ?? LAM_SON_FALLBACK_POS;
-      const spawnPos: InkPoint = {
-        x: Math.max(8, Math.min(92, lamPos.x + ((unplacedCount % 3) - 1) * 0.95)),
-        y: Math.max(8, Math.min(92, lamPos.y + 1.25 + Math.floor(unplacedCount / 3) * 0.75)),
-      };
       const { clue, fragment } = createScoutReportClueAndFragment(
         target,
         state.inkStreams,
         dateLabel,
         ALL_DISTRICTS,
-        spawnPos
+        lamPos
       );
+      fragment.inTray = true;
       set({
         resources: { ...state.resources, food: state.resources.food - foodCost },
         activeScoutPings: [
@@ -832,15 +863,15 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
         intelClues: [clue, ...state.intelClues],
         mapFragments: [...state.mapFragments, fragment],
       });
-      notify.success(`Thám mã về từ ${districtName}! Kéo mảnh bản đồ thủy mặc vừa nhận để ghép khớp.`);
-      return { success: true, message: `Thám mã đã báo tin từ ${districtName}!` };
+      notify.success(`Nhận mảnh bản đồ ${districtName} vào Kho Mảnh.`);
+      return { success: true, message: `Đã nhận mảnh ${districtName}.` };
     }
 
     set({
       resources: { ...state.resources, food: state.resources.food - foodCost },
       activeScoutPings: [...state.activeScoutPings.slice(-3), ping],
     });
-    notify.info(`Đã phóng thám mã hướng về ${districtName} (-${foodCost} Lương).`);
+    notify.info(`Phóng thám mã tới ${districtName} (-${foodCost} Lương).`);
     return { success: true, message: `Đã cử thám mã tới ${districtName}.` };
   },
 
@@ -941,21 +972,18 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     if (!clue) return null;
     if (clue.decoded && clue.fragmentId) {
       const existingFrag = state.mapFragments.find((f) => f.id === clue.fragmentId);
-      return existingFrag?.center ?? clue.targetPos;
+      return existingFrag?.placed ? existingFrag.center : null;
     }
 
     const lamSonBase = state.cities.find((c) => c.id === 'lam_son') || state.cities[0];
-    const unplacedCount = state.mapFragments.filter((f) => !f.placed).length;
-    const defaultSpawn: InkPoint = spawnNearPos ?? {
-      x: Math.max(8, Math.min(92, (lamSonBase?.x ?? 55.6) + ((unplacedCount % 3) - 1) * 0.95)),
-      y: Math.max(
-        8,
-        Math.min(92, (lamSonBase?.y ?? 48.1) + 1.25 + Math.floor(unplacedCount / 3) * 0.78)
-      ),
-    };
-
     const dateLabel = formatDateLabel(state.day, state.month, state.year);
-    const fragment = decodeClueToFragment(clue, state.inkStreams, dateLabel, defaultSpawn);
+    const fragment = decodeClueToFragment(
+      clue,
+      state.inkStreams,
+      dateLabel,
+      spawnNearPos ?? { x: lamSonBase?.x ?? 55.6, y: lamSonBase?.y ?? 48.1 }
+    );
+    fragment.inTray = true;
 
     set({
       intelClues: state.intelClues.map((c) =>
@@ -964,16 +992,40 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       mapFragments: [...state.mapFragments, fragment],
     });
 
-    return fragment.center;
+    notify.info(`Đã lưu mảnh ${fragment.label} vào Kho Mảnh.`);
+    return null;
   },
 
-  moveMapFragment: (fragmentId, nextCenter) =>
+  pullFragmentFromTray: (fragmentId, dropCenter) =>
     set((state) => ({
       mapFragments: state.mapFragments.map((f) =>
         f.id === fragmentId && !f.placed
-          ? { ...f, center: { x: nextCenter.x, y: nextCenter.y } }
+          ? { ...f, inTray: false, center: { x: dropCenter.x, y: dropCenter.y } }
           : f
       ),
+    })),
+
+  returnFragmentToTray: (fragmentId) =>
+    set((state) => ({
+      mapFragments: state.mapFragments.map((f) =>
+        f.id === fragmentId && !f.placed ? { ...f, inTray: true } : f
+      ),
+    })),
+
+  moveMapFragment: (fragmentId, nextCenter) =>
+    set((state) => ({
+      mapFragments: state.mapFragments.map((f) => {
+        if (f.id !== fragmentId || f.placed) return f;
+        // Nam châm hút êm khi di đủ gần vị trí thật (không có khung gợi ý màu xanh)
+        const dist = Math.hypot(
+          nextCenter.x - f.targetCenter.x,
+          (nextCenter.y - f.targetCenter.y) * 2
+        );
+        if (dist <= 0.34) {
+          return { ...f, inTray: false, center: { ...f.targetCenter } };
+        }
+        return { ...f, inTray: false, center: { x: nextCenter.x, y: nextCenter.y } };
+      }),
     })),
 
   dropMapFragment: (fragmentId, dropCenter) => {
@@ -986,7 +1038,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     });
     if (snapped) {
       sounds.playClick();
-      notify.success(`Đã ghép khớp mảnh bản đồ thủy mặc ${updated.label}!`);
+      notify.success(`Ghép khớp mảnh ${updated.label}!`);
     }
     return snapped;
   },
@@ -1212,7 +1264,7 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
     if (state.warRoomSession && state.warRoomSession.outcome !== 'ongoing') return;
     if (state.inkStreams.length === 0 && state.mingCampaigns.length === 0) return;
 
-    const deltaDays = rawDeltaDays * (state.warRoomSpeed ?? 1);
+    const deltaDays = rawDeltaDays;
     const prevSession = state.warRoomSession;
     const nextElapsedDays = (prevSession?.elapsedDays ?? 0) + deltaDays;
     const totalDays = getCalendarAbsDay(state.year, state.month, state.day) + nextElapsedDays;
@@ -1679,36 +1731,67 @@ export const createInkWarSlice: StateCreator<GameStore, [], [], InkWarSlice> = (
       }
     }
 
-    set({
-      inkStreams: nextStreams,
-      mingCampaigns: nextCampaigns,
-      intelClues: newClues.length > 0 ? [...newClues, ...state.intelClues] : state.intelClues,
-      mapFragments:
-        newFragments.length > 0 ? [...state.mapFragments, ...newFragments] : state.mapFragments,
-      activeScoutPings: nextPings,
-      watchtowerBearingHint: nextBearing,
-      warRoomSession: nextSession,
-      ...(pauseAfterOutcome ? { warRoomRealtime: false } : {}),
-      inkPassiveClueTimer: nextTimer,
-      ...(citiesChanged ? { cities: nextCities } : {}),
-      ...(formationsChanged ? { formations: nextFormations } : {}),
-      ...(inkWarCasualties > 0 || extraForageFood > 0
-        ? {
-            resources: {
-              ...state.resources,
-              troops: Math.max(0, state.resources.troops - inkWarCasualties),
-              food: state.resources.food + extraForageFood,
-            },
-          }
-        : {}),
-      ...(defeatedCampaignsCount > 0 && (!nextSession || nextSession.mode === 'free_skirmish')
-        ? {
-            campaignStats: {
-              ...state.campaignStats,
-              raidsRepelled: (state.campaignStats?.raidsRepelled ?? 0) + defeatedCampaignsCount,
-            },
-          }
-        : {}),
-    });
+      if (nextSession && nextSession.outcome === 'defeat' && nextSession.mode !== 'free_skirmish') {
+        const failReason =
+          nextSession.outcomeSummary ||
+          `Bản doanh ${nextSession.targetName} thất thủ trước ${nextSession.sourceName}.`;
+        const refunded = refundActiveMingCampaigns(nextCities, nextCampaigns, nextStreams);
+        set({
+          cities: refunded,
+          ...(formationsChanged ? { formations: nextFormations } : {}),
+          ...(inkWarCasualties > 0
+            ? {
+                resources: {
+                  ...state.resources,
+                  troops: Math.max(0, state.resources.troops - inkWarCasualties),
+                },
+              }
+            : {}),
+          inkStreams: [],
+          mingCampaigns: [],
+          activeScoutPings: [],
+          watchtowerBearingHint: null,
+          warRoomSession: null,
+          warRoomRealtime: false,
+          gameStatus: 'defeat',
+          defeatReason: failReason,
+          isPaused: true,
+          timeMode: 'pause',
+        });
+        useUIStore.getState().setWarRoomOpen(false);
+        return;
+      }
+
+      set({
+        inkStreams: nextStreams,
+        mingCampaigns: nextCampaigns,
+        intelClues: newClues.length > 0 ? [...newClues, ...state.intelClues] : state.intelClues,
+        mapFragments:
+          newFragments.length > 0 ? [...state.mapFragments, ...newFragments] : state.mapFragments,
+        activeScoutPings: nextPings,
+        watchtowerBearingHint: nextBearing,
+        warRoomSession: nextSession,
+        ...(pauseAfterOutcome ? { warRoomRealtime: false, isPaused: true, timeMode: 'pause' as const } : {}),
+        inkPassiveClueTimer: nextTimer,
+        ...(citiesChanged ? { cities: nextCities } : {}),
+        ...(formationsChanged ? { formations: nextFormations } : {}),
+        ...(inkWarCasualties > 0 || extraForageFood > 0
+          ? {
+              resources: {
+                ...state.resources,
+                troops: Math.max(0, state.resources.troops - inkWarCasualties),
+                food: state.resources.food + extraForageFood,
+              },
+            }
+          : {}),
+        ...(defeatedCampaignsCount > 0 && (!nextSession || nextSession.mode === 'free_skirmish')
+          ? {
+              campaignStats: {
+                ...state.campaignStats,
+                raidsRepelled: (state.campaignStats?.raidsRepelled ?? 0) + defeatedCampaignsCount,
+              },
+            }
+          : {}),
+      });
   },
 });

@@ -184,13 +184,13 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   const frag = decodeClueToFragment(clue!, adv.streams, '20/04/1418');
   assert(
     frag.placed === false &&
+      frag.inTray === true &&
       frag.liveReveal === false &&
-      frag.widthPct >= 1.2 &&
-      frag.widthPct <= 1.75 &&
-      frag.heightPct >= 0.95 &&
-      frag.heightPct <= 1.4 &&
-      (frag.center.x !== frag.targetCenter.x || frag.center.y !== frag.targetCenter.y),
-    'Decoded compact ink-wash jigsaw fragment must start unplaced and offset from true targetCenter'
+      frag.widthPct >= 0.9 &&
+      frag.widthPct <= 1.25 &&
+      frag.heightPct >= 0.3 &&
+      frag.heightPct <= 0.45,
+    'Decoded compact 2D tile cutout fragment must start unplaced inside tray with small 3:2 dimensions'
   );
 }
 
@@ -413,8 +413,8 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   const farRes = trySnapFragment(frag, { x: frag.targetCenter.x + 2.0, y: frag.targetCenter.y });
   assert(!farRes.snapped && !farRes.fragment.placed && !farRes.fragment.liveReveal, 'Distant drop must NOT snap');
 
-  // Drop within tolerance -> must snap cleanly and activate liveReveal
-  const nearRes = trySnapFragment(farRes.fragment, { x: frag.targetCenter.x + 0.3, y: frag.targetCenter.y - 0.25 });
+  // Drop within magnetic snap tolerance -> must snap cleanly and activate liveReveal
+  const nearRes = trySnapFragment(farRes.fragment, { x: frag.targetCenter.x + 0.18, y: frag.targetCenter.y - 0.12 });
   assert(
     nearRes.snapped &&
       nearRes.fragment.placed &&
@@ -603,4 +603,50 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(fortStrong.bonus > fortEmpty.bonus, 'Active defenses must increase base fortification bonus');
 }
 
-console.log('PASS: inkFlowEngine.test.ts (all 20 test suites passed)');
+// 21. Two adjacent Ming combat armies automatically merge into 1 stronger column
+{
+  const m1 = makeStream({ id: 'ming_m1', faction: 'ming', troops: 500, trail: [{ x: 58.0, y: 47.0 }], waypoints: [{ x: 55.6, y: 48.1 }] });
+  const m2 = makeStream({ id: 'ming_m2', faction: 'ming', troops: 400, trail: [{ x: 58.2, y: 47.05 }], waypoints: [{ x: 55.6, y: 48.1 }] });
+  const mergedRes = stepInkStreams([m1, m2], 0.05, () => 'plains');
+  const mingAlive = mergedRes.streams.filter(s => s.faction === 'ming');
+  assert(mingAlive.length === 1 && Math.round(mingAlive[0].troops) === 900, `Adjacent Ming armies must auto-merge to 1 column of 900 (got ${mingAlive.length} / ${mingAlive[0]?.troops})`);
+}
+
+// 22. Ambush stealth immediately hides stationary Lam Son in forest even before ambushCharge reaches 0.75
+{
+  const mingPass = makeStream({ id: 'ming_pass', faction: 'ming', troops: 1200, trail: [{ x: 50, y: 50 }], waypoints: [{ x: 55, y: 50 }] });
+  const lsFreshAmbush = makeStream({ id: 'ls_fresh_amb', faction: 'lam_son', troops: 300, speedMode: 'ambush', ambushCharge: 0, trail: [{ x: 50.45, y: 49.5 }] });
+  const resAmb = stepInkStreams([mingPass, lsFreshAmbush], 0.05, () => 'forest');
+  const mingAfter = resAmb.streams.find(s => s.id === 'ming_pass')!;
+  assert(Math.abs(mingAfter.waypoints[0].y - 50) < 1e-4, `Ming must NOT detect fresh ambush unit in forest (wp.y=${mingAfter.waypoints[0].y})`);
+}
+
+// 23. Scheduled route: playerDepartDelayDays holds departure, waypoint.waitDays halts mid-route, ambushOnArrive switches to ambush
+{
+  let sched = makeStream({
+    id: 'ls_sched',
+    faction: 'lam_son',
+    troops: 300,
+    playerDepartDelayDays: 1.0,
+    ambushOnArrive: true,
+    trail: [{ x: 50, y: 50 }],
+    waypoints: [
+      { x: 50.3, y: 50, waitDays: 1.0 },
+      { x: 50.6, y: 50 },
+    ],
+  });
+  // During 0.6 days: still waiting to depart!
+  sched = stepInkStreams([sched], 0.6, () => 'forest').streams[0];
+  assert(Math.abs(sched.trail[sched.trail.length - 1].x - 50) < 1e-4, 'playerDepartDelayDays must hold departure');
+  // Expire depart delay & reach stop waypoint
+  sched = stepInkStreams([sched], 0.5, () => 'forest').streams[0];
+  sched = stepInkStreams([sched], 0.6, () => 'forest').streams[0];
+  assert(sched.waypoints.length === 2 && (sched.waypoints[0].waitDays ?? 0) > 0, 'Stream must pause at stop waypoint while waitDays > 0');
+  // Expire waitDays and arrive at final waypoint -> auto ambush!
+  for (let i = 0; i < 6; i++) {
+    sched = stepInkStreams([sched], 0.4, () => 'forest').streams[0];
+  }
+  assert(sched.waypoints.length === 0 && sched.speedMode === 'ambush', `Arrival with ambushOnArrive must switch to ambush (got ${sched.speedMode})`);
+}
+
+console.log('PASS: inkFlowEngine.test.ts (all 23 test suites passed)');

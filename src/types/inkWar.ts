@@ -6,6 +6,13 @@ export interface InkPoint {
   y: number;
 }
 
+export interface InkWaypoint extends InkPoint {
+  /** Dừng chờ tại điểm này bao nhiêu ngày trước khi đi tiếp */
+  waitDays?: number;
+  /** Khi tới điểm này tự động chuyển sang Tụ Phục Kích */
+  ambushOnArrive?: boolean;
+}
+
 export type InkCombatFeedbackKind =
   | 'head'
   | 'flank'
@@ -36,18 +43,21 @@ export interface InkStream {
   formMode: InkFormMode;
   speedMode: InkSpeedMode;
   trail: InkPoint[];
-  waypoints: InkPoint[];
+  waypoints: InkWaypoint[];
   ambushCharge: number;
   isSupplyCut: boolean;
   linkedTargetStreamId?: string;
   parentStreamId?: string;
   isTrapped: boolean;
-  /** Cố thủ tại Bản doanh Lam Sơn: chấm mực lớn & dày hơn, nhận hệ số phòng thủ từ tường/cổng/chông/chòi canh */
+  /** Cố thủ tại Bản doanh Lam Sơn: chấm mực lớn & dày hơn, nhận thưởng thành lũy */
   isGarrisonedAtBase?: boolean;
-  /** Hệ số thưởng phòng thủ cộng thêm khi cố thủ trong thành (0.35 -> 1.15) */
   fortificationBonus?: number;
-  /** Nghênh chiến: số ngày còn lại trước khi quân Minh rời thành xuất kích */
+  /** Số ngày còn lại trước khi quân Minh rời thành xuất kích */
   departDelayDays?: number;
+  /** Lệnh hẹn giờ xuất phát của người chơi (sau bao nhiêu ngày mới bắt đầu hành quân) */
+  playerDepartDelayDays?: number;
+  /** Tới đích cuối của lộ trình tự động ẩn phục */
+  ambushOnArrive?: boolean;
   combatFeedback?: InkCombatFeedback;
 }
 
@@ -128,6 +138,8 @@ export interface MapIntelFragment {
   widthPct: number;
   heightPct: number;
   placed: boolean;
+  /** Đang nằm trong Kho Mảnh (chưa kéo ra sa bàn chính) */
+  inTray?: boolean;
   /** Legacy/fallback radius for hit/snap helpers */
   radiusPct: number;
   seed: number;
@@ -143,7 +155,7 @@ export interface ActiveScoutPing {
   progress: number;
   districtName: string;
   completed: boolean;
-  revealTimer: number; // Giữ tầm nhìn ngắn sau khi tới điểm do thám
+  revealTimer: number;
 }
 
 export interface WatchtowerBearingHint {
@@ -185,12 +197,9 @@ export interface WarRoomSessionMeta {
   enemyInitialTroops: number;
   lamSonInitialTroops: number;
   elapsedDays: number;
-  /** Nghênh chiến: đếm ngược 3 ngày chuẩn bị trước khi quân Minh xuất kích */
   prepDaysRemaining: number;
-  /** Cố thủ: thưởng phòng thủ dựa theo Tường, Cổng, Chòi Canh, Chông bẫy hiện có tại Lam Sơn */
   fortificationBonus: number;
   fortificationSummary: string;
-  /** Rút lui lên Núi Chí Linh */
   chiLinhPos: InkPoint;
   lamSonPos: InkPoint;
   sourcePos: InkPoint;

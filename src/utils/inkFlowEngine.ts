@@ -222,8 +222,8 @@ export function computeStreamVisualMetrics(stream: InkStream): StreamVisualMetri
 
   const isStealthedAmbush =
     !stream.isGarrisonedAtBase &&
-    stream.ambushCharge >= 0.75 &&
-    stream.speedMode === 'ambush';
+    stream.speedMode === 'ambush' &&
+    stream.waypoints.length === 0;
 
   return { widthPct, density, visionRadiusPct, isStealthedAmbush };
 }
@@ -561,13 +561,23 @@ export function stepInkStreams(
       const nextDelay = Math.max(0, (s.departDelayDays ?? 0) - deltaDays);
       s.departDelayDays = nextDelay;
       if (nextDelay <= 0 && s.faction === 'ming' && s.role === 'combat') {
-        notices.push(`${s.name} đã rời thành xuất kích!`);
+        notices.push(`${s.name} đã xuất quân!`);
       }
       return s;
     }
 
     const head = s.trail[s.trail.length - 1] ?? { x: 50, y: 50 };
     const terrain = getTerrainAt(head.x, head.y);
+
+    // Hẹn giờ xuất phát của người chơi (sau bao nhiêu ngày mới bắt đầu hành quân)
+    if (s.faction === 'lam_son' && (s.playerDepartDelayDays ?? 0) > 0) {
+      s.playerDepartDelayDays = Math.max(0, (s.playerDepartDelayDays ?? 0) - deltaDays);
+      s.stamina = clamp(s.stamina + deltaDays * 8, 0, 100);
+      if (s.speedMode === 'ambush' && (terrain === 'forest' || terrain === 'mountain' || terrain === 'swamp' || terrain === 'cliff')) {
+        s.ambushCharge = clamp(s.ambushCharge + deltaDays * 0.85, 0, 1);
+      }
+      return s;
+    }
 
     // Supply drain & dry-ink effect when supply is cut
     if (s.isSupplyCut) {
@@ -579,10 +589,12 @@ export function stepInkStreams(
       s.supplyLevel = clamp(s.supplyLevel + deltaDays * 2, 0, 100);
     }
 
-    // Ambush charging ONLY in forest/mountain cover when speedMode === 'ambush'
+    // Ambush charging in cover (forest/mountain/swamp/cliff) when speedMode === 'ambush'
+    const isCoverTerrain =
+      terrain === 'forest' || terrain === 'mountain' || terrain === 'swamp' || terrain === 'cliff';
     if (s.speedMode === 'ambush') {
-      if (terrain === 'forest' || terrain === 'mountain') {
-        s.ambushCharge = clamp(s.ambushCharge + deltaDays * 0.85, 0, 1);
+      if (isCoverTerrain) {
+        s.ambushCharge = clamp(s.ambushCharge + deltaDays * 0.9, 0, 1);
       } else {
         s.ambushCharge = 0;
       }
@@ -597,20 +609,24 @@ export function stepInkStreams(
     }
 
     const eng = engagedInfo.get(s.id);
-    // Ming Tactical Awareness: react to non-stealthed Lam Son streams inside Ming's vision instead of walking blindly past
+    // Ming Tactical Awareness: KHÔNG BAO GIỜ phát hiện quân Lam Sơn đang ẩn phục (speedMode === 'ambush') trong địa hình rừng/núi/đầm;
+    // ngay cả ở đồng bằng khi đang ẩn phục cũng thu hẹp tầm phát hiện sát mép va chạm.
     if (s.faction === 'ming' && s.role === 'combat' && !eng) {
       const sM = computeStreamVisualMetrics(s);
       let closestVisible: { pt: InkPoint; troops: number; dist: number } | null = null;
       let totalSpottedTroops = 0;
       for (const other of inputStreams) {
         if (other.faction !== 'lam_son' || other.role !== 'combat' || other.troops < 0.5) continue;
-        const oM = computeStreamVisualMetrics(other);
         const oHead = other.trail[other.trail.length - 1];
         if (!oHead) continue;
         const oTerrain = getTerrainAt(oHead.x, oHead.y);
-        if (oM.isStealthedAmbush && (oTerrain === 'forest' || oTerrain === 'mountain')) continue;
+        const oInCover =
+          oTerrain === 'forest' || oTerrain === 'mountain' || oTerrain === 'swamp' || oTerrain === 'cliff';
+        // Đang ẩn phục trong rừng/núi: hoàn toàn vô hình trước trinh sát quân Minh!
+        if (other.speedMode === 'ambush' && oInCover) continue;
         const d = distPt(head, oHead);
-        if (d <= sM.visionRadiusPct) {
+        const detectRange = other.speedMode === 'ambush' ? 0.3 : sM.visionRadiusPct;
+        if (d <= detectRange) {
           totalSpottedTroops += other.troops;
           if (!closestVisible || d < closestVisible.dist) {
             closestVisible = { pt: oHead, troops: other.troops, dist: d };
@@ -676,9 +692,36 @@ export function stepInkStreams(
         const nextWp = s.waypoints[0];
         const d = distPt(cur, nextWp);
         if (d <= remaining) {
-          cur = { ...nextWp };
-          s.waypoints.shift();
+          cur = { x: nextWp.x, y: nextWp.y };
           remaining -= d;
+          // Nếu điểm mốc có lệnh dừng chờ (waitDays > 0): đứng chờ hết thời gian mới đi tiếp
+          if ((nextWp.waitDays ?? 0) > 0) {
+            const waitSpend = Math.min(nextWp.waitDays!, deltaDays);
+            nextWp.waitDays = Math.max(0, Number((nextWp.waitDays! - waitSpend).toFixed(4)));
+            remaining = 0;
+            if (nextWp.waitDays <= 0) {
+              const arrived = s.waypoints.shift();
+              if (s.waypoints.length === 0 && (arrived?.ambushOnArrive || s.ambushOnArrive)) {
+                s.speedMode = 'ambush';
+                s.ambushOnArrive = false;
+                const arrTerr = getTerrainAt(cur.x, cur.y);
+                if (arrTerr === 'forest' || arrTerr === 'mountain' || arrTerr === 'swamp' || arrTerr === 'cliff') {
+                  s.ambushCharge = Math.max(s.ambushCharge, 0.85);
+                }
+              }
+            }
+          } else {
+            const arrived = s.waypoints.shift();
+            if (s.waypoints.length === 0 && (arrived?.ambushOnArrive || s.ambushOnArrive)) {
+              s.speedMode = 'ambush';
+              s.ambushOnArrive = false;
+              const arrTerr = getTerrainAt(cur.x, cur.y);
+              if (arrTerr === 'forest' || arrTerr === 'mountain' || arrTerr === 'swamp' || arrTerr === 'cliff') {
+                s.ambushCharge = Math.max(s.ambushCharge, 0.85);
+              }
+              remaining = 0;
+            }
+          }
         } else {
           cur = lerpPt(cur, nextWp, remaining / d);
           remaining = 0;
@@ -1066,7 +1109,52 @@ export function stepInkStreams(
     }
   }
 
-  return { streams: nextStreams, notices, interrogationEvents };
+  // Tự động hợp lưu 2 đoàn quân Minh đi rất sát nhau (<= 0.36%) để tránh phân tán lực lượng yếu
+  const mergedMingSkip = new Set<string>();
+  const finalStreams: InkStream[] = [];
+  for (let i = 0; i < nextStreams.length; i++) {
+    const cur = nextStreams[i];
+    if (mergedMingSkip.has(cur.id)) continue;
+    if (
+      cur.faction === 'ming' &&
+      cur.role === 'combat' &&
+      cur.troops >= 0.5 &&
+      (cur.departDelayDays ?? 0) <= 0 &&
+      cur.trail.length > 0
+    ) {
+      let acc = cur;
+      const headA = acc.trail[acc.trail.length - 1];
+      for (let j = i + 1; j < nextStreams.length; j++) {
+        const other = nextStreams[j];
+        if (mergedMingSkip.has(other.id)) continue;
+        if (
+          other.faction !== 'ming' ||
+          other.role !== 'combat' ||
+          other.troops < 0.5 ||
+          (other.departDelayDays ?? 0) > 0 ||
+          other.trail.length === 0
+        ) {
+          continue;
+        }
+        // Không gộp ngay khoảnh khắc vừa bị chẻ đôi bởi Lam Sơn
+        if (other.combatFeedback?.kind === 'split' || acc.combatFeedback?.kind === 'split') {
+          continue;
+        }
+        const headB = other.trail[other.trail.length - 1];
+        if (distPt(headA, headB) <= 0.36) {
+          const primary = acc.troops >= other.troops ? acc : other;
+          const secondary = acc.troops >= other.troops ? other : acc;
+          acc = mergeInkStreams(primary, secondary);
+          mergedMingSkip.add(other.id);
+        }
+      }
+      finalStreams.push(acc);
+    } else {
+      finalStreams.push(cur);
+    }
+  }
+
+  return { streams: finalStreams, notices, interrogationEvents };
 }
 
 export function generateTargetedMingRaidCampaign(
@@ -1127,18 +1215,23 @@ export function generateTargetedMingRaidCampaign(
     },
   ];
 
-  if (mode !== 'raid_evacuate' && (doctrine === 'pincer' || doctrine === 'feint_flank')) {
+  // Chỉ lên phương án tách nhánh nếu lực lượng Minh đủ áp đảo (>= 700 quân), không mặc định tự chia yếu lực lượng
+  if (
+    mode !== 'raid_evacuate' &&
+    initialTroops >= 700 &&
+    (doctrine === 'pincer' || doctrine === 'feint_flank')
+  ) {
     events.push({
       id: `${campaignId}_ev_split`,
       kind: doctrine === 'pincer' ? 'split' : 'feint',
-      triggerDayOffset: offsetBase + 1.5,
+      triggerDayOffset: offsetBase + 1.8,
       pos: waypointMid,
       districtName: midDistrict,
       triggered: false,
       summary:
         doctrine === 'pincer'
-          ? `Quân Minh tách đôi tại ${midDistrict} lập thế gọng kìm.`
-          : `Một cánh nghi binh trải rộng tách ra tại ${midDistrict}.`,
+          ? `Quân Minh cân nhắc tách cánh tại ${midDistrict}.`
+          : `Quân Minh cân nhắc tung cánh nghi binh tại ${midDistrict}.`,
     });
   }
 
@@ -1189,17 +1282,15 @@ export function generateTargetedMingRaidCampaign(
 
   const clueTitle =
     mode === 'raid_intercept'
-      ? `Quân báo sớm 3 ngày: ${generalName} tập kết tại ${sourceCity.name}`
+      ? `${generalName} tập kết tại ${sourceCity.name}`
       : mode === 'raid_defense'
-      ? `Khẩn báo: ${generalName} đang kéo quân từ ${sourceCity.name} áp sát Lam Sơn`
-      : `Tin rút lui: ${generalName} dẫn ${initialTroops} quân từ ${sourceCity.name} tiến vào Lam Sơn`;
+      ? `${generalName} từ ${sourceCity.name} tiến công`
+      : `${generalName} từ ${sourceCity.name} tiến vào Lam Sơn`;
 
   const clueBody =
     mode === 'raid_intercept'
-      ? `Nội ứng báo tin ${generalName} cần ${offsetBase.toFixed(0)} ngày chỉnh đốn binh mã trước khi rời ${sourceCity.name} (${initialTroops} quân). Hãy dàn quân phục kích hoặc cắt lương!`
-      : mode === 'raid_defense'
-      ? `Địch từ ${sourceCity.name} (${initialTroops} quân) đang hành quân qua ${midDistrict} đánh thẳng vào thành lũy Lam Sơn.`
-      : `Toàn quân rút lên Núi Chí Linh; quân Minh từ ${sourceCity.name} sẽ tiến vào đóng giữ Lam Sơn. Hãy chọn ẩn mình, quấy rối cắt lương hoặc chờ thời phản công!`;
+      ? `${initialTroops} quân · xuất phát sau ${offsetBase.toFixed(0)} ngày.`
+      : `${initialTroops} quân · hướng ${midDistrict}.`;
 
   const initialClue: IntelClue = {
     id: `clue_${campaignId}_init`,
@@ -1426,24 +1517,34 @@ export function advanceMingCampaign(
         isTrapped: false,
       });
     } else if (ev.kind === 'split' || ev.kind === 'feint') {
-      const mainHead = main.trail[main.trail.length - 1] ?? ev.pos;
-      const flankPt: InkPoint = {
-        x: clamp((mainHead.x + plan.targetPos.x) * 0.5 + 1.4, 5, 95),
-        y: clamp((mainHead.y + plan.targetPos.y) * 0.5 - 1.4, 5, 95),
-      };
-      const isFeint = ev.kind === 'feint';
-      const splitRes = splitInkStream(main, isFeint ? 0.25 : 0.45, [flankPt, plan.targetPos]);
-      if (splitRes) {
-        const [updatedMain, branch] = splitRes;
-        branch.role = isFeint ? 'decoy' : 'combat';
-        branch.formMode = isFeint ? 'wide' : 'narrow';
-        branch.name = isFeint
-          ? `Cánh Nghi Binh (${plan.generalName})`
-          : `Gọng Kìm (${plan.generalName})`;
-        branchStreamId = branch.id;
-        nextStreams[mainIdx] = updatedMain;
-        nextStreams.push(branch);
-        ev.districtName = findDistrictForCoord(flankPt.x, flankPt.y, districts)?.name || ev.districtName;
+      // AI thông minh: chỉ tách nhánh khi chủ lực Minh đủ đông (>= 650) VÀ vượt trội hơn lực lượng Lam Sơn đang hiện diện (>= 1.5x)
+      const visibleLamSonTroops = nextStreams
+        .filter((s) => s.faction === 'lam_son' && s.role === 'combat' && s.troops > 0 && s.speedMode !== 'ambush')
+        .reduce((sum, s) => sum + s.troops, 0);
+      const shouldSplit =
+        main.troops >= 650 &&
+        (visibleLamSonTroops === 0 || main.troops >= visibleLamSonTroops * 1.5);
+      if (shouldSplit) {
+        const mainHead = main.trail[main.trail.length - 1] ?? ev.pos;
+        const flankPt: InkPoint = {
+          x: clamp((mainHead.x + plan.targetPos.x) * 0.5 + 1.35, 5, 95),
+          y: clamp((mainHead.y + plan.targetPos.y) * 0.5 - 1.1, 5, 95),
+        };
+        const isFeint = ev.kind === 'feint';
+        const splitRes = splitInkStream(main, isFeint ? 0.25 : 0.4, [flankPt, plan.targetPos]);
+        if (splitRes) {
+          const [updatedMain, branch] = splitRes;
+          branch.role = isFeint ? 'decoy' : 'combat';
+          branch.formMode = isFeint ? 'wide' : 'narrow';
+          branch.name = isFeint
+            ? `Nghi Binh (${plan.generalName})`
+            : `Cánh Tạt Sườn (${plan.generalName})`;
+          branchStreamId = branch.id;
+          nextStreams[mainIdx] = updatedMain;
+          nextStreams.push(branch);
+          ev.districtName =
+            findDistrictForCoord(flankPt.x, flankPt.y, districts)?.name || ev.districtName;
+        }
       }
     } else if (ev.kind === 'assault') {
       nextStreams[mainIdx] = {
@@ -1543,10 +1644,10 @@ export function decodeClueToFragment(
   dateLabel: string,
   initialDropPos?: InkPoint
 ): MapIntelFragment {
-  // Mảnh ghép bản đồ thủy mặc nhỏ gọn, tinh tế (dễ kéo thả ghép hình mà không che lấp cả huyện)
+  // Lát cắt bản đồ 2D nhỏ gọn tỷ lệ ~3:2 (vì MAP_COORD_H = 2 * MAP_COORD_W -> 1.05 x 0.36 ~ 86x59px ở zoom 4)
   const isLargerKind = clue.kind === 'camp_supply' || clue.kind === 'interrogation';
-  const widthPct = isLargerKind ? 1.58 : 1.38;
-  const heightPct = isLargerKind ? 1.22 : 1.06;
+  const widthPct = isLargerKind ? 1.15 : 1.02;
+  const heightPct = isLargerKind ? 0.4 : 0.36;
   const radiusPct = Math.max(widthPct, heightPct) * 0.6;
   const targetCenter = { ...clue.targetPos };
   const snapshotTrails: MapIntelSnapshotTrail[] = [];
@@ -1555,8 +1656,8 @@ export function decodeClueToFragment(
     if (s.faction !== 'ming' || s.troops <= 0 || s.trail.length === 0) continue;
     const nearPts = s.trail.filter(
       pt =>
-        Math.abs(pt.x - targetCenter.x) <= widthPct * 0.75 &&
-        Math.abs(pt.y - targetCenter.y) <= heightPct * 0.75
+        Math.abs(pt.x - targetCenter.x) <= widthPct * 0.85 &&
+        Math.abs(pt.y - targetCenter.y) <= heightPct * 0.85
     );
     if (nearPts.length > 0) {
       const m = computeStreamVisualMetrics(s);
@@ -1572,20 +1673,21 @@ export function decodeClueToFragment(
   const seed = clue.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 17);
   const angle = ((seed % 360) * Math.PI) / 180;
   const fallbackCenter: InkPoint = {
-    x: clamp(targetCenter.x + Math.cos(angle) * 1.65, 8, 92),
-    y: clamp(targetCenter.y + Math.sin(angle) * 1.35, 8, 92),
+    x: clamp(targetCenter.x + Math.cos(angle) * 1.4, 8, 92),
+    y: clamp(targetCenter.y + Math.sin(angle) * 0.9, 8, 92),
   };
 
   return {
     id: `frag_${clue.id}`,
     clueId: clue.id,
-    label: `${clue.districtName} (${dateLabel})`,
+    label: `${clue.districtName}`,
     capturedDateLabel: dateLabel,
     center: initialDropPos ? { ...initialDropPos } : fallbackCenter,
     targetCenter,
     widthPct,
     heightPct,
     placed: false,
+    inTray: true,
     radiusPct,
     seed,
     liveReveal: false,
@@ -1600,7 +1702,7 @@ export function createScoutReportClueAndFragment(
   districts: DistrictInfo[],
   spawnPos: InkPoint
 ): { clue: IntelClue; fragment: MapIntelFragment; spottedCount: number } {
-  const distName = findDistrictForCoord(target.x, target.y, districts)?.name || 'Vùng tiền duyên';
+  const distName = findDistrictForCoord(target.x, target.y, districts)?.name || 'Tiền duyên';
   const nearbyMing = streams.filter((s) => {
     if (s.faction !== 'ming' || s.troops <= 0 || s.trail.length === 0) return false;
     const head = s.trail[s.trail.length - 1];
@@ -1617,14 +1719,12 @@ export function createScoutReportClueAndFragment(
     kind: hasSupply ? 'camp_supply' : 'scout_report',
     title:
       totalSpotted > 0
-        ? `Thám mã phát hiện ~${totalSpotted} địch tại ${distName}`
-        : `Thám mã báo đường quang tại ${distName}`,
+        ? `${distName}: ~${totalSpotted} địch${hasSupply ? ' + lương' : ''}`
+        : `${distName}: đường trống`,
     body:
       totalSpotted > 0
-        ? hasSupply
-          ? `Thám mã áp sát ${distName}, thấy đoàn vận lương cùng khoảng ${totalSpotted} quân Minh. Hãy ghép mảnh bản đồ để theo dõi sống!`
-          : `Thám mã chạm trán dấu vết khoảng ${totalSpotted} quân Minh quanh ${distName}. Kéo mảnh thủy mặc ghép đúng vị trí để lộ rõ cánh quân địch.`
-        : `Khu vực ${distName} hiện yên ắng, chưa thấy quân Minh đi qua — thuận lợi cho quân ta lập ổ phục kích.`,
+        ? `Phát hiện ~${totalSpotted} quân Minh tại ${distName}.`
+        : `Chưa thấy bóng địch tại ${distName}.`,
     targetPos: { ...target },
     districtName: distName,
     decoded: true,
@@ -1638,9 +1738,10 @@ export function createScoutReportClueAndFragment(
 export function trySnapFragment(
   frag: MapIntelFragment,
   dropCenter: InkPoint,
-  snapTolerancePct = 0.72
+  snapTolerancePct = 0.48
 ): { fragment: MapIntelFragment; snapped: boolean } {
-  const dist = distPt(dropCenter, frag.targetCenter);
+  // Bù tỷ lệ 1:2 theo trục dọc (dy * 2) để nam châm hút đều theo cả 2 chiều trên màn hình
+  const dist = Math.hypot(dropCenter.x - frag.targetCenter.x, (dropCenter.y - frag.targetCenter.y) * 2);
   if (dist <= snapTolerancePct) {
     return {
       snapped: true,
@@ -1648,6 +1749,7 @@ export function trySnapFragment(
         ...frag,
         center: { ...frag.targetCenter },
         placed: true,
+        inTray: false,
         liveReveal: true,
       },
     };
@@ -1658,6 +1760,7 @@ export function trySnapFragment(
       ...frag,
       center: { x: clamp(dropCenter.x, 4, 96), y: clamp(dropCenter.y, 4, 96) },
       placed: false,
+      inTray: false,
       liveReveal: false,
     },
   };

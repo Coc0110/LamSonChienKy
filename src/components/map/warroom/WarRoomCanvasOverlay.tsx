@@ -3,10 +3,9 @@ import L from 'leaflet';
 import { useGameStore } from '../../../store/gameStore';
 import { percentToLatLng, latLngToPercent } from '../../../utils/mapGeo';
 import { computeStreamVisualMetrics } from '../../../utils/inkFlowEngine';
+import { getMapTileCutout } from '../../../utils/mapTileCutout';
 import { getGridTerrainAt } from '../../../data/terrainGrid';
-import districtData from '../../../data/districtPolygons.json';
 import { notify } from '../../../store/dialogStore';
-import type { DistrictInfo } from '../../../types/map';
 import type { TerrainType } from '../../../types/terrain';
 import type {
   InkCombatFeedbackKind,
@@ -16,190 +15,14 @@ import type {
   SketchTool,
 } from '../../../types/inkWar';
 
-const ALL_DISTRICTS: DistrictInfo[] =
-  (districtData as unknown as { districts?: DistrictInfo[] }).districts || [];
-
 const TERRAIN_INFO: Record<TerrainType, { label: string; speedMul: number; color: string }> = {
-  plains: { label: 'Đồng bằng · Nhanh', speedMul: 1.0, color: '#6b4423' },
-  forest: { label: 'Rừng rậm · Ẩn phục tốt', speedMul: 0.72, color: '#166534' },
-  mountain: { label: 'Núi cao · Dễ phục kích', speedMul: 0.58, color: '#78350f' },
-  swamp: { label: 'Đầm lầy · Chậm', speedMul: 0.5, color: '#0f766e' },
-  cliff: { label: 'Vách đá · Hiểm trở', speedMul: 0.35, color: '#7f1d1d' },
-  water: { label: 'Sông suối · Vượt chậm', speedMul: 0.45, color: '#1d4ed8' },
+  plains: { label: 'Đồng bằng', speedMul: 1.0, color: '#6b4423' },
+  forest: { label: 'Rừng rậm', speedMul: 0.72, color: '#166534' },
+  mountain: { label: 'Núi cao', speedMul: 0.58, color: '#78350f' },
+  swamp: { label: 'Đầm lầy', speedMul: 0.5, color: '#0f766e' },
+  cliff: { label: 'Vách đá', speedMul: 0.35, color: '#7f1d1d' },
+  water: { label: 'Sông suối', speedMul: 0.45, color: '#1d4ed8' },
 };
-
-const FRAG_INKWASH_CACHE = new Map<string, HTMLCanvasElement>();
-
-function seededRng(seed: number): () => number {
-  let s = Math.abs(Math.floor(seed)) % 2147483647 || 13;
-  return () => {
-    s = (s * 16807) % 2147483647;
-    return (s - 1) / 2147483646;
-  };
-}
-
-/**
- * Sinh mảnh bản đồ phong cách THỦY MẶC (Sumi-e / Watercolor Ink-Wash) độ phân giải cao:
- * Nền giấy dó cổ + núi vẽ nét bút lông mờ sương + chấm mực thông rừng + nước lam nhạt loang tự nhiên.
- */
-function getFragmentInkWashBitmap(frag: MapIntelFragment): HTMLCanvasElement | null {
-  const cached = FRAG_INKWASH_CACHE.get(frag.id);
-  if (cached) return cached;
-  if (typeof document === 'undefined') return null;
-
-  const w = 156;
-  const h = 122;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-
-  const rng = seededRng(frag.seed * 31 + 7);
-
-  // 1. Nền giấy dó nhuộm trà ấm + vân xơ giấy nhẹ
-  const paperGrad = ctx.createRadialGradient(w * 0.5, h * 0.45, 10, w * 0.5, h * 0.5, w * 0.75);
-  paperGrad.addColorStop(0, '#f7eed9');
-  paperGrad.addColorStop(0.72, '#eee0c0');
-  paperGrad.addColorStop(1, '#dec99f');
-  ctx.fillStyle = paperGrad;
-  ctx.fillRect(0, 0, w, h);
-
-  // Xơ giấy dó tinh tế
-  ctx.strokeStyle = 'rgba(130, 96, 56, 0.09)';
-  ctx.lineWidth = 0.7;
-  for (let i = 0; i < 42; i++) {
-    const fx = rng() * w;
-    const fy = rng() * h;
-    const fl = 4 + rng() * 14;
-    const fa = rng() * Math.PI;
-    ctx.beginPath();
-    ctx.moveTo(fx, fy);
-    ctx.lineTo(fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl);
-    ctx.stroke();
-  }
-
-  // Lấy mẫu địa hình thật trong vùng targetCenter để vẽ nét thủy mặc tương ứng
-  const cols = 15;
-  const rows = 12;
-  const x0 = frag.targetCenter.x - frag.widthPct * 0.5;
-  const y0 = frag.targetCenter.y - frag.heightPct * 0.5;
-  const cellW = w / cols;
-  const cellH = h / rows;
-
-  const samples: TerrainType[][] = [];
-  for (let r = 0; r < rows; r++) {
-    const rowArr: TerrainType[] = [];
-    const sy = y0 + ((r + 0.5) / rows) * frag.heightPct;
-    for (let col = 0; col < cols; col++) {
-      const sx = x0 + ((col + 0.5) / cols) * frag.widthPct;
-      rowArr.push(getGridTerrainAt(sx, sy));
-    }
-    samples.push(rowArr);
-  }
-
-  // 2. Lớp loang nước & đầm lầy (lam khói mực loãng)
-  for (let r = 0; r < rows; r++) {
-    for (let col = 0; col < cols; col++) {
-      const t = samples[r][col];
-      if (t !== 'water' && t !== 'swamp') continue;
-      const cx = (col + 0.5) * cellW;
-      const cy = (r + 0.5) * cellH;
-      const rad = Math.max(cellW, cellH) * (t === 'water' ? 1.15 : 0.95);
-      const wg = ctx.createRadialGradient(cx, cy, 1, cx, cy, rad);
-      if (t === 'water') {
-        wg.addColorStop(0, 'rgba(84, 118, 134, 0.42)');
-        wg.addColorStop(0.65, 'rgba(110, 142, 152, 0.22)');
-        wg.addColorStop(1, 'rgba(110, 142, 152, 0)');
-      } else {
-        wg.addColorStop(0, 'rgba(98, 120, 104, 0.34)');
-        wg.addColorStop(1, 'rgba(98, 120, 104, 0)');
-      }
-      ctx.fillStyle = wg;
-      ctx.beginPath();
-      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Nét gợn sóng mảnh kiểu tranh thủy mặc
-      if (t === 'water' && rng() > 0.35) {
-        ctx.strokeStyle = 'rgba(54, 82, 98, 0.38)';
-        ctx.lineWidth = 0.85;
-        ctx.beginPath();
-        ctx.moveTo(cx - cellW * 0.45, cy);
-        ctx.quadraticCurveTo(cx, cy - 2.2, cx + cellW * 0.45, cy + 0.5);
-        ctx.stroke();
-      }
-    }
-  }
-
-  // 3. Lớp tán rừng thủy mặc (chấm mực rêu trầm loang hữu cơ, KHÔNG vẽ ô vuông!)
-  for (let r = 0; r < rows; r++) {
-    for (let col = 0; col < cols; col++) {
-      if (samples[r][col] !== 'forest') continue;
-      const cx = (col + 0.5) * cellW;
-      const cy = (r + 0.5) * cellH;
-      const wash = ctx.createRadialGradient(cx, cy, 1, cx, cy, cellW * 1.15);
-      wash.addColorStop(0, 'rgba(72, 90, 62, 0.25)');
-      wash.addColorStop(1, 'rgba(72, 90, 62, 0)');
-      ctx.fillStyle = wash;
-      ctx.beginPath();
-      ctx.arc(cx, cy, cellW * 1.15, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2-3 chấm bút lông tùng bách nhỏ
-      for (let k = 0; k < 3; k++) {
-        const dx = (rng() - 0.5) * cellW * 0.9;
-        const dy = (rng() - 0.5) * cellH * 0.8;
-        const dr = 1.6 + rng() * 2.2;
-        ctx.fillStyle = `rgba(48, 63, 44, ${(0.22 + rng() * 0.24).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.ellipse(cx + dx, cy + dy, dr * 1.25, dr * 0.8, rng() * Math.PI, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  // 4. Lớp núi non & vách đá (dáng đỉnh núi sơn thủy vẽ nét bút mực sẫm nhạt dần xuống chân)
-  for (let r = 0; r < rows; r++) {
-    for (let col = 0; col < cols; col++) {
-      const t = samples[r][col];
-      if (t !== 'mountain' && t !== 'cliff') continue;
-      const cx = (col + 0.5) * cellW + (rng() - 0.5) * 3;
-      const cy = (r + 0.65) * cellH;
-      const peakH = (t === 'cliff' ? 11.5 : 8.5) + rng() * 3.5;
-      const halfSpan = (t === 'cliff' ? 9.5 : 11) + rng() * 3;
-
-      const mg = ctx.createLinearGradient(cx, cy - peakH, cx, cy + 3);
-      mg.addColorStop(0, t === 'cliff' ? 'rgba(42, 34, 28, 0.58)' : 'rgba(66, 56, 46, 0.44)');
-      mg.addColorStop(0.7, 'rgba(98, 84, 68, 0.22)');
-      mg.addColorStop(1, 'rgba(130, 114, 92, 0)');
-      ctx.fillStyle = mg;
-      ctx.beginPath();
-      ctx.moveTo(cx - halfSpan, cy + 2);
-      ctx.quadraticCurveTo(cx - halfSpan * 0.35, cy - peakH * 0.95, cx, cy - peakH);
-      ctx.quadraticCurveTo(cx + halfSpan * 0.35, cy - peakH * 0.85, cx + halfSpan, cy + 2);
-      ctx.closePath();
-      ctx.fill();
-
-      // Nét sống núi mảnh bằng mực nho
-      ctx.strokeStyle = t === 'cliff' ? 'rgba(35, 27, 22, 0.62)' : 'rgba(56, 44, 34, 0.45)';
-      ctx.lineWidth = t === 'cliff' ? 1.15 : 0.85;
-      ctx.beginPath();
-      ctx.moveTo(cx - halfSpan * 0.72, cy);
-      ctx.quadraticCurveTo(cx - 1.5, cy - peakH * 0.85, cx, cy - peakH);
-      ctx.quadraticCurveTo(cx + 2, cy - peakH * 0.75, cx + halfSpan * 0.65, cy + 0.5);
-      ctx.stroke();
-    }
-  }
-
-  // 5. Viền sạm mực mờ quanh mép mảnh giấy
-  ctx.strokeStyle = 'rgba(72, 46, 22, 0.22)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(2, 2, w - 4, h - 4);
-
-  FRAG_INKWASH_CACHE.set(frag.id, c);
-  return c;
-}
 
 interface FragScreenRect {
   frag: MapIntelFragment;
@@ -215,14 +38,14 @@ function getFragmentScreenRect(
   frag: MapIntelFragment,
   toPx: (pt: InkPoint) => L.Point
 ): FragScreenRect {
-  const halfW = (frag.widthPct || 1.45) * 0.5;
-  const halfH = (frag.heightPct || 1.12) * 0.5;
+  const halfW = (frag.widthPct || 1.02) * 0.5;
+  const halfH = (frag.heightPct || 0.36) * 0.5;
   const tl = toPx({ x: frag.center.x - halfW, y: frag.center.y - halfH });
   const br = toPx({ x: frag.center.x + halfW, y: frag.center.y + halfH });
   const x = Math.min(tl.x, br.x);
   const y = Math.min(tl.y, br.y);
-  const w = Math.max(26, Math.abs(br.x - tl.x));
-  const h = Math.max(20, Math.abs(br.y - tl.y));
+  const w = Math.max(24, Math.abs(br.x - tl.x));
+  const h = Math.max(16, Math.abs(br.y - tl.y));
   return { frag, x, y, w, h, cx: x + w * 0.5, cy: y + h * 0.5 };
 }
 
@@ -234,13 +57,13 @@ interface WarRoomCanvasOverlayProps {
 
 const FEEDBACK_LABELS: Record<InkCombatFeedbackKind, { text: string; color: string }> = {
   head: { text: 'ĐỐI ĐẦU', color: '#991b1b' },
-  flank: { text: 'NGẤM MẠN SƯỜN', color: '#b45309' },
+  flank: { text: 'MẠN SƯỜN', color: '#b45309' },
   pincer: { text: 'GỌNG KÌM x2', color: '#dc2626' },
   split: { text: 'CHẺ ĐÔI!', color: '#7c2d12' },
-  ambush: { text: 'TẬP KÍCH!', color: '#15803d' },
+  ambush: { text: 'PHỤC KÍCH!', color: '#15803d' },
   supply_cut: { text: 'CẮT LƯƠNG!', color: '#ca8a04' },
   trapped: { text: 'BAO VÂY!', color: '#991b1b' },
-  fortified: { text: 'THÀNH LŨY THỦ!', color: '#92400e' },
+  fortified: { text: 'THÀNH LŨY!', color: '#92400e' },
 };
 
 const BRUSH_STAMP_CACHE = new Map<string, HTMLCanvasElement>();
@@ -497,7 +320,8 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
 
         const state = useGameStore.getState();
         const streams = state.inkStreams;
-        const fragments = state.mapFragments;
+        // Chỉ vẽ lên sa bàn những mảnh đã kéo ra khỏi Kho Mảnh (hoặc đã ghép khớp)
+        const boardFragments = state.mapFragments.filter((f) => !f.inTray);
         const sketchStrokes = state.sketchStrokes;
         const scoutPings = state.activeScoutPings || [];
         const bearingHint = state.watchtowerBearingHint;
@@ -513,11 +337,10 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
         const playerStreams = streams.filter((s) => s.faction === 'lam_son' && s.troops > 0);
         const mingStreams = streams.filter((s) => s.faction === 'ming' && s.troops > 0);
 
-        // 0. Địa danh chiến lược: Bản Doanh Lam Sơn, Núi Chí Linh (khi sơ tán), Thành xuất phát quân Minh
+        // 0. Địa danh chiến lược: Lam Sơn, Núi Chí Linh, đồng hồ xuất quân Minh
         if (session) {
           const lsPx = toPx(session.lamSonPos);
           ctx.save();
-          // Vòng thành lũy Lam Sơn
           if (session.mode === 'raid_defense') {
             ctx.strokeStyle = `rgba(180, 83, 9, ${(0.55 + pulse * 0.35).toFixed(2)})`;
             ctx.lineWidth = 2.4;
@@ -527,7 +350,6 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             ctx.stroke();
             ctx.setLineDash([]);
           } else if (session.mode === 'raid_evacuate') {
-            // Vẽ mốc Núi Chí Linh nổi bật ở phía tây
             const clPx = toPx(session.chiLinhPos);
             ctx.fillStyle = 'rgba(21, 128, 61, 0.14)';
             ctx.strokeStyle = 'rgba(21, 128, 61, 0.85)';
@@ -547,7 +369,6 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             ctx.fillStyle = '#14532d';
             ctx.fillText('⛰ NÚI CHÍ LINH', clPx.x, clPx.y - Math.max(24, 0.48 * pxPerPct));
 
-            // Thanh hư hại Bản doanh Lam Sơn khi giặc đang đóng giữ
             if (session.evacuationPhase === 'chi_linh_standoff' || session.baseDamagePct > 0) {
               const barW = 68;
               const integrity = Math.max(0, 100 - Math.round(session.baseDamagePct));
@@ -560,15 +381,14 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
               ctx.lineWidth = 2.5;
               const occTag =
                 session.evacuationPhase === 'chi_linh_standoff'
-                  ? `Giặc đóng giữ (${session.mingOccupationDays.toFixed(1)}/${session.mingOccupationTargetDays}N)`
-                  : `Bản doanh (${integrity}%)`;
+                  ? `Địch đóng giữ (${session.mingOccupationDays.toFixed(1)}/${session.mingOccupationTargetDays}N)`
+                  : `Lam Sơn (${integrity}%)`;
               ctx.strokeText(occTag, lsPx.x, lsPx.y + 34);
               ctx.fillStyle = '#991b1b';
               ctx.fillText(occTag, lsPx.x, lsPx.y + 34);
             }
           }
 
-          // Cờ & đồng hồ đếm ngược 3 ngày tại Thành Minh xuất phát (Nghênh chiến / Cố thủ)
           if (session.prepDaysRemaining > 0.05) {
             const srcPx = toPx(session.sourcePos);
             ctx.strokeStyle = `rgba(153, 27, 27, ${(0.5 + pulse * 0.4).toFixed(2)})`;
@@ -579,7 +399,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
 
             ctx.font = 'bold 11px serif';
             ctx.textAlign = 'center';
-            const cdText = `⏳ ${session.sourceName}: xuất quân sau ${session.prepDaysRemaining.toFixed(1)} ngày`;
+            const cdText = `⏳ ${session.sourceName} (${session.prepDaysRemaining.toFixed(1)}N)`;
             ctx.strokeStyle = '#fcf4e4';
             ctx.lineWidth = 3.2;
             ctx.strokeText(cdText, srcPx.x, srcPx.y - 22);
@@ -598,9 +418,9 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           ctx.save();
           ctx.strokeStyle = s.isGarrisonedAtBase
             ? 'rgba(180, 83, 9, 0.34)'
-            : 'rgba(30, 58, 95, 0.22)';
+            : 'rgba(30, 58, 95, 0.2)';
           ctx.setLineDash([4, 5]);
-          ctx.lineWidth = 1.2;
+          ctx.lineWidth = 1.1;
           ctx.beginPath();
           ctx.arc(hp.x, hp.y, m.visionRadiusPct * pxPerPct, 0, Math.PI * 2);
           ctx.stroke();
@@ -641,33 +461,18 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           ctx.restore();
         }
 
-        // 2. Small Rectangular Ink-Wash Jigsaw Intel Fragments
-        const fragmentRects = fragments.map((frag) => getFragmentScreenRect(frag, toPx));
+        // 2. Small Real 2D Map Cutout Fragments (NO green hint box — pure visual matching + magnetic snap!)
+        const fragmentRects = boardFragments.map((frag) => getFragmentScreenRect(frag, toPx));
 
         for (const rect of fragmentRects) {
-          const { frag, x, y, w, h, cx } = rect;
+          const { frag, x, y, w, h } = rect;
           const shiftX = frag.center.x - frag.targetCenter.x;
           const shiftY = frag.center.y - frag.targetCenter.y;
           const isDraggingThis = draggingFragIdRef.current === frag.id;
-          const distToTrue = Math.hypot(shiftX, shiftY);
-          const nearMatch = !frag.placed && isDraggingThis && distToTrue <= 1.25;
-
-          // Khi kéo gần khớp (<= 1.25%), hiện viền mờ dẫn hướng tinh tế tại vị trí đúng!
-          if (nearMatch) {
-            const trueRect = getFragmentScreenRect({ ...frag, center: frag.targetCenter }, toPx);
-            ctx.save();
-            ctx.strokeStyle = `rgba(21, 128, 61, ${(0.55 + pulse * 0.4).toFixed(2)})`;
-            ctx.fillStyle = 'rgba(21, 128, 61, 0.08)';
-            ctx.lineWidth = 2;
-            ctx.setLineDash([4, 3]);
-            ctx.fillRect(trueRect.x, trueRect.y, trueRect.w, trueRect.h);
-            ctx.strokeRect(trueRect.x, trueRect.y, trueRect.w, trueRect.h);
-            ctx.restore();
-          }
 
           if (!frag.placed) {
             ctx.save();
-            ctx.fillStyle = isDraggingThis ? 'rgba(38, 19, 4, 0.34)' : 'rgba(38, 19, 4, 0.22)';
+            ctx.fillStyle = isDraggingThis ? 'rgba(24, 12, 3, 0.42)' : 'rgba(24, 12, 3, 0.28)';
             ctx.fillRect(x + (isDraggingThis ? 5 : 3), y + (isDraggingThis ? 5 : 3), w, h);
             ctx.restore();
           }
@@ -677,40 +482,18 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           ctx.rect(x, y, w, h);
           ctx.clip();
 
-          // Bản đồ thủy mặc thu nhỏ bên trong mảnh ghép!
-          const inkWashBmp = getFragmentInkWashBitmap(frag);
-          if (inkWashBmp) {
-            ctx.globalAlpha = frag.placed ? 0.5 : 0.96;
-            ctx.drawImage(inkWashBmp, x, y, w, h);
+          // Lát cắt bản đồ 2D thật từ bộ tile `/tiles/4/{tx}/{ty}.jpg`
+          const cutout = getMapTileCutout(frag);
+          if (cutout) {
+            ctx.globalAlpha = frag.placed ? 0.35 : 0.98;
+            ctx.drawImage(cutout.canvas, x, y, w, h);
             ctx.globalAlpha = 1;
           } else {
-            ctx.fillStyle = 'rgba(247, 238, 217, 0.9)';
+            ctx.fillStyle = '#efe2c6';
             ctx.fillRect(x, y, w, h);
           }
 
-          // Ranh giới huyện mực nho dịch chuyển theo mảnh giấy để người chơi căn khớp địa giới
-          ctx.strokeStyle = 'rgba(56, 36, 18, 0.72)';
-          ctx.lineWidth = 1.3;
-          const minTx = frag.targetCenter.x - (frag.widthPct || 1.45) * 1.1;
-          const maxTx = frag.targetCenter.x + (frag.widthPct || 1.45) * 1.1;
-          const minTy = frag.targetCenter.y - (frag.heightPct || 1.12) * 1.1;
-          const maxTy = frag.targetCenter.y + (frag.heightPct || 1.12) * 1.1;
-          for (const d of ALL_DISTRICTS) {
-            if (d.polygon.length < 2) continue;
-            const inRange = d.polygon.some(
-              ([px, py]) => px >= minTx && px <= maxTx && py >= minTy && py <= maxTy
-            );
-            if (!inRange) continue;
-            ctx.beginPath();
-            for (let i = 0; i < d.polygon.length; i++) {
-              const pt = toPx({ x: d.polygon[i][0] + shiftX, y: d.polygon[i][1] + shiftY });
-              if (i === 0) ctx.moveTo(pt.x, pt.y);
-              else ctx.lineTo(pt.x, pt.y);
-            }
-            ctx.stroke();
-          }
-
-          // Vệt mực quân Minh từng ghi nhận trong mảnh tình báo
+          // Vệt mực quân Minh ghi nhận trong mảnh tình báo (dịch chuyển cùng mảnh giấy)
           for (const snap of frag.snapshotTrails) {
             const snapColor = snap.role === 'supply' ? '202, 138, 4' : '139, 29, 29';
             const shiftedPts = snap.points.map((p) => ({ x: p.x + shiftX, y: p.y + shiftY }));
@@ -720,42 +503,25 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
               toPx,
               Math.max(2.5, snap.widthPct * pxPerPct * 0.72),
               snapColor,
-              frag.placed ? snap.opacity * 0.35 : Math.max(0.5, snap.opacity * 0.78),
+              frag.placed ? snap.opacity * 0.35 : Math.max(0.55, snap.opacity * 0.8),
               snap.role === 'decoy'
             );
           }
           ctx.restore();
 
-          // Khung viền giấy thủy mặc & nhãn gọn
+          // Khung viền mảnh bản đồ tối giản (không có khung xanh gợi ý)
           ctx.save();
           ctx.strokeStyle = frag.placed
-            ? 'rgba(21, 128, 61, 0.85)'
-            : nearMatch
-            ? '#15803d'
+            ? 'rgba(124, 92, 54, 0.65)'
             : isDraggingThis
             ? '#d97706'
-            : 'rgba(82, 54, 28, 0.92)';
-          ctx.lineWidth = frag.placed ? 1.6 : nearMatch ? 2.4 : 1.9;
-          if (!frag.placed) ctx.setLineDash([4, 3]);
+            : 'rgba(62, 39, 18, 0.92)';
+          ctx.lineWidth = frag.placed ? 1.2 : 1.8;
           ctx.strokeRect(x, y, w, h);
-
-          ctx.setLineDash([]);
-          ctx.font = 'bold 9.5px serif';
-          ctx.textAlign = 'center';
-          const tag = frag.placed
-            ? `✓ ${frag.label}`
-            : nearMatch
-            ? `Thả để khớp!`
-            : `Kéo ghép · ${frag.label.split(' (')[0]}`;
-          ctx.strokeStyle = '#fcf4e4';
-          ctx.lineWidth = 3;
-          ctx.strokeText(tag, cx, y - 4);
-          ctx.fillStyle = frag.placed || nearMatch ? '#15803d' : '#8b1d1d';
-          ctx.fillText(tag, cx, y - 4);
           ctx.restore();
         }
 
-        // 2b. Thám Mã Chủ Động đang phi ngựa đi do thám + vòng sáng ngắn khi tới nơi
+        // 2b. Thám Mã Chủ Động
         for (const ping of scoutPings) {
           const fp = toPx(ping.from);
           const cp = toPx(ping.current);
@@ -771,14 +537,12 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             ctx.stroke();
             ctx.setLineDash([]);
 
-            // Đích ngắm
             ctx.strokeStyle = '#b45309';
             ctx.lineWidth = 1.5;
             ctx.beginPath();
             ctx.arc(tp.x, tp.y, 7 + pulse * 3, 0, Math.PI * 2);
             ctx.stroke();
 
-            // Chấm thám mã chạy nhanh
             ctx.fillStyle = '#1e293b';
             ctx.strokeStyle = '#fef08a';
             ctx.lineWidth = 2;
@@ -788,15 +552,15 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             ctx.stroke();
           } else {
             ctx.strokeStyle = `rgba(217, 119, 6, ${Math.min(0.85, ping.revealTimer * 0.4).toFixed(2)})`;
-            ctx.lineWidth = 1.8;
+            ctx.lineWidth = 1.6;
             ctx.beginPath();
-            ctx.arc(tp.x, tp.y, 1.25 * pxPerPct, 0, Math.PI * 2);
+            ctx.arc(tp.x, tp.y, 1.15 * pxPerPct, 0, Math.PI * 2);
             ctx.stroke();
           }
           ctx.restore();
         }
 
-        // 3. Ming ink streams (VISIBLE ONLY inside player vision, placed fragments, or active completed scout ping!)
+        // 3. Ming ink streams (VISIBLE inside player vision, placed fragments, or completed scout ping)
         const placedRects = fragmentRects.filter((r) => r.frag.placed);
         const completedPings = scoutPings.filter((p) => p.completed && p.revealTimer > 0);
         if (
@@ -815,7 +579,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           }
           for (const ping of completedPings) {
             const tp = toPx(ping.target);
-            const rad = 1.35 * pxPerPct;
+            const rad = 1.25 * pxPerPct;
             ctx.moveTo(tp.x + rad, tp.y);
             ctx.arc(tp.x, tp.y, rad, 0, Math.PI * 2);
           }
@@ -844,7 +608,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
               const displayTroops = Math.ceil(ms.troops);
               const delayTag =
                 (ms.departDelayDays ?? 0) > 0.05
-                  ? ` (Đợi ${ms.departDelayDays!.toFixed(1)}N)`
+                  ? ` (${ms.departDelayDays!.toFixed(1)}N)`
                   : '';
               const label =
                 ms.role === 'supply'
@@ -857,7 +621,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           ctx.restore();
         }
 
-        // 4. Player ink streams & planned waypoints
+        // 4. Player ink streams, planned waypoints, halt timers, & arrival ambush icon
         const drawPlayerStream = (s: InkStream) => {
           const m = computeStreamVisualMetrics(s);
           const headWidthPx = Math.max(4, m.widthPct * pxPerPct);
@@ -876,16 +640,54 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             for (let i = 1; i < routePx.length; i++) ctx.lineTo(routePx[i].x, routePx[i].y);
             ctx.stroke();
 
-            // Chấm vàng cuối đường cho MỌI đạo quân để kéo vẽ tiếp tức thì
-            const endPt = routePx[routePx.length - 1];
+            // Vẽ các điểm dừng chờ (waitDays > 0) dọc theo lộ trình
             ctx.setLineDash([]);
-            ctx.fillStyle = s.id === selectedId ? '#fde047' : '#fef08a';
+            for (let wi = 0; wi < s.waypoints.length; wi++) {
+              const wp = s.waypoints[wi];
+              if ((wp.waitDays ?? 0) > 0.05) {
+                const wPx = routePx[wi + 1];
+                ctx.fillStyle = '#f59e0b';
+                ctx.strokeStyle = '#451a03';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.arc(wPx.x, wPx.y, 5.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.font = 'bold 9.5px serif';
+                ctx.textAlign = 'center';
+                ctx.strokeStyle = '#fcf4e4';
+                ctx.lineWidth = 2.8;
+                const wTag = `⏸ ${wp.waitDays!.toFixed(1)}N`;
+                ctx.strokeText(wTag, wPx.x, wPx.y - 9);
+                ctx.fillStyle = '#92400e';
+                ctx.fillText(wTag, wPx.x, wPx.y - 9);
+              }
+            }
+
+            // Chấm vàng cuối đường (hoặc biểu tượng ẩn phục khi tới)
+            const endPt = routePx[routePx.length - 1];
+            ctx.fillStyle = s.ambushOnArrive
+              ? '#16a34a'
+              : s.id === selectedId
+              ? '#fde047'
+              : '#fef08a';
             ctx.strokeStyle = '#141b2d';
             ctx.lineWidth = 2;
             ctx.beginPath();
             ctx.arc(endPt.x, endPt.y, s.id === selectedId ? 5.2 : 3.8, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
+
+            if (s.ambushOnArrive) {
+              ctx.font = 'bold 10px serif';
+              ctx.textAlign = 'center';
+              ctx.strokeStyle = '#fcf4e4';
+              ctx.lineWidth = 2.8;
+              ctx.strokeText('🌿 Phục kích', endPt.x, endPt.y + 15);
+              ctx.fillStyle = '#166534';
+              ctx.fillText('🌿 Phục kích', endPt.x, endPt.y + 15);
+            }
             ctx.restore();
           }
 
@@ -895,7 +697,6 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           if (head) {
             const hp = toPx(head);
 
-            // Vòng phòng thủ đỏ-vàng cho chấm mực Cố Thủ tại Lam Sơn
             if (s.isGarrisonedAtBase) {
               ctx.save();
               ctx.strokeStyle = '#b45309';
@@ -919,12 +720,16 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             ctx.save();
             ctx.font = 'bold 10.5px serif';
             ctx.textAlign = 'center';
+            const delayTag =
+              (s.playerDepartDelayDays ?? 0) > 0.05
+                ? ` [⏳${s.playerDepartDelayDays!.toFixed(1)}N]`
+                : '';
             const badge = s.isGarrisonedAtBase
               ? ` [CỐ THỦ +${Math.round((s.fortificationBonus ?? 0.45) * 100)}%]`
               : m.isStealthedAmbush
               ? ` [ẨN PHỤC]`
               : '';
-            const label = `${Math.ceil(s.troops)}${badge}`;
+            const label = `${Math.ceil(s.troops)}${delayTag}${badge}`;
             ctx.strokeStyle = '#fcf4e4';
             ctx.lineWidth = 3.2;
             ctx.strokeText(label, hp.x, hp.y - headWidthPx * 0.65 - 6);
@@ -971,20 +776,16 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           ctx.lineWidth = st.width;
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
-          if (st.kind === 'enemy') {
-            ctx.setLineDash([8, 5]);
-          }
+          if (st.kind === 'enemy') ctx.setLineDash([8, 5]);
           ctx.beginPath();
           ctx.moveTo(pxPts[0].x, pxPts[0].y);
           for (let i = 1; i < pxPts.length; i++) ctx.lineTo(pxPts[i].x, pxPts[i].y);
           ctx.stroke();
           ctx.restore();
-          if (st.kind === 'supply') {
-            drawChevrons(ctx, pxPts, st.color);
-          }
+          if (st.kind === 'supply') drawChevrons(ctx, pxPts, st.color);
         }
 
-        // 7. Active draft stroke preview + Live ETA & Terrain Tooltip!
+        // 7. Active draft stroke preview + concise ETA tooltip
         if (draftPointsRef.current.length >= 2) {
           const pts = draftPointsRef.current;
           const pxPts = pts.map(toPx);
@@ -1013,7 +814,6 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
           for (let i = 1; i < pxPts.length; i++) ctx.lineTo(pxPts[i].x, pxPts[i].y);
           ctx.stroke();
 
-          // Live ETA & địa hình điểm đến khi vẽ lộ trình hành quân / tách nhánh
           if (mode === 'draw_flow' || mode === 'split_flow') {
             let totalPctDist = 0;
             for (let i = 1; i < pts.length; i++) {
@@ -1024,25 +824,24 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
             const terr = getGridTerrainAt(endPt.x, endPt.y);
             const tMeta = TERRAIN_INFO[terr] ?? TERRAIN_INFO.plains;
             const estDays = totalPctDist / (0.85 * tMeta.speedMul);
-            const estCanh = Math.max(1, Math.round(estDays * 12));
             const label =
               mode === 'split_flow'
-                ? `Tách 40% · ~${estDays.toFixed(1)}N (${estCanh} canh) · ${tMeta.label}`
-                : `~${estDays.toFixed(1)} ngày (${estCanh} canh) · ${tMeta.label}`;
+                ? `Tách 40% · ~${estDays.toFixed(1)}N · ${tMeta.label}`
+                : `~${estDays.toFixed(1)}N · ${tMeta.label}`;
 
             ctx.setLineDash([]);
-            ctx.font = 'bold 11px serif';
+            ctx.font = 'bold 10.5px serif';
             const textW = ctx.measureText(label).width;
             const bx = endPx.x + 12;
-            const by = endPx.y - 26;
+            const by = endPx.y - 24;
             ctx.fillStyle = 'rgba(252, 244, 228, 0.94)';
             ctx.strokeStyle = '#7c5c36';
             ctx.lineWidth = 1.2;
-            ctx.fillRect(bx, by, textW + 14, 20);
-            ctx.strokeRect(bx, by, textW + 14, 20);
+            ctx.fillRect(bx, by, textW + 12, 18);
+            ctx.strokeRect(bx, by, textW + 12, 18);
             ctx.fillStyle = tMeta.color;
             ctx.textAlign = 'left';
-            ctx.fillText(label, bx + 7, by + 14);
+            ctx.fillText(label, bx + 6, by + 13);
           }
           ctx.restore();
         }
@@ -1062,10 +861,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
     };
   }, [map, syncCanvasSizeAndPos]);
 
-  // Smart Unified Pointer Interaction:
-  // - Default 'select': drag directly from ANY Lam Sơn army head or golden route endpoint to draw; drag empty map to pan!
-  // - 'scout_ping': click anywhere to dispatch an active stealth scout ping!
-  // - Dragging small unplaced ink-wash fragments works seamlessly in ALL tools!
+  // Unified pointer interaction
   useEffect(() => {
     if (!map) return;
     const container = map.getContainer();
@@ -1105,13 +901,13 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
       return bestId;
     };
 
-    const findUnplacedFragmentAtPct = (pt: InkPoint): MapIntelFragment | null => {
+    const findUnplacedBoardFragmentAtPct = (pt: InkPoint): MapIntelFragment | null => {
       const frags = useGameStore.getState().mapFragments;
       for (let i = frags.length - 1; i >= 0; i--) {
         const f = frags[i];
-        if (f.placed) continue;
-        const halfW = (f.widthPct || 1.45) * 0.58;
-        const halfH = (f.heightPct || 1.12) * 0.58;
+        if (f.placed || f.inTray) continue;
+        const halfW = (f.widthPct || 1.02) * 0.65;
+        const halfH = (f.heightPct || 0.36) * 0.75;
         if (Math.abs(pt.x - f.center.x) <= halfW && Math.abs(pt.y - f.center.y) <= halfH) {
           return f;
         }
@@ -1139,8 +935,8 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
       const rect = container.getBoundingClientRect();
       const screenPt = L.point(e.clientX - rect.left, e.clientY - rect.top);
 
-      // Ưu tiên 1: Kéo mảnh bản đồ thủy mặc chưa ghép ở mọi công cụ
-      const hitFrag = findUnplacedFragmentAtPct(ptPct);
+      // Ưu tiên 1: Kéo mảnh bản đồ trên sa bàn (bất kể công cụ)
+      const hitFrag = findUnplacedBoardFragmentAtPct(ptPct);
       if (hitFrag) {
         draggingFragIdRef.current = hitFrag.id;
         dragOffsetRef.current = {
@@ -1154,7 +950,6 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
 
       const tool = activeToolRef.current;
 
-      // Ưu tiên 2: Công cụ Cử Thám Mã Chỉ Điểm (bấm trực tiếp lên bản đồ!)
       if (tool === 'scout_ping') {
         const res = useGameStore.getState().dispatchMapScoutPing(ptPct);
         if (!res.success) notify.warning(res.message);
@@ -1162,11 +957,10 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
         return;
       }
 
-      // Ưu tiên 3: Chế độ 'select' (Điều Binh Thông Minh) — kéo thẳng từ đầu đạo quân hoặc chấm vàng cuối đường!
       if (tool === 'select') {
         const hitStreamId = findNearestPlayerStream(screenPt, 34);
         const hitEndpointId = !hitStreamId ? findRouteEndpointStream(screenPt, 28) : null;
-        if (!hitStreamId && !hitEndpointId) return; // Vùng trống -> để Leaflet kéo map!
+        if (!hitStreamId && !hitEndpointId) return;
 
         const targetId = hitStreamId || hitEndpointId!;
         useGameStore.getState().selectInkStream(targetId);
@@ -1215,7 +1009,7 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
         if (activeToolRef.current === 'select') {
           const rect = container.getBoundingClientRect();
           const screenPt = L.point(e.clientX - rect.left, e.clientY - rect.top);
-          const hitFrag = findUnplacedFragmentAtPct(eventToPercent(e));
+          const hitFrag = findUnplacedBoardFragmentAtPct(eventToPercent(e));
           if (hitFrag) {
             container.style.cursor = 'grab';
           } else if (
@@ -1280,7 +1074,6 @@ export const WarRoomCanvasOverlay: React.FC<WarRoomCanvasOverlayProps> = ({
 
       const state = useGameStore.getState();
 
-      // Chạm nhẹ (< 14px): chỉ chọn đạo quân, TUYỆT ĐỐI KHÔNG xóa lộ trình đang vẽ!
       if (dragPx < 14 || pts.length < 2) {
         if (originPx && (resolvedMode === 'draw_flow' || resolvedMode === 'split_flow')) {
           const clickedStreamId = findNearestPlayerStream(L.point(originPx.x, originPx.y), 34);
