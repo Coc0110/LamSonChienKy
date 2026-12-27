@@ -1,6 +1,9 @@
 import {
   advanceMingCampaign,
+  computeBaseFortificationBonus,
+  computeCombatPowerRating,
   computeStreamVisualMetrics,
+  createScoutReportClueAndFragment,
   decodeClueToFragment,
   generateDynamicMingCampaign,
   generateLiveIntelClue,
@@ -73,7 +76,7 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(mingAfterFlank.combatFeedback?.kind === 'flank', 'Expected flank combat feedback');
 }
 
-// 3. Pincer x2 + Ambush first-strike burst
+// 3. Pincer x2 (true opposite flanks) + Ambush first-strike burst
 {
   const ls1 = makeStream({
     id: 'ls1',
@@ -81,9 +84,9 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     troops: 600,
     ambushCharge: 0.9,
     speedMode: 'ambush',
-    trail: [{ x: 50, y: 50 }],
+    trail: [{ x: 50, y: 49.96 }],
   });
-  const ls2 = makeStream({ id: 'ls2', faction: 'lam_son', troops: 600, trail: [{ x: 50.08, y: 50.02 }] });
+  const ls2 = makeStream({ id: 'ls2', faction: 'lam_son', troops: 600, trail: [{ x: 50.08, y: 50.04 }] });
   const ming = makeStream({
     id: 'ming_pincer',
     faction: 'ming',
@@ -182,10 +185,12 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(
     frag.placed === false &&
       frag.liveReveal === false &&
-      frag.widthPct > 1.5 &&
-      frag.heightPct > 1.2 &&
+      frag.widthPct >= 1.2 &&
+      frag.widthPct <= 1.75 &&
+      frag.heightPct >= 0.95 &&
+      frag.heightPct <= 1.4 &&
       (frag.center.x !== frag.targetCenter.x || frag.center.y !== frag.targetCenter.y),
-    'Decoded rectangular jigsaw fragment must start unplaced and offset from true targetCenter'
+    'Decoded compact ink-wash jigsaw fragment must start unplaced and offset from true targetCenter'
   );
 }
 
@@ -242,8 +247,8 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
     makeMingTarget(),
   ];
   const pincerStreamsInit = [
-    makeStream({ id: 'ls_a', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50, y: 50 }] }),
-    makeStream({ id: 'ls_b', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50.15, y: 50.02 }] }),
+    makeStream({ id: 'ls_a', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50, y: 49.96 }] }),
+    makeStream({ id: 'ls_b', faction: 'lam_son', troops: 500, formMode: 'narrow', trail: [{ x: 50.15, y: 50.04 }] }),
     makeMingTarget(),
   ];
 
@@ -494,4 +499,108 @@ function makeStream(overrides: Partial<InkStream> = {}): InkStream {
   );
 }
 
-console.log('PASS: inkFlowEngine.test.ts (all 16 test suites passed)');
+// 17. Pincer geometric strictness: 2 parallel branches attacking the SAME side MUST NOT trigger GỌNG KÌM x2!
+{
+  const mingLine = makeStream({
+    id: 'ming_same_side',
+    faction: 'ming',
+    troops: 1500,
+    formMode: 'wide',
+    trail: [{ x: 49.6, y: 50 }, { x: 50, y: 50 }, { x: 50.3, y: 50 }, { x: 50.8, y: 50 }],
+  });
+  const lsNorth1 = makeStream({ id: 'ls_n1', faction: 'lam_son', troops: 500, trail: [{ x: 49.9, y: 49.95 }] });
+  const lsNorth2 = makeStream({ id: 'ls_n2', faction: 'lam_son', troops: 500, trail: [{ x: 50.2, y: 49.95 }] });
+  const sameSideRes = stepInkStreams([lsNorth1, lsNorth2, mingLine], 0.1, () => 'plains');
+  const mingSame = sameSideRes.streams.find(s => s.id === 'ming_same_side')!;
+  assert(
+    mingSame.combatFeedback?.kind !== 'pincer',
+    `Two branches hitting the SAME flank must NOT trigger pincer (got ${mingSame.combatFeedback?.kind})`
+  );
+
+  // Opposite flanks (north y=49.95 & south y=50.05) MUST trigger pincer!
+  const lsSouth = makeStream({ id: 'ls_s1', faction: 'lam_son', troops: 500, trail: [{ x: 50.15, y: 50.05 }] });
+  const oppSideRes = stepInkStreams([lsNorth1, lsSouth, mingLine], 0.1, () => 'plains');
+  const mingOpp = oppSideRes.streams.find(s => s.id === 'ming_same_side')!;
+  assert(
+    mingOpp.combatFeedback?.kind === 'pincer',
+    `Two branches hitting OPPOSITE flanks must trigger pincer (got ${mingOpp.combatFeedback?.kind})`
+  );
+}
+
+// 18. Pre-departure delay (Nghênh chiến 3-day prep) holds Ming at garrison until countdown expires
+{
+  let delayedMing = makeStream({
+    id: 'ming_delayed',
+    faction: 'ming',
+    troops: 1200,
+    departDelayDays: 3.0,
+    trail: [{ x: 59.3, y: 47.0 }],
+    waypoints: [{ x: 55.6, y: 48.1 }],
+  });
+  delayedMing = stepInkStreams([delayedMing], 1.5, () => 'plains').streams[0];
+  assert(
+    Math.abs(delayedMing.trail[0].x - 59.3) < 1e-5 && (delayedMing.departDelayDays ?? 0) > 1.4,
+    'Ming stream with departDelayDays > 0 must wait in garrison before marching'
+  );
+  delayedMing = stepInkStreams([delayedMing], 1.6, () => 'plains').streams[0];
+  delayedMing = stepInkStreams([delayedMing], 0.5, () => 'plains').streams[0];
+  const headNow = delayedMing.trail[delayedMing.trail.length - 1];
+  assert(headNow.x < 59.1, `After 3-day prep expires, Ming must start marching (x=${headNow.x})`);
+}
+
+// 19. Fortified Lam Son garrison dot (Cố thủ): wider dot, higher combat power, clears on sally-out
+{
+  const fieldStream = makeStream({ id: 'ls_field', troops: 400, trail: [{ x: 55.6, y: 48.1 }] });
+  const fortStream = makeStream({
+    id: 'ls_fort',
+    troops: 400,
+    isGarrisonedAtBase: true,
+    fortificationBonus: 0.75,
+    trail: [{ x: 55.6, y: 48.1 }],
+    waypoints: [{ x: 57.5, y: 48.1 }],
+  });
+  assert(
+    computeStreamVisualMetrics(fortStream).widthPct > computeStreamVisualMetrics(fieldStream).widthPct * 1.3,
+    'Garrisoned Lam Son ink dot must be visibly wider than open-field stream'
+  );
+  assert(
+    computeCombatPowerRating(fortStream) > computeCombatPowerRating(fieldStream) * 1.5,
+    'Garrisoned Lam Son stream must have significantly higher combat power rating'
+  );
+  const sallied = stepInkStreams([fortStream], 1.0, () => 'plains', {
+    basePos: { x: 55.6, y: 48.1 },
+    allowGarrisonReengage: true,
+    baseFortificationBonus: 0.75,
+  }).streams[0];
+  assert(
+    sallied.isGarrisonedAtBase === false,
+    'Sallying out beyond Lam Son radius must automatically clear isGarrisonedAtBase'
+  );
+}
+
+// 20. Active Scout Ping report generates compact ink-wash fragment & Base fortification scales with buildings
+{
+  const districts = [
+    { id: 'lam_son', name: 'Lam Sơn', faction: 'lam_son', center: [55.6, 48.1], polygon: [[53, 46], [58, 46], [58, 51], [53, 51]] },
+  ] as DistrictInfo[];
+  const mingNear = makeStream({ id: 'm_near', faction: 'ming', troops: 900, trail: [{ x: 56.2, y: 48.0 }] });
+  const report = createScoutReportClueAndFragment({ x: 56.0, y: 48.0 }, [mingNear], '15/04/1417', districts, { x: 55.6, y: 49.0 });
+  assert(report.spottedCount === 900, `Scout report should detect 900 Ming troops (got ${report.spottedCount})`);
+  assert(report.fragment.widthPct <= 1.65 && report.fragment.heightPct <= 1.3, 'Scout fragment must be compact');
+
+  const fortEmpty = computeBaseFortificationBonus(undefined);
+  const fortStrong = computeBaseFortificationBonus({
+    cityId: 'lam_son',
+    gridSize: 32,
+    terrainSeed: 1,
+    buildings: [
+      { id: 'w1', type: 'wall', level: 2, col: 5, row: 5, spanCols: 1, spanRows: 1, hp: 200, maxHp: 200, status: 'active' },
+      { id: 'g1', type: 'gate', level: 2, col: 14, row: 24, spanCols: 3, spanRows: 1, hp: 500, maxHp: 500, status: 'active' },
+      { id: 't1', type: 'watchtower', level: 3, col: 6, row: 8, spanCols: 2, spanRows: 2, hp: 300, maxHp: 300, status: 'active' },
+      { id: 's1', type: 'spike_trap', level: 2, col: 14, row: 25, spanCols: 1, spanRows: 1, hp: 100, maxHp: 100, status: 'active' },
+    ],
+  });
+  assert(fortStrong.bonus > fortEmpty.bonus, 'Active defenses must increase base fortification bonus');
+}
+
+console.log('PASS: inkFlowEngine.test.ts (all 20 test suites passed)');

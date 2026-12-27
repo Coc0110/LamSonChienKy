@@ -186,10 +186,18 @@ function App() {
       if (e.code === 'Space') {
         if (pendingMingRaid || activeSiegeBattle || activeAmbushBattle || activeDefenseBattle) return;
         e.preventDefault();
-        togglePause();
+        if (isWarRoomOpen) {
+          useGameStore.getState().toggleWarRoomRealtime();
+        } else {
+          togglePause();
+        }
       } else if (e.key === 'Escape') {
         if (isWarRoomOpen) {
-          setWarRoomOpen(false);
+          const sess = useGameStore.getState().warRoomSession;
+          if (!sess || sess.mode === 'free_skirmish') {
+            useGameStore.getState().closeWarRoomSession();
+            setWarRoomOpen(false);
+          }
         } else if (activeModal) {
           setActiveModal(null);
         } else if (isMilitaryBookOpen) {
@@ -361,8 +369,12 @@ function App() {
                     className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)] group-hover:brightness-110"
                   />
                   <div className="relative z-10 text-[#fcf4e4]">
-                    <div className="text-sm font-black drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">1. Nghênh Chiến Ngoài Thành (3D)</div>
-                    <div className="text-[11px] opacity-90">Đánh chặn từ xa để giữ nguyên vẹn công trình. Có thể rút về cố thủ nếu thất thế.</div>
+                    <div className="text-sm font-black drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                      1. Nghênh Chiến Trên Sa Bàn (Trước 3 ngày xuất quân)
+                    </div>
+                    <div className="text-[11px] opacity-90">
+                      Vào Sa Bàn Chiến Sự 2D trước 3 ngày địch rời {pendingMingRaid.sourceName}. Tự do cử thám mã, bày thế phục kích, đánh gọng kìm hoặc cắt mạch lương!
+                    </div>
                   </div>
                 </button>
                 <button
@@ -375,8 +387,12 @@ function App() {
                     className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)] group-hover:brightness-110"
                   />
                   <div className="relative z-10 text-[#fcf4e4]">
-                    <div className="text-sm font-black drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">2. Cố Thủ Trong Căn Cứ (3D)</div>
-                    <div className="text-[11px] opacity-90">Tận dụng Tường, Cổng, Chông bẫy. Công trình bị đánh sẽ hư hại cần sửa chữa &amp; nghi ngờ về sau tăng nhanh hơn.</div>
+                    <div className="text-sm font-black drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                      2. Cố Thủ Bản Doanh Lam Sơn (Sa Bàn 2D)
+                    </div>
+                    <div className="text-[11px] opacity-90">
+                      Nghĩa quân tụ thành chấm mực phòng thủ lớn ngay trong Lam Sơn (hưởng thưởng Tường, Cổng, Chòi Canh, Chông bẫy) — vẫn có thể kéo nhánh xuất kích bất cứ lúc nào.
+                    </div>
                   </div>
                 </button>
                 <button
@@ -389,8 +405,12 @@ function App() {
                     className="absolute inset-0 w-full h-full object-fill pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)] group-hover:brightness-125"
                   />
                   <div className="relative z-10 text-[#fcf4e4]">
-                    <div className="text-sm font-black drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">3. Rút Lui Bỏ Căn Cứ (Sơ tán 10 ngày lên Chí Linh)</div>
-                    <div className="text-[11px] opacity-90">Bảo toàn quân lực, chịu phá hủy nặng công trình &amp; mất 40% lương thực. Hoạt động du kích trong lúc chờ trở về.</div>
+                    <div className="text-sm font-black drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                      3. Rút Lui Lên Núi Chí Linh (Du Kích Sa Bàn 2D)
+                    </div>
+                    <div className="text-[11px] opacity-90">
+                      Toàn quân kéo thành vệt mực rút lên Chí Linh khi địch tràn vào đóng giữ Lam Sơn. Chọn Ẩn mình chờ giặc cạn lương, Quấy rối cắt lương hay Phản công!
+                    </div>
                   </div>
                 </button>
               </div>

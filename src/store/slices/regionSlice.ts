@@ -33,6 +33,7 @@ import {
 import { getCalendarAbsDay } from '../../utils/timelineUtils';
 import type { ArmyRosterCounts } from '../../types/armyFormation';
 import { deductWeaponsFromPool } from './militarySlice';
+import { applyLocalizedSuspicion } from '../../utils/suspicionUtils';
 import { canPlaceOnRegionGrid, generateEnemyCityLayout, generateLamSonStarterLayout } from '../../utils/regionLayoutGenerator';
 import { isThanhHoaBuildable } from '../../utils/thanhHoa3DTerrain';
 import { coordToCell, getGridTerrain } from '../../data/terrainGrid';
@@ -692,6 +693,15 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
   repairBaseBuilding: (cityId, buildingId) => {
     const state = get();
+    if (
+      state.evacuationDaysRemaining > 0 ||
+      (state.warRoomSession && state.warRoomSession.outcome === 'ongoing')
+    ) {
+      return {
+        success: false,
+        message: 'Nghĩa quân đang sơ tán hoặc giao chiến — không thể sửa chữa công trình tại Bản doanh lúc này!',
+      };
+    }
     const layout = state.getOrCreateRegionLayout(cityId);
     const target = layout.buildings.find((b) => b.id === buildingId);
     if (!target) return { success: false, message: 'Không tìm thấy công trình!' };
@@ -1408,55 +1418,8 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const state = get();
     const raid = state.pendingMingRaid;
     if (!raid) return;
-    set({ pendingMingRaid: null });
-
-    if (choice === 'evacuate') {
-      const layout = state.getOrCreateRegionLayout(raid.cityId);
-      const damagedBuildings = layout.buildings.map((b) =>
-        b.type === 'road' || b.status === 'destroyed'
-          ? b
-          : { ...b, hp: Math.max(1, Math.round(b.maxHp * 0.35)) }
-      );
-      set((s) => ({
-        evacuationDaysRemaining: 10,
-        resources: {
-          ...s.resources,
-          food: Math.round(s.resources.food * 0.6),
-          morale: Math.max(20, s.resources.morale - 8),
-        },
-        regionLayouts: {
-          ...s.regionLayouts,
-          [raid.cityId]: { ...layout, buildings: damagedBuildings },
-        },
-      }));
-      state.exitAutoPause();
-      notify.warning(
-        `Đã sơ tán lên Trại Dã Chiến Chí Linh (10 ngày)! Căn cứ bị giặc tàn phá và mất 40% lương thực.`
-      );
-      return;
-    }
-
-    if (raid.sourceCityId) {
-      set((s) => ({
-        cities: s.cities.map((c) =>
-          c.id === raid.sourceCityId && c.faction === 'ming'
-            ? { ...c, troops: Math.max(0, c.troops - raid.enemyTroops) }
-            : c
-        ),
-      }));
-    }
-
-    if (choice === 'ambush') {
-      const formation =
-        state.formations.find((f) => (f.faction ?? 'lam_son') === 'lam_son' && f.totalTroops > 0) ||
-        state.formations.find((f) => (f.faction ?? 'lam_son') === 'lam_son');
-      if (formation) {
-        state.startAmbush3D(formation.id, raid.sourceName, raid.enemyTroops, undefined, false, raid.sourceCityId);
-        return;
-      }
-    }
-
-    state.startDefense3D(raid.cityId, raid.enemyTroops, raid.sourceCityId);
+    // Toàn bộ 3 đối sách (Nghênh chiến, Cố thủ, Rút lui lên Chí Linh) đều diễn ra trực tiếp trên Sa Bàn Chiến Sự 2D (Dòng mực chảy)!
+    state.startRaidInWarRoom(raid, choice);
   },
 
   retreatAmbushToDefense: (liveBattle) => {
@@ -1996,22 +1959,31 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
 
     const r = quest.reward;
     sounds.playGong();
-    set((s) => ({
-      claimedQuestIds: [...(s.claimedQuestIds ?? []), questId],
-      campaignStats: {
-        ...s.campaignStats,
-        questsClaimed: (s.campaignStats?.questsClaimed ?? 0) + 1,
-      },
-      resources: {
-        ...s.resources,
-        gold: s.resources.gold + (r.gold ?? 0),
-        food: s.resources.food + (r.food ?? 0),
-        wood: (s.resources.wood ?? 0) + (r.wood ?? 0),
-        ironOre: (s.resources.ironOre ?? 0) + (r.ironOre ?? 0),
-        morale: Math.min(100, Math.max(0, s.resources.morale + (r.morale ?? 0))),
-      },
-      suspicion: Math.min(100, Math.max(0, s.suspicion + (r.suspicionDelta ?? 0))),
-    }));
+    set((s) => {
+      const suspDelta = r.suspicionDelta ?? 0;
+      const suspRes =
+        suspDelta !== 0
+          ? applyLocalizedSuspicion(s.garrisonSuspicion, s.cities, suspDelta, { spilloverRatio: 0.7 }, s.suspicion)
+          : null;
+      return {
+        claimedQuestIds: [...(s.claimedQuestIds ?? []), questId],
+        campaignStats: {
+          ...s.campaignStats,
+          questsClaimed: (s.campaignStats?.questsClaimed ?? 0) + 1,
+        },
+        resources: {
+          ...s.resources,
+          gold: s.resources.gold + (r.gold ?? 0),
+          food: s.resources.food + (r.food ?? 0),
+          wood: (s.resources.wood ?? 0) + (r.wood ?? 0),
+          ironOre: (s.resources.ironOre ?? 0) + (r.ironOre ?? 0),
+          morale: Math.min(100, Math.max(0, s.resources.morale + (r.morale ?? 0))),
+        },
+        ...(suspRes
+          ? { garrisonSuspicion: suspRes.map, suspicion: suspRes.maxSuspicion }
+          : {}),
+      };
+    });
     notify.success(`Hoàn thành "${quest.title}"! Nhận: ${quest.rewardText}`);
     return { success: true, message: `Đã nhận thưởng: ${quest.rewardText}` };
   },
@@ -2266,14 +2238,24 @@ export const createRegionSlice: StateCreator<GameStore, [], [], RegionSlice> = (
     const suspicionGain = Number((hasMarketLv3 ? rawSusp * 0.7 : rawSusp).toFixed(2));
     const label = good === 'wood' ? 'Gỗ' : good === 'ironOre' ? 'Quặng thô' : 'Lương thực';
 
-    set((s) => ({
-      resources: {
-        ...s.resources,
-        gold: s.resources.gold - totalGold,
-        [good]: (s.resources[good] ?? 0) + qty,
-      },
-      suspicion: Math.min(100, s.suspicion + suspicionGain),
-    }));
+    set((s) => {
+      const suspRes = applyLocalizedSuspicion(
+        s.garrisonSuspicion,
+        s.cities,
+        suspicionGain,
+        { cityId, districtId: cityId, spilloverRatio: 0.2 },
+        s.suspicion
+      );
+      return {
+        resources: {
+          ...s.resources,
+          gold: s.resources.gold - totalGold,
+          [good]: (s.resources[good] ?? 0) + qty,
+        },
+        garrisonSuspicion: suspRes.map,
+        suspicion: suspRes.maxSuspicion,
+      };
+    });
 
     return {
       success: true,

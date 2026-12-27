@@ -4,6 +4,7 @@ import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { sounds } from '../../utils/soundEffects';
 import { getBriberyCostAndEffect } from '../../types';
+import { ensureGarrisonSuspicionMap, getActiveMingGarrisons } from '../../utils/suspicionUtils';
 import { TimeSpeedControls } from './topbar/TimeSpeedControls';
 import { TroopsDropdown } from './topbar/TroopsDropdown';
 import { SuppliesDropdown } from './topbar/SuppliesDropdown';
@@ -13,6 +14,8 @@ export const TopBar: React.FC = React.memo(() => {
   const food = useGameStore(state => state.resources.food);
   const gold = useGameStore(state => state.resources.gold);
   const suspicion = useGameStore(state => state.suspicion);
+  const garrisonSuspicion = useGameStore(state => state.garrisonSuspicion);
+  const cities = useGameStore(state => state.cities);
   const bribeCount = useGameStore(state => state.bribeCount || 0);
   const bribeMingOfficials = useGameStore(state => state.bribeMingOfficials);
   const timeMode = useGameStore(state => state.timeMode);
@@ -173,30 +176,77 @@ export const TopBar: React.FC = React.memo(() => {
               </button>
               {activeDropdown === 'suspicion' && (() => {
                 const { cost, reduction } = getBriberyCostAndEffect(bribeCount);
-                const canAfford = gold >= cost && suspicion > 0;
+                const gMap = ensureGarrisonSuspicionMap(garrisonSuspicion, cities, suspicion);
+                const mingGarrisons = [...getActiveMingGarrisons(cities)].sort(
+                  (a, b) => (gMap[b.id] ?? 0) - (gMap[a.id] ?? 0)
+                );
+                const highestSusp = Math.round(
+                  mingGarrisons.reduce((m, g) => Math.max(m, gMap[g.id] ?? 0), suspicion)
+                );
                 return (
-                  <div className="topbar-paper-panel absolute right-0 top-8 z-[2700] w-64 rounded-lg border-2 border-[#8c6b44] bg-[#f6ecd4] p-3 text-xs text-[#261304] shadow-xl whitespace-normal">
-                    <div className="font-black text-[#8c2d19] mb-1">
-                      Đút Lót Quan Minh ({Math.round(suspicion)}%)
+                  <div className="topbar-paper-panel absolute right-0 top-8 z-[2700] w-80 rounded-lg border-2 border-[#8c6b44] bg-[#f6ecd4] p-3 text-xs text-[#261304] shadow-2xl whitespace-normal">
+                    <div className="flex items-center justify-between border-b border-[#8c6b44]/35 pb-1.5 mb-2">
+                      <span className="font-black text-[#8c2d19]">
+                        Độ Nghi Ngờ Từng Thành Minh
+                      </span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#8c2d19]/15 text-[#8c2d19]">
+                        Cao nhất: {highestSusp}%
+                      </span>
                     </div>
                     <p className="text-[11px] leading-snug text-[#4a2e16] mb-2">
-                      Cử mật sứ đem vàng bạc lễ vật hối lộ quan lại Tây Đô để làm dịu nghi ngờ (100% sẽ bị giặc càn quét).
+                      Thành nào đạt <strong>100%</strong> trước sẽ trực tiếp xuất binh càn quét Lam Sơn. Đút lót: <strong className="text-amber-800">{cost}V</strong> (-{reduction}%).
                     </p>
-                    <div className="flex items-center justify-between text-[11px] font-bold mb-2 px-2 py-1 rounded bg-black/[0.05]">
-                      <span>Chi phí: <strong className="text-amber-800">{cost} Vàng</strong></span>
-                      <span>Giảm: <strong className="text-emerald-800">-{reduction}%</strong></span>
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                      {mingGarrisons.map((g) => {
+                        const val = Math.round(gMap[g.id] ?? 0);
+                        const canBribeThis = gold >= cost && val > 0;
+                        return (
+                          <div
+                            key={g.id}
+                            className="rounded border border-[#8c6b44]/30 bg-[#fcf4e4]/85 px-2 py-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className="font-bold text-[11px] text-[#261304] truncate">
+                                {g.name}
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span
+                                  className={`font-mono text-[11px] font-black ${
+                                    val >= 80
+                                      ? 'text-[#8c2d19]'
+                                      : val >= 55
+                                      ? 'text-amber-800'
+                                      : 'text-[#5c3e23]'
+                                  }`}
+                                >
+                                  {val}%
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={!canBribeThis}
+                                  onClick={() => bribeMingOfficials(g.id)}
+                                  className="px-2 py-0.5 rounded bg-[#8c2d19] hover:bg-[#6e1e0d] text-[#fcf4e4] font-bold text-[10px] cursor-pointer disabled:opacity-35"
+                                >
+                                  Đút lót
+                                </button>
+                              </div>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-[#8c6b44]/20 overflow-hidden">
+                              <div
+                                className={`h-full transition-all ${
+                                  val >= 80
+                                    ? 'bg-[#b91c1c]'
+                                    : val >= 55
+                                    ? 'bg-amber-600'
+                                    : 'bg-[#6b4423]'
+                                }`}
+                                style={{ width: `${Math.min(100, val)}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                    <button
-                      type="button"
-                      disabled={!canAfford}
-                      onClick={() => {
-                        bribeMingOfficials('tay_do');
-                        setActiveDropdown(null);
-                      }}
-                      className="w-full py-1.5 rounded bg-[#8c2d19] hover:bg-[#6e1e0d] text-[#fcf4e4] font-bold text-xs cursor-pointer disabled:opacity-40"
-                    >
-                      {suspicion <= 0 ? 'Không cần đút lót (0%)' : gold < cost ? `Thiếu vàng (${cost}V)` : `Tiến Cống (-${cost}V)`}
-                    </button>
                   </div>
                 );
               })()}

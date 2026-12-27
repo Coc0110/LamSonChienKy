@@ -1,5 +1,10 @@
 import type { StateCreator } from 'zustand';
 import { INITIAL_GENERALS } from '../../data/generalsData';
+import { INITIAL_CITIES } from '../../data/mapData';
+import {
+  applyLocalizedSuspicion,
+  createInitialGarrisonSuspicion,
+} from '../../utils/suspicionUtils';
 import { notify } from '../dialogStore';
 import type { Resources, ScoutMission, PendingRefugeeWave } from '../../types';
 import { CAMP_CAPACITY_BY_LEVEL } from '../../types';
@@ -148,7 +153,8 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
   generals: INITIAL_GENERALS,
   recruitmentNotice: null,
   militaryNotices: [],
-  suspicion: 15,          // Mức nghi ngờ ban đầu của quan quân giặc Minh (15%)
+  suspicion: 15,          // Mức nghi ngờ cao nhất trong các đồn thành quân Minh (15%)
+  garrisonSuspicion: createInitialGarrisonSuspicion(INITIAL_CITIES, 15),
   bribeCount: 0,         // Số lần đã đút lót (tính lạm phát giá)
   scoutMissions: [],
   pendingRefugees: [createInitialRefugeeWave()],
@@ -405,16 +411,25 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
         return state;
       }
 
-      const newSuspicion = Math.max(0, state.suspicion - reduction);
+      const localized = applyLocalizedSuspicion(
+        state.garrisonSuspicion,
+        state.cities,
+        -reduction,
+        { cityId: targetCity?.id, spilloverRatio: 0.2 },
+        state.suspicion
+      );
+      const targetAfter = localized.primaryCityId
+        ? Math.round(localized.map[localized.primaryCityId] ?? 0)
+        : Math.round(localized.maxSuspicion);
       const nextCount = currentCount + 1;
 
       notify.success(
-        `Đã cử sứ giả đem ${cost} Vàng và lâm thổ sản tiến cống quan tướng ${targetName}! Mức nghi ngờ giảm ${reduction}%, hiện còn ${newSuspicion.toFixed(0)}% (Lũ giặc ngày càng vòi vĩnh nhiều hơn!).`
+        `Đã cử sứ giả đem ${cost} Vàng tiến cống quan tướng ${targetName}! Nghi ngờ tại ${targetName} giảm -${reduction}% (còn ${targetAfter}%).`
       );
 
       result = {
         success: true,
-        message: `Đút lót thành công (-${cost} Vàng, -${reduction}% nghi ngờ)`,
+        message: `Đút lót ${targetName} thành công (-${cost} Vàng, -${reduction}% nghi ngờ)`,
         cost,
         reducedSuspicion: reduction,
       };
@@ -424,7 +439,8 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
           ...state.resources,
           gold: state.resources.gold - cost,
         },
-        suspicion: newSuspicion,
+        garrisonSuspicion: localized.map,
+        suspicion: localized.maxSuspicion,
         bribeCount: nextCount,
       };
     });

@@ -15,6 +15,11 @@ import {
 import { getFormationMapPos } from '../../utils/marchPathUtils';
 import { getGridTerrainAt } from '../../data/terrainGrid';
 import { mapDistPct } from '../../utils/mapGeo';
+import {
+  applyDistanceWeightedSuspicion,
+  findTriggeredRaidGarrison,
+  resetTriggeredGarrisonSuspicion,
+} from '../../utils/suspicionUtils';
 
 export const getDaysInMonth = (month: number, year: number): number => {
   return new Date(year, month, 0).getDate();
@@ -458,58 +463,77 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
       newDay === 1 && (newMonth === 1 || newMonth === 4 || newMonth === 7 || newMonth === 10)
         ? Math.max(0, (state.bribeCount || 0) - 1)
         : (state.bribeCount || 0);
-    let nextSuspicion = Math.min(100, Math.max(0, state.suspicion + suspicionGain * rateMult - 0.06));
+
+    const suspUpdate = applyDistanceWeightedSuspicion(
+      state.garrisonSuspicion,
+      updatedCities,
+      suspicionGain * rateMult,
+      0.06,
+      state.suspicion
+    );
+    let nextGarrisonSuspicion = suspUpdate.map;
+    let nextSuspicion = suspUpdate.maxSuspicion;
     let nextPendingMingRaid = state.pendingMingRaid;
 
-    if (nextSuspicion >= 100) {
-      // Độ nghi ngờ đạt 100%: Giặc Minh xuất thành tiến đánh căn cứ Lam Sơn trên bản đồ chiến dịch
-      nextSuspicion = 35; // Sau khi phát binh càn quét, mức nghi ngờ tạm hạ về 35%
+    const triggeredGarrison =
+      nextSuspicion >= 100
+        ? findTriggeredRaidGarrison(nextGarrisonSuspicion, updatedCities)
+        : null;
+
+    if (triggeredGarrison) {
+      // Thành/đồn Minh nào đạt 100% nghi ngờ trước sẽ trực tiếp phát binh càn quét Lam Sơn!
+      const resetRes = resetTriggeredGarrisonSuspicion(
+        nextGarrisonSuspicion,
+        updatedCities,
+        triggeredGarrison.id,
+        35
+      );
+      nextGarrisonSuspicion = resetRes.map;
+      nextSuspicion = resetRes.maxSuspicion;
 
       const baseCity =
         updatedCities.find(c => c.id === 'lam_son' && c.faction === 'lam_son') ||
         updatedCities.find(c => c.faction === 'lam_son' && (c.hasBase || c.type === 'camp'));
 
-      const mingSources = updatedCities.filter(c => c.faction === 'ming' && c.troops >= 5);
-      const preferredTayDo = mingSources.find(c => c.id === 'tay_do');
-      const sourceCity =
-        preferredTayDo ||
-        (baseCity
-          ? [...mingSources].sort(
-              (a, b) => mapDistPct(a.x, a.y, baseCity.x, baseCity.y) - mapDistPct(b.x, b.y, baseCity.x, baseCity.y)
-            )[0]
-          : mingSources[0]);
-
-      if (baseCity && sourceCity) {
+      if (baseCity) {
+        const garrisonStrengthFactor = triggeredGarrison.id === 'tay_do' ? 1.25 : 0.95;
         const enemyRaiders = Math.min(
-          sourceCity.troops,
+          triggeredGarrison.troops,
           Math.max(
             80,
             Math.round(
-              90 +
-                (state.campaignStats?.raidsRepelled ?? 0) * 35 +
-                Math.max(0, newYear - 1416) * 45
+              (110 +
+                (state.campaignStats?.raidsRepelled ?? 0) * 45 +
+                Math.max(0, newYear - 1416) * 55 +
+                Math.round(totalCombatTroops * 0.35)) *
+                garrisonStrengthFactor
             )
           )
         );
         nextPendingMingRaid = {
           cityId: baseCity.id,
           cityName: baseCity.name,
-          sourceName: sourceCity.name,
-          sourceCityId: sourceCity.id,
+          sourceName: triggeredGarrison.name,
+          sourceCityId: triggeredGarrison.id,
           enemyTroops: enemyRaiders,
         };
         newNotices.push({
           id: `ming_expedition_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
           type: 'combat',
-          title: 'Giặc Minh Xuất Binh Dẹp Loạn!',
+          title: `${triggeredGarrison.name} Xuất Binh Dẹp Loạn!`,
           dateStr: `Ngày ${newDay}/${newMonth}/${newYear}`,
-          description: `Độ nghi ngờ đạt 100%! ${enemyRaiders.toLocaleString()} quân Minh từ [${sourceCity.name}] đang kéo tới [${baseCity.name}]. Hãy chọn Nghênh Chiến, Cố Thủ hoặc Sơ Tán!`,
+          description: `Độ nghi ngờ tại [${triggeredGarrison.name}] đã đạt 100%! ${enemyRaiders.toLocaleString()} quân Minh đang tập kết kéo tới [${baseCity.name}]. Hãy chọn Nghênh Chiến, Cố Thủ hoặc Rút Lui Chí Linh trên Sa bàn chiến sự!`,
           read: false,
           timestamp: Date.now(),
         });
       }
     } else if (nextSuspicion >= 85 && Math.random() < 0.06) {
-      notify.warning('CẢNH BÁO QUÂN CƠ: Mật thám Tây Đô phát giác khói lửa lò rèn Lam Sơn! Nghi ngờ dâng cao, hãy bấm vào chỉ số Nghi Ngờ để đút lót hoặc thu gọn rèn đúc!');
+      const hottest = updatedCities
+        .filter((c) => c.faction === 'ming' && c.troops > 0)
+        .sort((a, b) => (nextGarrisonSuspicion[b.id] ?? 0) - (nextGarrisonSuspicion[a.id] ?? 0))[0];
+      notify.warning(
+        `CẢNH BÁO QUÂN CƠ: Mật thám từ ${hottest?.name ?? 'Tây Đô'} (${Math.round(nextSuspicion)}%) phát giác khói lửa lò rèn Lam Sơn! Hãy bấm chỉ số Nghi Ngờ để đút lót hoặc thu gọn rèn đúc!`
+      );
     }
 
     // 5. Chiêu mộ hào kiệt & tưởng nhớ danh tướng hy sinh theo dòng lịch sử sau khi đã Phất Cờ Khởi Nghĩa
@@ -692,6 +716,7 @@ export const createTimeSlice: StateCreator<GameStore, [], [], TimeSlice> = (set,
         ? [...newNotices, ...state.militaryNotices].slice(0, 100)
         : state.militaryNotices,
       suspicion: nextSuspicion,
+      garrisonSuspicion: nextGarrisonSuspicion,
       suspicionRateMultiplier: nextSuspicionRateMultiplier,
       bribeCount: nextBribeCount,
       pendingMingRaid: nextPendingMingRaid,

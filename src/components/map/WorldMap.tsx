@@ -325,22 +325,43 @@ export const WorldMap: React.FC = React.memo(() => {
       draggable._onDown = function (e: any) {
         const uiState = useUIStore.getState();
         let isOnUnplacedFrag = false;
+        let isOnPlayerStreamOrEndpoint = false;
         if (uiState.isWarRoomOpen && !e.touches && (e.button === 0 || e.which === 1)) {
           const rect = mapContainer.getBoundingClientRect();
           const pt = L.point((e.clientX ?? 0) - rect.left, (e.clientY ?? 0) - rect.top);
           const pct = latLngToPercent(map.containerPointToLatLng(pt));
-          const frags = useGameStore.getState().mapFragments;
+          const gameSt = useGameStore.getState();
+          const frags = gameSt.mapFragments;
           isOnUnplacedFrag = frags.some(
             f =>
               !f.placed &&
-              Math.abs(pct.x - f.center.x) <= (f.widthPct || 2.4) * 0.5 &&
-              Math.abs(pct.y - f.center.y) <= (f.heightPct || 1.8) * 0.5
+              Math.abs(pct.x - f.center.x) <= (f.widthPct || 1.45) * 0.58 &&
+              Math.abs(pct.y - f.center.y) <= (f.heightPct || 1.15) * 0.58
           );
+          if (!isOnUnplacedFrag && uiState.warRoomTool === 'select') {
+            for (const s of gameSt.inkStreams) {
+              if (s.faction !== 'lam_son' || s.troops <= 0 || s.trail.length === 0) continue;
+              const head = s.trail[s.trail.length - 1];
+              const hp = map.latLngToContainerPoint(percentToLatLng(head.x, head.y));
+              if (Math.hypot(hp.x - pt.x, hp.y - pt.y) <= 34) {
+                isOnPlayerStreamOrEndpoint = true;
+                break;
+              }
+              if (s.waypoints.length > 0) {
+                const lastWp = s.waypoints[s.waypoints.length - 1];
+                const ep = map.latLngToContainerPoint(percentToLatLng(lastWp.x, lastWp.y));
+                if (Math.hypot(ep.x - pt.x, ep.y - pt.y) <= 28) {
+                  isOnPlayerStreamOrEndpoint = true;
+                  break;
+                }
+              }
+            }
+          }
         }
         const isLeftMouseDrawActive =
           uiState.terrainEditMode ||
           Boolean(uiState.marchDrawMode) ||
-          (uiState.isWarRoomOpen && (uiState.warRoomTool !== 'select' || isOnUnplacedFrag)) ||
+          (uiState.isWarRoomOpen && (uiState.warRoomTool !== 'select' || isOnUnplacedFrag || isOnPlayerStreamOrEndpoint)) ||
           (uiState.isEditMode && isTransformAllRef.current);
         if (isLeftMouseDrawActive && !e.touches && (e.button === 0 || e.which === 1)) {
           return;

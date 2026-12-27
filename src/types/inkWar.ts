@@ -13,7 +13,8 @@ export type InkCombatFeedbackKind =
   | 'split'
   | 'ambush'
   | 'supply_cut'
-  | 'trapped';
+  | 'trapped'
+  | 'fortified';
 
 export interface InkCombatFeedback {
   kind: InkCombatFeedbackKind;
@@ -41,6 +42,12 @@ export interface InkStream {
   linkedTargetStreamId?: string;
   parentStreamId?: string;
   isTrapped: boolean;
+  /** Cố thủ tại Bản doanh Lam Sơn: chấm mực lớn & dày hơn, nhận hệ số phòng thủ từ tường/cổng/chông/chòi canh */
+  isGarrisonedAtBase?: boolean;
+  /** Hệ số thưởng phòng thủ cộng thêm khi cố thủ trong thành (0.35 -> 1.15) */
+  fortificationBonus?: number;
+  /** Nghênh chiến: số ngày còn lại trước khi quân Minh rời thành xuất kích */
+  departDelayDays?: number;
   combatFeedback?: InkCombatFeedback;
 }
 
@@ -81,7 +88,13 @@ export interface MingCampaignPlan {
   branchStreamId?: string;
 }
 
-export type IntelClueKind = 'forecast' | 'movement' | 'camp_supply' | 'split_hint';
+export type IntelClueKind =
+  | 'forecast'
+  | 'movement'
+  | 'camp_supply'
+  | 'split_hint'
+  | 'scout_report'
+  | 'interrogation';
 
 export interface IntelClue {
   id: string;
@@ -122,10 +135,85 @@ export interface MapIntelFragment {
   snapshotTrails: MapIntelSnapshotTrail[];
 }
 
+export interface ActiveScoutPing {
+  id: string;
+  from: InkPoint;
+  target: InkPoint;
+  current: InkPoint;
+  progress: number;
+  districtName: string;
+  completed: boolean;
+  revealTimer: number; // Giữ tầm nhìn ngắn sau khi tới điểm do thám
+}
+
+export interface WatchtowerBearingHint {
+  id: string;
+  origin: InkPoint;
+  targetDirectionPos: InkPoint;
+  bearingLabel: string;
+  summary: string;
+  timer: number;
+}
+
+export type WarRoomScenarioMode =
+  | 'free_skirmish'
+  | 'raid_intercept'
+  | 'raid_defense'
+  | 'raid_evacuate';
+
+export type EvacuationPhase =
+  | 'retreating'
+  | 'chi_linh_standoff'
+  | 'ming_pursuing'
+  | 'ming_withdrawing';
+
+export type ChiLinhStance = 'conceal' | 'harass' | 'counterattack';
+
+export type MingOccupierIntent =
+  | 'marching'
+  | 'securing'
+  | 'searching'
+  | 'low_supply_retreat'
+  | 'pursuing_chi_linh';
+
+export interface WarRoomSessionMeta {
+  mode: WarRoomScenarioMode;
+  sourceCityId: string;
+  sourceName: string;
+  targetCityId: string;
+  targetName: string;
+  enemyInitialTroops: number;
+  lamSonInitialTroops: number;
+  elapsedDays: number;
+  /** Nghênh chiến: đếm ngược 3 ngày chuẩn bị trước khi quân Minh xuất kích */
+  prepDaysRemaining: number;
+  /** Cố thủ: thưởng phòng thủ dựa theo Tường, Cổng, Chòi Canh, Chông bẫy hiện có tại Lam Sơn */
+  fortificationBonus: number;
+  fortificationSummary: string;
+  /** Rút lui lên Núi Chí Linh */
+  chiLinhPos: InkPoint;
+  lamSonPos: InkPoint;
+  sourcePos: InkPoint;
+  evacuationPhase?: EvacuationPhase;
+  chiLinhStance?: ChiLinhStance;
+  mingOccupationDays: number;
+  mingOccupationTargetDays: number;
+  mingOccupierIntent: MingOccupierIntent;
+  baseDamagePct: number;
+  foodLostPct: number;
+  harassAlertLevel: number;
+  watchtowerScanCooldown: number;
+  outcome: 'ongoing' | 'victory' | 'defeat' | 'evacuated_survived';
+  outcomeTitle?: string;
+  outcomeSummary?: string;
+  appliedToCampaign?: boolean;
+}
+
 export type SketchTool =
   | 'select'
   | 'draw_flow'
   | 'split_flow'
+  | 'scout_ping'
   | 'sketch_enemy'
   | 'sketch_supply';
 

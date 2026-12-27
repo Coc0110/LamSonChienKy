@@ -77,7 +77,13 @@ globalThis.document = {
   },
   documentElement: { style: {} },
 };
-globalThis.navigator = { userAgent: 'node', platform: 'Win32' };
+if (typeof globalThis.navigator === 'undefined') {
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: 'node', platform: 'Win32' },
+    configurable: true,
+    writable: true,
+  });
+}
 if (typeof globalThis.Image === 'undefined') {
   globalThis.Image = class MockImage {
     src = '';

@@ -92,6 +92,7 @@ export interface MilitarySlice {
   recruitmentNotice: RecruitmentEventNotice | null;
   militaryNotices: MilitaryNotice[];
   suspicion: number;
+  garrisonSuspicion: Record<string, number>;
   bribeCount: number; // Lạm phát số lần đút lót
   assignGeneralToCity: (generalId: string, cityId: string) => void;
   unlockGeneralManual: (generalId: string) => void;

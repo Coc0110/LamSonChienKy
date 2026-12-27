@@ -3,6 +3,7 @@ import type { PlacedStructure, StructureType, WeaponCraftType, ForgeOrder } from
 import { INITIAL_STRUCTURES } from '../../data/mapData';
 import { TERRAIN_DEFINITIONS } from '../../data/terrainData';
 import { validateCellPlacement, FARM_BASE_RADIUS_PCT, checkFarmUpgradeValid } from '../../data/terrainGrid';
+import { applyLocalizedSuspicion } from '../../utils/suspicionUtils';
 import { notify } from '../dialogStore';
 import { MAP_COORD_W, MAP_COORD_H } from '../../utils/mapGeo';
 import {
@@ -644,7 +645,16 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
 
       const pos = getDistrictMarketPosition(districtId);
       set(prev => {
-        const nextSuspicion = Math.min(100, prev.suspicion + suspicionGain);
+        const suspRes =
+          suspicionGain > 0
+            ? applyLocalizedSuspicion(
+                prev.garrisonSuspicion,
+                prev.cities,
+                suspicionGain,
+                { districtId, point: { x: pos.x, y: pos.y }, spilloverRatio: 0.25 },
+                prev.suspicion
+              )
+            : null;
         const existingIdx = prev.pendingMarketOrders.findIndex(
           o => o.districtId === districtId && o.goodKey === goodKey && o.status === 'awaiting_pickup'
         );
@@ -680,7 +690,9 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
             [buyKey]: (prev.marketUsedThisMonth[buyKey] ?? 0) + cleanLots,
           },
           pendingMarketOrders: nextOrders,
-          suspicion: nextSuspicion,
+          ...(suspRes
+            ? { garrisonSuspicion: suspRes.map, suspicion: suspRes.maxSuspicion }
+            : {}),
         };
       });
 
@@ -709,7 +721,16 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
       const nextSwords = goodKey === 'swords' ? nextGoodVal : prev.resources.swords;
       const nextBows = goodKey === 'bows' ? nextGoodVal : prev.resources.bows;
       const nextSpears = goodKey === 'spears' ? nextGoodVal : prev.resources.spears;
-      const nextSuspicion = Math.min(100, prev.suspicion + suspicionGain);
+      const suspRes =
+        suspicionGain > 0
+          ? applyLocalizedSuspicion(
+              prev.garrisonSuspicion,
+              prev.cities,
+              suspicionGain,
+              { districtId, spilloverRatio: 0.25 },
+              prev.suspicion
+            )
+          : null;
       return {
         resources: {
           ...prev.resources,
@@ -721,7 +742,9 @@ export const createStructureSlice: StateCreator<GameStore, [], [], StructureSlic
           ...prev.marketUsedThisMonth,
           [tradeKey]: (prev.marketUsedThisMonth[tradeKey] ?? 0) + cleanLots,
         },
-        suspicion: nextSuspicion,
+        ...(suspRes
+          ? { garrisonSuspicion: suspRes.map, suspicion: suspRes.maxSuspicion }
+          : {}),
       };
     });
 

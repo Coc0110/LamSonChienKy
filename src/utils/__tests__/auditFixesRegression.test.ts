@@ -399,7 +399,7 @@ function makeInkStream(overrides: Partial<InkStream> = {}): InkStream {
   assert(useGameStore.getState().day === 1, 'Tick from Jan 31 should advance to day 1');
   assert(afterMonthCity.troops > 100, `Unbesieged damaged Ming fort should reinforce on day 1 (>100), got ${afterMonthCity.troops}`);
 
-  // 8d. pendingMingRaid deducts sourceCityId troops & resolveDefense3D returns survivors
+  // 8d. pendingMingRaid deducts sourceCityId troops via unified 2D War Room & resolveDefense3D returns survivors
   useGameStore.getState().resetGame();
   const srcMing = useGameStore.getState().cities.find(c => c.faction === 'ming' && c.troops >= 200)!;
   const srcBefore = srcMing.troops;
@@ -416,14 +416,20 @@ function makeInkStream(overrides: Partial<InkStream> = {}): InkStream {
   const afterDispatch = useGameStore.getState();
   const srcAfterDispatch = afterDispatch.cities.find(c => c.id === srcMing.id)!.troops;
   assert(srcAfterDispatch === srcBefore - 150, `Ming source city must lose dispatched raid troops (${srcBefore - 150}), got ${srcAfterDispatch}`);
-  const defBattle = afterDispatch.activeDefenseBattle!;
+  assert(afterDispatch.warRoomSession?.mode === 'raid_defense', 'Defense raid response must launch unified 2D War Room');
+  useGameStore.getState().closeWarRoomSession();
+  const srcAfterRefund = useGameStore.getState().cities.find(c => c.id === srcMing.id)!.troops;
+  assert(srcAfterRefund === srcBefore, `Closing War Room raid must refund surviving Ming troops (${srcBefore}), got ${srcAfterRefund}`);
+
+  useGameStore.getState().startDefense3D('lam_son', 150, srcMing.id);
+  const defBattle = useGameStore.getState().activeDefenseBattle!;
   assert(defBattle.sourceCityId === srcMing.id, 'Defense battle must record raid sourceCityId');
   const expectedSurviving = defBattle.units
     .filter(u => u.faction === 'ming' && u.hp > 0)
     .reduce((sum, u) => sum + u.soldiers, 0);
   useGameStore.getState().resolveDefense3D({ ...defBattle, status: 'defeat' });
   const srcAfterResolve = useGameStore.getState().cities.find(c => c.id === srcMing.id)!.troops;
-  assert(srcAfterResolve === srcAfterDispatch + expectedSurviving, `Surviving Ming raiders (${expectedSurviving}) must return to source city`);
+  assert(srcAfterResolve === srcBefore + expectedSurviving, `Surviving Ming raiders (${expectedSurviving}) must return to source city`);
 
   // 8e. Siege non-capture killRatio casualties
   useGameStore.getState().resetGame();

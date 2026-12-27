@@ -9,6 +9,10 @@ import { START_DAY, START_MONTH, START_YEAR, INITIAL_CITIES, INITIAL_CONNECTIONS
 import { INITIAL_GENERALS } from '../../data/generalsData';
 import { createInitialStarterFormation, resetArmyModuleState } from './armySlice';
 import { createInitialRefugeeWave } from './militarySlice';
+import {
+  createInitialGarrisonSuspicion,
+  ensureGarrisonSuspicionMap,
+} from '../../utils/suspicionUtils';
 
 export const SAVE_GAME_STORAGE_KEY = 'lam_son_save_game_state_v1';
 export const CHECKPOINTS_STORAGE_KEY = 'lam_son_checkpoints_v1';
@@ -127,6 +131,7 @@ const buildSavePayload = (state: GameStore) => ({
   generals: state.generals,
   formations: state.formations,
   suspicion: state.suspicion,
+  garrisonSuspicion: state.garrisonSuspicion || {},
   bribeCount: state.bribeCount || 0,
   scoutMissions: state.scoutMissions || [],
   marketUsedThisMonth: state.marketUsedThisMonth || {},
@@ -169,6 +174,9 @@ const buildSavePayload = (state: GameStore) => ({
   intelClues: state.intelClues || [],
   mapFragments: state.mapFragments || [],
   sketchStrokes: state.sketchStrokes || [],
+  activeScoutPings: state.activeScoutPings || [],
+  warRoomSession: state.warRoomSession ?? null,
+  warRoomSpeed: state.warRoomSpeed ?? 1,
   selectedInkStreamId: state.selectedInkStreamId ?? null,
   warRoomRealtime: state.warRoomRealtime ?? false,
   inkPassiveClueTimer: state.inkPassiveClueTimer ?? 0,
@@ -224,6 +232,11 @@ const buildRestoredState = (saveData: any, currentState: GameStore): Partial<Gam
       : INITIAL_GENERALS,
   formations: ((saveData.formations || []) as TacticalFormation[]).map(ensureFormationRosterAndLayers),
   suspicion: saveData.suspicion ?? 15,
+  garrisonSuspicion: ensureGarrisonSuspicionMap(
+    saveData.garrisonSuspicion,
+    saveData.cities || INITIAL_CITIES,
+    saveData.suspicion ?? 15
+  ),
   bribeCount: saveData.bribeCount ?? 0,
   scoutMissions: saveData.scoutMissions || [],
   marketUsedThisMonth: saveData.marketUsedThisMonth || {},
@@ -271,6 +284,10 @@ const buildRestoredState = (saveData: any, currentState: GameStore): Partial<Gam
   intelClues: saveData.intelClues || [],
   mapFragments: saveData.mapFragments || [],
   sketchStrokes: saveData.sketchStrokes || [],
+  activeScoutPings: saveData.activeScoutPings || [],
+  watchtowerBearingHint: null,
+  warRoomSession: saveData.warRoomSession ?? null,
+  warRoomSpeed: saveData.warRoomSpeed ?? 1,
   selectedInkStreamId: saveData.selectedInkStreamId ?? null,
   warRoomRealtime: saveData.warRoomRealtime ?? false,
   inkPassiveClueTimer: saveData.inkPassiveClueTimer ?? 0,
@@ -460,6 +477,7 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       isRefugeeModalOpen: false,
       lastRefugeeRecruitDay: -99,
       suspicion: 15,
+      garrisonSuspicion: createInitialGarrisonSuspicion(INITIAL_CITIES, 15),
       bribeCount: 0,
       scoutMissions: [],
       marketUsedThisMonth: {},
@@ -502,6 +520,10 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       intelClues: [],
       mapFragments: [],
       sketchStrokes: [],
+      activeScoutPings: [],
+      watchtowerBearingHint: null,
+      warRoomSession: null,
+      warRoomSpeed: 1,
       selectedInkStreamId: null,
       warRoomRealtime: false,
       inkPassiveClueTimer: 0,

@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { BASE_BUILDING_CATALOG, REGION_GRID_SIZE, getBuildingMaxHp } from '../../data/regionBuildings';
+import { createInitialGarrisonSuspicion } from '../../utils/suspicionUtils';
 import districtPolygonsJson from '../../data/districtPolygons.json';
 import type { DistrictInfo } from '../../types/map';
 import type { InkStream, IntelClue, MapIntelFragment, MingDoctrine } from '../../types/inkWar';
@@ -773,10 +774,10 @@ export const TestSandboxOverlay: React.FC = () => {
       capturedDateLabel: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`,
       center: { x: 56.2, y: 47.8 },
       targetCenter: { x: 56.2, y: 47.8 },
-      widthPct: 2.6,
-      heightPct: 2.0,
+      widthPct: 1.55,
+      heightPct: 1.2,
       placed: true,
-      radiusPct: 2.0,
+      radiusPct: 1.2,
       seed: 42,
       liveReveal: true,
       snapshotTrails: [],
@@ -787,6 +788,9 @@ export const TestSandboxOverlay: React.FC = () => {
       intelClues: [],
       mapFragments: [frag],
       sketchStrokes: [],
+      activeScoutPings: [],
+      watchtowerBearingHint: null,
+      warRoomSession: null,
       selectedInkStreamId: 'ink_test_ls_ambush',
       warRoomRealtime: false,
     });
@@ -857,10 +861,10 @@ export const TestSandboxOverlay: React.FC = () => {
       capturedDateLabel: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`,
       center: { x: 58.1, y: 47.4 },
       targetCenter: { x: 58.1, y: 47.4 },
-      widthPct: 2.8,
-      heightPct: 2.1,
+      widthPct: 1.6,
+      heightPct: 1.25,
       placed: true,
-      radiusPct: 2.1,
+      radiusPct: 1.25,
       seed: 99,
       liveReveal: true,
       snapshotTrails: [],
@@ -871,6 +875,9 @@ export const TestSandboxOverlay: React.FC = () => {
       intelClues: [],
       mapFragments: [frag],
       sketchStrokes: [],
+      activeScoutPings: [],
+      watchtowerBearingHint: null,
+      warRoomSession: null,
       selectedInkStreamId: 'ink_test_ls_raider',
       warRoomRealtime: false,
     });
@@ -986,7 +993,14 @@ export const TestSandboxOverlay: React.FC = () => {
   };
 
   const setSuspicionLevel = (value: number) => {
-    useGameStore.setState({ suspicion: value });
+    useGameStore.setState((s) => ({
+      suspicion: value,
+      garrisonSuspicion: Object.fromEntries(
+        s.cities
+          .filter((c) => c.faction === 'ming')
+          .map((c) => [c.id, c.id === 'tay_do' ? value : Math.round(value * 0.72)])
+      ),
+    }));
   };
 
   const triggerTestMingCampaign = () => {
@@ -1186,6 +1200,7 @@ export const TestSandboxOverlay: React.FC = () => {
       activeSiegeBattle: null,
       evacuationDaysRemaining: 0,
       suspicion: opts.suspicion ?? 12,
+      garrisonSuspicion: createInitialGarrisonSuspicion(s.cities, opts.suspicion ?? 12),
       resources: {
         ...s.resources,
         troops: opts.troops,
@@ -1395,7 +1410,7 @@ export const TestSandboxOverlay: React.FC = () => {
     applyDemoBaseState({
       demoId: 'm5',
       demoBadge: 'Mốc 05',
-      demoTitle: 'Giặc Minh Càn Quét (3 Đối Sách)',
+      demoTitle: 'Giặc Minh Càn Quét (3 Đối Sách 2D)',
       day: 18,
       month: 4,
       year: 1417,
@@ -1413,8 +1428,15 @@ export const TestSandboxOverlay: React.FC = () => {
         eliteTroops: 30,
       },
       troops: 280,
-      suspicion: 100,
+      suspicion: 98,
       extraState: {
+        garrisonSuspicion: {
+          tay_do: 98,
+          quan_du: 74,
+          kinh_long: 62,
+          da_cang: 58,
+          nga_lac: 41,
+        },
         pendingMingRaid: {
           cityId: 'lam_son',
           cityName: 'Lam Sơn',
@@ -1430,7 +1452,7 @@ export const TestSandboxOverlay: React.FC = () => {
     applyDemoBaseState({
       demoId: 'm6',
       demoBadge: 'Mốc 06',
-      demoTitle: 'Trận Phục Kích 3D',
+      demoTitle: 'Nghênh Chiến Sa Bàn (3 Ngày Bày Trận)',
       day: 20,
       month: 4,
       year: 1417,
@@ -1438,17 +1460,25 @@ export const TestSandboxOverlay: React.FC = () => {
       resourcesPatch: { gold: 1100, food: 4600, wood: 350, ironOre: 180, weapons: 320, morale: 88, eliteTroops: 30 },
       troops: 280,
       suspicion: 75,
+      openRegion3D: false,
     });
-    const st = useGameStore.getState();
-    const fid = st.formations[0]?.id || 'demo_form_ambush';
-    st.startAmbush3D(fid, 'Ải Quan Du (Thanh Hóa)', 320, undefined, false, 'tay_do');
+    useGameStore.getState().startRaidInWarRoom(
+      {
+        cityId: 'lam_son',
+        cityName: 'Lam Sơn',
+        sourceCityId: 'quan_du',
+        sourceName: 'Ải Quan Du',
+        enemyTroops: 360,
+      },
+      'ambush'
+    );
   };
 
   const demoScenarioDefense3D = () => {
     applyDemoBaseState({
       demoId: 'm7',
       demoBadge: 'Mốc 07',
-      demoTitle: 'Trận Phòng Thủ Căn Cứ 3D',
+      demoTitle: 'Cố Thủ Chấm Mực Lam Sơn',
       day: 22,
       month: 4,
       year: 1417,
@@ -1456,32 +1486,44 @@ export const TestSandboxOverlay: React.FC = () => {
       resourcesPatch: { gold: 1100, food: 4600, wood: 350, ironOre: 180, weapons: 320, morale: 85, eliteTroops: 40 },
       troops: 310,
       suspicion: 85,
+      openRegion3D: false,
     });
-    useGameStore.getState().startDefense3D('lam_son', 360, 'tay_do');
+    useGameStore.getState().startRaidInWarRoom(
+      {
+        cityId: 'lam_son',
+        cityName: 'Lam Sơn',
+        sourceCityId: 'tay_do',
+        sourceName: 'Thành Tây Đô',
+        enemyTroops: 420,
+      },
+      'defense'
+    );
   };
 
   const demoScenarioChiLinhEvacuation = () => {
-    const damagedLayout = buildProgressionLayout('mid');
-    damagedLayout.buildings = damagedLayout.buildings.map((b) => ({
-      ...b,
-      hp: Math.max(40, Math.round(b.maxHp * 0.35)),
-    }));
     applyDemoBaseState({
       demoId: 'm8',
       demoBadge: 'Mốc 08',
-      demoTitle: 'Sơ Tán Chí Linh (10 Ngày)',
+      demoTitle: 'Rút Lui Lên Núi Chí Linh (Du Kích 2D)',
       day: 8,
       month: 9,
       year: 1417,
-      layout: damagedLayout,
-      resourcesPatch: { gold: 420, food: 1250, wood: 140, ironOre: 60, weapons: 180, morale: 64, eliteTroops: 15 },
-      troops: 170,
+      layout: buildProgressionLayout('mid'),
+      resourcesPatch: { gold: 520, food: 2250, wood: 180, ironOre: 80, weapons: 210, morale: 78, eliteTroops: 15 },
+      troops: 210,
       suspicion: 35,
-      extraState: {
-        evacuationDaysRemaining: 8,
-        evacuationLastActionDay: -1,
-      },
+      openRegion3D: false,
     });
+    useGameStore.getState().startRaidInWarRoom(
+      {
+        cityId: 'lam_son',
+        cityName: 'Lam Sơn',
+        sourceCityId: 'da_cang',
+        sourceName: 'Đồn Đa Căng',
+        enemyTroops: 390,
+      },
+      'evacuate'
+    );
   };
 
   const demoScenarioUprisingVictoryReady = () => {
@@ -2323,33 +2365,33 @@ export const TestSandboxOverlay: React.FC = () => {
                 },
                 {
                   badge: 'Mốc 05 · Nghi Ngờ 100%',
-                  title: 'Giặc Minh Càn Quét (3 Đối Sách)',
-                  desc: 'Kích hoạt ngay cảnh báo quân Minh từ Thành Tây Đô kéo tới, hiện bảng chọn 3 phương án: Nghênh Chiến Phục Kích 3D, Cố Thủ Căn Cứ 3D, hoặc Sơ Tán Chí Linh.',
+                  title: 'Giặc Minh Càn Quét (3 Đối Sách 2D)',
+                  desc: 'Kích hoạt cảnh báo càn quét với hệ thống độ nghi ngờ theo từng thành Minh (Tây Đô, Quan Du, Đa Căng...), mở bảng chọn 3 phương án Sa Bàn Chiến Sự 2D.',
                   btn: 'Mở Bảng 3 Đối Sách',
                   tone: 'bg-red-800 hover:bg-red-700 text-white',
                   onClick: demoScenarioMingRaidModal,
                 },
                 {
-                  badge: 'Mốc 06 · Chiến Đấu 3D',
-                  title: 'Trận Phục Kích 3D (Đường Rừng)',
-                  desc: 'Vào thẳng chiến trường Phục Kích 3D ngoài đường núi Thanh Hóa với bộ binh/cung thủ Lam Sơn mai phục quân Minh (có nút Rút về Cố thủ).',
-                  btn: 'Vào Trận Phục Kích 3D',
+                  badge: 'Mốc 06 · Sa Bàn 2D',
+                  title: 'Nghênh Chiến (3 Ngày Bày Trận)',
+                  desc: 'Vào Sa Bàn 2D trước 3 ngày quân Minh rời Ải Quan Du. Trải nghiệm bảng đoàn quân & chiến lực, kéo đường trực tiếp, cử thám mã chủ động và ghép mảnh thủy mặc!',
+                  btn: 'Vào Sa Bàn Nghênh Chiến',
                   tone: 'bg-[#7c2d12] hover:bg-[#9a3412] text-[#fef08a]',
                   onClick: demoScenarioAmbush3D,
                 },
                 {
-                  badge: 'Mốc 07 · Chiến Đấu 3D',
-                  title: 'Trận Phòng Thủ Căn Cứ 3D',
-                  desc: 'Vào thẳng trận Thủ Thành 3D trên chính bản doanh Lam Sơn có Tường Thành, Cổng Thành, Chòi Canh và Bẫy Chông chặn giặc Minh công phá.',
-                  btn: 'Vào Trận Thủ Thành 3D',
+                  badge: 'Mốc 07 · Sa Bàn 2D',
+                  title: 'Cố Thủ Bản Doanh Lam Sơn',
+                  desc: 'Toàn quân tụ thành chấm mực phòng thủ lớn ngay trong Lam Sơn (hưởng thưởng Tường, Cổng, Chòi, Chông) — có thể giữ thành hoặc tách nhánh xuất kích!',
+                  btn: 'Vào Sa Bàn Cố Thủ',
                   tone: 'bg-[#7f1d1d] hover:bg-[#991b1b] text-[#fee2e2]',
                   onClick: demoScenarioDefense3D,
                 },
                 {
-                  badge: 'Mốc 08 · Sinh Tồn Chí Linh',
-                  title: 'Sơ Tán Lên Núi Chí Linh (10 Ngày)',
-                  desc: 'Căn cứ bị tàn phá còn 35% HP, mở thanh Trại Dã Chiến Chí Linh với 3 hành động Săn bắt / Tập kích / Chỉnh đốn trong 8 ngày còn lại trước khi hồi phục.',
-                  btn: 'Chạy Mốc 8 (Sơ Tán)',
+                  badge: 'Mốc 08 · Sa Bàn 2D',
+                  title: 'Rút Lui Lên Núi Chí Linh',
+                  desc: 'Nghĩa quân rút thành vệt mực lên Núi Chí Linh khi Đồn Đa Căng tiến vào đóng giữ Lam Sơn. Địch sẽ tự rút hoặc truy kích tùy động thái ẩn mình / cắt lương của bạn!',
+                  btn: 'Vào Sa Bàn Chí Linh',
                   tone: 'bg-[#5c3e23] hover:bg-[#6e4927] text-[#fef08a]',
                   onClick: demoScenarioChiLinhEvacuation,
                 },
