@@ -157,7 +157,7 @@ assert(afterWin.uprisingResult?.citiesCaptured === 2 && afterWin.uprisingResult?
 // 6. Day 1 starter estate (main_hall Lv.0, 2 houses, damaged food_storage & armory) + repair -> Lv.1 + build farm/forge
 useGameStore.getState().resetGame();
 const day1State = useGameStore.getState();
-assert(day1State.pendingRefugees.length >= 1, 'Day 1 should start with an initial refugee wave outside Lam Son gate');
+assert(day1State.pendingRefugees.length === 0, 'Day 1 should not spawn refugees before Gate is built');
 const baseLayout = day1State.regionLayouts.lam_son;
 assert(baseLayout.buildings.length === 5 && baseLayout.buildings.some((b) => b.type === 'main_hall'), `Starter estate must have 5 buildings (main_hall, 2 houses, food_storage, armory), got ${baseLayout.buildings.length}`);
 const starterMainHall = baseLayout.buildings.find((b) => b.type === 'main_hall')!;
@@ -191,7 +191,8 @@ for (let d = 0; d < 4; d++) {
   useGameStore.getState().tickRegionConstruction();
 }
 
-// Accept initial refugee wave
+// Dispatch and accept a refugee wave
+useGameStore.getState().dispatchRefugeeRecruit('lam_son');
 const stateBeforeRef = useGameStore.getState();
 const waveId = stateBeforeRef.pendingRefugees[0].id;
 const idleBeforeRef = stateBeforeRef.cities.find((c) => c.id === 'lam_son')!.population!.idleLaborers;

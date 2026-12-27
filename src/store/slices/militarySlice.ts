@@ -157,7 +157,7 @@ export const createMilitarySlice: StateCreator<GameStore, [], [], MilitarySlice>
   garrisonSuspicion: createInitialGarrisonSuspicion(INITIAL_CITIES, 15),
   bribeCount: 0,         // Số lần đã đút lót (tính lạm phát giá)
   scoutMissions: [],
-  pendingRefugees: [createInitialRefugeeWave()],
+  pendingRefugees: [],
   activeRefugeeModal: null,
   isRefugeeModalOpen: false,
   lastRefugeeRecruitDay: -99,

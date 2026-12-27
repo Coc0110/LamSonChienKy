@@ -45,7 +45,6 @@ export const Region3DOverlay: React.FC = () => {
   const toggleFarm3DActive = useGameStore((s) => s.toggleFarm3DActive);
   const setFarmTargetWorkers = useGameStore((s) => s.setFarmTargetWorkers);
   const pendingRefugees = useGameStore((s) => s.pendingRefugees);
-  const openRefugeeModal = useGameStore((s) => s.openRefugeeModal);
   const acceptRefugeeWave = useGameStore((s) => s.acceptRefugeeWave);
   const dispatchRefugeeRecruit = useGameStore((s) => s.dispatchRefugeeRecruit);
   const day = useGameStore((s) => s.day);
@@ -597,7 +596,7 @@ export const Region3DOverlay: React.FC = () => {
             setIsDemolishMode(false);
             setActiveBuildType(null);
           } else {
-            openRefugeeModal();
+            notify.warning('Hãy xây dựng Cổng Thành để tiếp nhận các đoàn lưu dân!');
           }
         }}
         onDispatchRefugeeRecruit={() => {

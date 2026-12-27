@@ -8,7 +8,6 @@ import { useUIStore } from '../uiStore';
 import { START_DAY, START_MONTH, START_YEAR, INITIAL_CITIES, INITIAL_CONNECTIONS, INITIAL_STRUCTURES } from '../../data/mapData';
 import { INITIAL_GENERALS } from '../../data/generalsData';
 import { createInitialStarterFormation, resetArmyModuleState } from './armySlice';
-import { createInitialRefugeeWave } from './militarySlice';
 import {
   createInitialGarrisonSuspicion,
   ensureGarrisonSuspicionMap,
@@ -498,7 +497,7 @@ export const createSaveSlice: StateCreator<GameStore, [], [], SaveSlice> = (set,
       regionLayouts: freshLayouts,
       recruitmentNotice: null,
       militaryNotices: [],
-      pendingRefugees: [createInitialRefugeeWave()],
+      pendingRefugees: [],
       activeRefugeeModal: null,
       isRefugeeModalOpen: false,
       lastRefugeeRecruitDay: -99,

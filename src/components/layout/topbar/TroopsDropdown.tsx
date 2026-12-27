@@ -11,7 +11,6 @@ export const TroopsDropdown: React.FC = React.memo(() => {
   const horses = useGameStore(state => state.resources.horses);
   const elephants = useGameStore(state => state.resources.elephants);
   const pendingRefugees = useGameStore(state => state.pendingRefugees || []);
-  const openRefugeeModal = useGameStore(state => state.openRefugeeModal);
   const activeRefugeeCount = useMemo(
     () => pendingRefugees.filter(w => !w.departed && (w.daysRemaining ?? 0) > 0).length,
     [pendingRefugees]
@@ -284,8 +283,6 @@ export const TroopsDropdown: React.FC = React.memo(() => {
                   if (layout.buildings.some(b => b.type === 'gate' && b.status !== 'destroyed')) {
                     useUIStore.getState().setPendingSelectBuildingType('gate');
                     useUIStore.getState().setActiveRegion3D({ cityId: 'lam_son', mode: 'base_build' });
-                  } else {
-                    openRefugeeModal();
                   }
                 }}
                 className="mb-2 w-full rounded border border-[#8c2d19]/50 bg-[#8c2d19]/15 px-2.5 py-1.5 text-[11px] font-black text-[#8c2d19] hover:bg-[#8c2d19]/25 cursor-pointer flex items-center justify-between"

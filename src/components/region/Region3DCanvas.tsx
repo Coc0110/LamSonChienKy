@@ -171,21 +171,33 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xdbe6d5);
-    scene.fog = new THREE.Fog(0xdbe6d5, 160, 520);
+    scene.fog = new THREE.Fog(0xdbe6d5, 115, 360);
 
     const camera = new THREE.PerspectiveCamera(
       42,
       container.clientWidth / Math.max(1, container.clientHeight),
-      0.1,
-      1300
+      0.2,
+      540
     );
     camera.position.set(16, 18, 20);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // Phát hiện GPU tích hợp (Intel Iris Xe / UHD / Vega / Software) để tối ưu pixelRatio & shadow map
+    let isIntegratedGPU = false;
+    try {
+      const gl = renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const gpuName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+      isIntegratedGPU = /intel|iris|uhd|hd graphics|vega|radeon\(tm\) graphics|swiftshader|llvmpipe/i.test(gpuName);
+    } catch {
+      isIntegratedGPU = false;
+    }
     renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(
+      isIntegratedGPU ? 1 : Math.min(window.devicePixelRatio || 1, 1.25)
+    );
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     container.appendChild(renderer.domElement);
@@ -206,8 +218,9 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     const sun = new THREE.DirectionalLight(0xfff1d6, 1.35);
     sun.position.set(18, 28, 14);
     sun.castShadow = true;
-    sun.shadow.mapSize.width = 1024;
-    sun.shadow.mapSize.height = 1024;
+    const shadowRes = isIntegratedGPU ? 512 : 1024;
+    sun.shadow.mapSize.width = shadowRes;
+    sun.shadow.mapSize.height = shadowRes;
     sun.shadow.camera.near = 4;
     sun.shadow.camera.far = 70;
     sun.shadow.camera.left = -16;
@@ -1646,8 +1659,6 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
             );
             if (southGate) {
               onClickCellRef.current?.(southGate.col, southGate.row, southGate, null);
-            } else {
-              gs.openRefugeeModal();
             }
             return;
           }
@@ -1700,6 +1711,8 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
     let rafId = 0;
     let lastTime = performance.now();
     let sceneReadyNotified = false;
+    let lastFogTintHex = -1;
+    let lastNightFactor = -1;
 
     type TutPhase = 'idle' | 'zoom_out' | 'pan_zoom_in' | 'locked' | 'release_zoom_out';
     let prevTutBuildingType: BaseBuilding['type'] | null = null;
@@ -2083,12 +2096,12 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         gate.rightDoor.rotation.y = gate.openAmount * 1.35;
       }
 
-      // Đồng bộ đoàn lưu dân đứng ngoài cổng căn cứ
+      // Đồng bộ đoàn lưu dân đứng ngoài cổng căn cứ (chỉ hiện khi đã xây Cổng Thành)
       if (!isEnemyRef.current) {
         const pendingWaves = (useGameStore.getState().pendingRefugees ?? []).filter(
           (w) => !w.departed && (w.daysRemaining ?? 0) > 0
         );
-        const waveCount = pendingWaves.length;
+        const waveCount = animatedGates.length > 0 ? pendingWaves.length : 0;
         if (waveCount !== lastRefugeeCount) {
           lastRefugeeCount = waveCount;
           while (refugeeCrowdGroup.children.length > 0) {
@@ -2393,7 +2406,11 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
       sun.color.copy(tmpLightColor);
       hemi.color.copy(tmpHemiSky);
       hemi.groundColor.copy(tmpHemiGround);
-      thanhHoaWorld.setFogTint(tmpHemiSky);
+      const nextFogHex = tmpHemiSky.getHex();
+      if (nextFogHex !== lastFogTintHex) {
+        lastFogTintHex = nextFogHex;
+        thanhHoaWorld.setFogTint(tmpHemiSky);
+      }
 
       if (sunHeight >= -0.05) {
         sun.position.set(Math.cos(sunAngle) * 20, Math.max(10, Math.sin(sunAngle) * 28), 14);
@@ -2401,20 +2418,23 @@ export const Region3DCanvas: React.FC<Region3DCanvasProps> = ({
         sun.position.set(Math.cos(moonAngle) * 20, Math.max(10, Math.sin(moonAngle) * 28), 14);
       }
 
-      // Đèn đuốc phát sáng dần từ hoàng hôn sang ban đêm (emissive + quầng sáng + PointLight ấm)
+      // Đèn đuốc phát sáng dần từ hoàng hôn sang ban đêm (chỉ cập nhật shader khi có thay đổi / về đêm)
       const nightFactor = sunHeight >= 0.35 ? 0 : sunHeight <= -0.2 ? 1 : 1 - (sunHeight + 0.2) / 0.55;
-      const nightTimeSec = now * 0.001;
-      updateNightLighting(nightFactor, nightTimeSec);
       const isNightLit = nightFactor > 0.03;
-      for (const halo of nightGlowHalos) {
-        halo.visible = isNightLit;
-      }
-      for (const ptLight of nightPointLights) {
-        ptLight.visible = isNightLit;
-        if (isNightLit) {
-          const base = (ptLight.userData.baseIntensity as number | undefined) ?? 1.8;
-          const phase = (ptLight.userData.phase as number | undefined) ?? 0;
-          ptLight.intensity = nightFactor * base * (0.94 + Math.sin(nightTimeSec * 7.2 + phase) * 0.06);
+      if (isNightLit || Math.abs(nightFactor - lastNightFactor) > 0.005) {
+        lastNightFactor = nightFactor;
+        const nightTimeSec = now * 0.001;
+        updateNightLighting(nightFactor, nightTimeSec);
+        for (const halo of nightGlowHalos) {
+          halo.visible = isNightLit;
+        }
+        for (const ptLight of nightPointLights) {
+          ptLight.visible = isNightLit;
+          if (isNightLit) {
+            const base = (ptLight.userData.baseIntensity as number | undefined) ?? 1.8;
+            const phase = (ptLight.userData.phase as number | undefined) ?? 0;
+            ptLight.intensity = nightFactor * base * (0.94 + Math.sin(nightTimeSec * 7.2 + phase) * 0.06);
+          }
         }
       }
 

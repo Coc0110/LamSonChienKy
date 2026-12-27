@@ -7,7 +7,6 @@ import { ParchmentConfirmModal } from './components/common/ParchmentConfirmModal
 import { StoryEventModal } from './components/common/StoryEventModal';
 import { PerformanceProfilerOverlay } from './components/common/PerformanceProfilerOverlay';
 import { EndgameModal } from './components/common/EndgameModal';
-import { RefugeeIntakeModal } from './components/common/RefugeeIntakeModal';
 import { TimelineWheelScrubber } from './components/layout/topbar/TimelineWheelScrubber';
 import { LeftCommandDock } from './components/layout/LeftCommandDock';
 import { MilitaryBookPanel } from './components/layout/panel/MilitaryBookPanel';
@@ -282,7 +281,6 @@ function App() {
       <ParchmentToastContainer />
       <ParchmentConfirmModal />
       <StoryEventModal />
-      <RefugeeIntakeModal />
       <EndgameModal />
       <MainMenuOverlay />
       <IntroCinematicOverlay />

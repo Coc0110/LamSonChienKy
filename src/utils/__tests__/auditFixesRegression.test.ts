@@ -589,6 +589,7 @@ function makeInkStream(overrides: Partial<InkStream> = {}): InkStream {
     useGameStore.getState().assignBuildingSupervisor('lam_son', builtGateId, 'le_lai').success === true,
     'assignBuildingSupervisor must accept Gate'
   );
+  useGameStore.getState().dispatchRefugeeRecruit('lam_son');
   const sBeforeWave = useGameStore.getState();
   const wave = sBeforeWave.pendingRefugees[0];
   const foodBeforeRef = sBeforeWave.resources.food;
